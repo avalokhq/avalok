@@ -523,7 +523,7 @@ func (c *Conn) tailTimestamped(ctx context.Context, h *history, n int, b *hostcm
 		wg.Add(2)
 		scan := func(stream string, r interface{ Read([]byte) (int, error) }) {
 			defer wg.Done()
-			hostcmd.ScanLines(r, hostcmd.MaxLineBytes, func(raw string) {
+			_ = hostcmd.ScanLines(r, hostcmd.MaxLineBytes, func(raw string) {
 				l := parseTS(raw, stream, cmds.instance)
 				mu.Lock()
 				defer mu.Unlock()

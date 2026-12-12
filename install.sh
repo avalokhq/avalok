@@ -140,7 +140,11 @@ EOF
 }
 
 # --- Argument parsing ----------------------------------------------------------------------
-need_arg() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || die "Option $1 needs a value." "Example: $1 <value>   (see --help)"; }
+need_arg() {
+  if [ $# -lt 2 ] || [ -z "$2" ] || [ "${2#--}" != "$2" ]; then
+    die "Option $1 needs a value." "Example: $1 <value>   (see --help)"
+  fi
+}
 
 while [ $# -gt 0 ]; do
   case "$1" in

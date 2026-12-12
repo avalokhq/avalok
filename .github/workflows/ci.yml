@@ -184,7 +184,9 @@ jobs:
         run: |
           shellcheck --version
           shellcheck install.sh build.sh
-          sh -n install.sh
+          # install.sh is piped into sh: only its POSIX prelude runs under sh, then it re-execs bash.
+          sed -n '1,/^# --- From here on: bash/p' install.sh | dash -n
+          bash -n install.sh
           bash -n build.sh
 
   docker:
