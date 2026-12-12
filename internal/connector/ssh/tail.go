@@ -79,7 +79,7 @@ func forwardStderr(p *sshclient.Process, emit connector.Emitter, prefix string) 
 	go func() {
 		defer close(done)
 		count := 0
-		hostcmd.ScanLines(p.Stderr, 4096, func(line string) {
+		_ = hostcmd.ScanLines(p.Stderr, 4096, func(line string) {
 			line = strings.TrimSpace(strings.TrimPrefix(line, prefix))
 			if line == "" {
 				return
@@ -251,7 +251,7 @@ func (c *Conn) followFiles(ctx context.Context, files []string, multi bool, h *h
 		}
 		b.Add(connector.Line{Instance: cur, Text: text})
 	}
-	hostcmd.ScanLines(proc.Stdout, hostcmd.MaxLineBytes, func(line string) {
+	_ = hostcmd.ScanLines(proc.Stdout, hostcmd.MaxLineBytes, func(line string) {
 		if marker != "" && !h.done {
 			if line == marker {
 				pendingBlank = 0 // the blank line printed before the marker
@@ -386,7 +386,7 @@ func (c *Conn) tailJournal(ctx context.Context, h *history, n int, b *hostcmd.Ba
 		}
 		defer proc.Close()
 		lastErr := forwardStderr(proc, emit, "")
-		hostcmd.ScanLines(proc.Stdout, 1<<20, func(raw string) {
+		_ = hostcmd.ScanLines(proc.Stdout, 1<<20, func(raw string) {
 			if l, cur, ok := journalLine(raw); ok {
 				b.Add(l)
 				if cur != "" {

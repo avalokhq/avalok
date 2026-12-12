@@ -7,7 +7,8 @@ func TestCleanPath(t *testing.T) {
 		`c:/logs/app.log`:           `C:\logs\app.log`,
 		`C:\logs\.\app.log`:         `C:\logs\app.log`,
 		`C:\`:                       `C:\`,
-		`\srv\share\x.log`:          `\srv\share\x.log`,
+		`\\srv\share\x.log`:         `\\srv\share\x.log`,
+		`//srv/share/x.log`:         `\\srv\share\x.log`,
 		`D:\inetpub\logs\LogFiles\`: `D:\inetpub\logs\LogFiles`,
 	}
 	for in, want := range ok {
@@ -16,7 +17,7 @@ func TestCleanPath(t *testing.T) {
 			t.Errorf("cleanPath(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, bad := range []string{"", "logs\app.log", `C:logs`, `C:\a\..\b`, `\srv`, `C:\a|b`, `C:\file.txt:stream`} {
+	for _, bad := range []string{"", "logs\app.log", `C:logs`, `C:\a\..\b`, `\srv`, `\srv\share\x.log`, `\\srv`, `C:\a|b`, `C:\file.txt:stream`} {
 		if _, err := cleanPath(bad); err == nil {
 			t.Errorf("cleanPath(%q) accepted", bad)
 		}

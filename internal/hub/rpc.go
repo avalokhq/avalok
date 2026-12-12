@@ -138,13 +138,12 @@ type Remote struct {
 	// Self is set when this process also runs a hub; calls owned by it stay in-process.
 	Self *Hub
 
-	mu       sync.Mutex
-	hubs     []store.HubMember
-	hubsAt   time.Time
-	leaseMu  sync.Mutex
-	leases   map[string]map[string]int // hub addr -> key -> refcount
-	stopOnce sync.Once
-	stop     chan struct{}
+	mu      sync.Mutex
+	hubs    []store.HubMember
+	hubsAt  time.Time
+	leaseMu sync.Mutex
+	leases  map[string]map[string]int // hub addr -> key -> refcount
+	stop    chan struct{}
 }
 
 // NewRemote creates the client. Call Run to start lease renewal.

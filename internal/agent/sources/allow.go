@@ -122,9 +122,10 @@ func (a *Allow) Validate() error {
 	return nil
 }
 
-// FileAllowed reports whether the absolute, cleaned path p matches a file glob.
+// FileAllowed reports whether the absolute path p matches a file glob. Paths with "." or ".."
+// segments are rejected, so "/var/log/../../etc/shadow" cannot match "/var/log/**".
 func (a *Allow) FileAllowed(p string) bool {
-	if !isAbs(p) {
+	if !isAbs(p) || hasDotSegment(p) {
 		return false
 	}
 	ps := splitPath(p)
@@ -139,7 +140,7 @@ func (a *Allow) FileAllowed(p string) bool {
 // DirAllowed reports whether the directory p could contain allowed files (it is a prefix of,
 // or matched by, some glob). Listings still filter every entry individually.
 func (a *Allow) DirAllowed(p string) bool {
-	if !isAbs(p) {
+	if !isAbs(p) || hasDotSegment(p) {
 		return false
 	}
 	ps := splitPath(p)
@@ -262,6 +263,16 @@ func splitPath(p string) []string {
 		return []string{""}
 	}
 	return strings.Split(n, "/")
+}
+
+// hasDotSegment reports whether p contains a "." or ".." segment.
+func hasDotSegment(p string) bool {
+	for _, s := range splitPath(p) {
+		if s == "." || s == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // matchSegs matches path segments against glob segments where "**" spans any number of

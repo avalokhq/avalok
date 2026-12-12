@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
-	"os"
 	"time"
 
 	"github.com/avalokhq/avalok/internal/agentproto"
@@ -174,8 +173,3 @@ func backoff(d, max time.Duration) time.Duration {
 }
 
 func cfgString(cfg map[string]any, key string) string { return connector.ConfigString(cfg, key) }
-
-func exists(p string) bool {
-	_, err := os.Stat(p)
-	return err == nil
-}

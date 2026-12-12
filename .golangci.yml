@@ -1,0 +1,22 @@
+version: "2"
+
+linters:
+  settings:
+    staticcheck:
+      checks:
+        - all
+        # defaults
+        - -ST1000
+        - -ST1003
+        - -ST1016
+        - -ST1020
+        - -ST1021
+        - -ST1022
+        # Many error messages are shown to users as is, so they are written as sentences.
+        - -ST1005
+        # De Morgan rewrites rarely make the allow-list style conditions clearer.
+        - -QF1001
+  exclusions:
+    presets:
+      # unchecked Close/Flush/Remove/print errors on cleanup paths
+      - std-error-handling

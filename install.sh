@@ -574,9 +574,12 @@ enable_rootless_persistence() {
     fi
   fi
   if [ "$RUNTIME" = "podman" ] && systemctl --user show-environment >/dev/null 2>&1; then
-    systemctl --user enable podman-restart.service >/dev/null 2>&1 \
-      && ok "Enabled podman-restart.service so containers come back after a reboot" \
-      || { warn "Could not enable podman-restart.service; containers won't restart after a reboot."; hint "systemctl --user enable podman-restart.service"; }
+    if systemctl --user enable podman-restart.service >/dev/null 2>&1; then
+      ok "Enabled podman-restart.service so containers come back after a reboot"
+    else
+      warn "Could not enable podman-restart.service; containers won't restart after a reboot."
+      hint "systemctl --user enable podman-restart.service"
+    fi
   fi
 }
 
@@ -617,7 +620,7 @@ health_url() {
 }
 
 wait_healthy() {
-  local url start elapsed spin='|/-\' i=0 cid rc
+  local url start elapsed spin="|/-\\" i=0 cid rc
   url="$(health_url)"
   start=$SECONDS
   while :; do

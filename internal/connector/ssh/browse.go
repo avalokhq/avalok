@@ -505,7 +505,7 @@ func (b *browser) Open(ctx context.Context, p string) (io.ReadCloser, int64, err
 	if err != nil {
 		return nil, 0, err
 	}
-	go io.Copy(io.Discard, proc.Stderr)
+	go func() { _, _ = io.Copy(io.Discard, proc.Stderr) }()
 	return &procReader{p: proc}, size, nil
 }
 
@@ -563,7 +563,7 @@ func (b *browser) Search(ctx context.Context, req connector.SearchRequest) (*con
 		sb.WriteString("*" + ext + ") " + strings.Replace(decompressCmd("X"+ext), shellutil.Quote("X"+ext), "\"$f\"", 1) + " 2>/dev/null | " + grep + ";; ")
 	}
 	sb.WriteString("*) " + grep + " -- \"$f\";; esac; done 2>/dev/null")
-	sb.WriteString(fmt.Sprintf(" | head -n %d", maxHits+len(files)+1))
+	fmt.Fprintf(&sb, " | head -n %d", maxHits+len(files)+1)
 
 	sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
