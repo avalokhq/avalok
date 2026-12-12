@@ -4,8 +4,6 @@ import { toneSoft, toneText, type Tone } from '../../lib/statusTone'
 interface EmptyStateProps {
   icon: React.ReactNode
   tone?: Tone
-  /** @deprecated use `tone` */
-  iconBg?: string
   title: string
   description?: React.ReactNode
   action?: React.ReactNode
@@ -14,16 +12,7 @@ interface EmptyStateProps {
   className?: string
 }
 
-function legacyTone(iconBg: string): Tone {
-  if (iconBg.includes('blue')) return 'info'
-  if (iconBg.includes('emerald')) return 'success'
-  if (iconBg.includes('amber')) return 'warning'
-  if (iconBg.includes('red')) return 'danger'
-  return 'accent'
-}
-
-export default function EmptyState({ icon, tone: toneProp, iconBg, title, description, action, compact, className }: EmptyStateProps) {
-  const tone = toneProp ?? (iconBg ? legacyTone(iconBg) : 'accent')
+export default function EmptyState({ icon, tone = 'accent', title, description, action, compact, className }: EmptyStateProps) {
   return (
     <div className={cn('flex flex-col items-center text-center', compact ? 'py-8' : 'py-16', className)}>
       <div className="relative mb-4">

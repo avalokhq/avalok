@@ -1,0 +1,23 @@
+# Avalok pod (Podman Quadlet, requires Podman 5.0+).
+#
+# Both containers (avalok + avalok-postgres) join this pod. Containers in a pod share one
+# network namespace, so Avalok reaches PostgreSQL at 127.0.0.1:5432, and nothing but the
+# port below is reachable from outside the pod.
+#
+# Install into ~/.config/containers/systemd/ (rootless) or /etc/containers/systemd/ (root).
+# Systemd generates "avalok-pod.service" from this file.
+
+[Unit]
+Description=Avalok pod
+
+[Pod]
+PodName=avalok
+# Web UI / API / WebSockets. Format: [host-ip:]host-port:container-port.
+# Rootless Podman cannot bind ports below 1024 unless
+# net.ipv4.ip_unprivileged_port_start is lowered; keep 8080 and put a reverse proxy in front.
+# Use 127.0.0.1:8080:8080 when that proxy runs on this host.
+PublishPort=8080:8080
+# Port 9090 (metrics/internal) and 5432 (PostgreSQL) are deliberately NOT published.
+
+[Install]
+WantedBy=default.target

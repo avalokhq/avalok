@@ -1,0 +1,44 @@
+# Avalok server (Podman Quadlet). Generates "avalok.service".
+#
+#   systemctl --user daemon-reload
+#   systemctl --user start avalok.service
+#   journalctl --user -u avalok.service -f
+
+[Unit]
+Description=Avalok server
+Requires=avalok-postgres.service
+After=avalok-postgres.service
+
+[Container]
+ContainerName=avalok
+# Pin a version (e.g. :2.0.0) for predictable upgrades. install.sh writes the release tag here.
+Image=ghcr.io/avalokhq/avalok:latest
+Pod=avalok.pod
+EnvironmentFile=avalok.env
+# Fixed for this layout. In a pod, containers share localhost, so the database is 127.0.0.1
+# here (unlike Compose, where it is the service name "postgres").
+Environment=AVALOK_ROLE=all
+Environment=AVALOK_BROKER_MODE=memory
+Environment=AVALOK_DATABASE_HOST=127.0.0.1
+Environment=AVALOK_DATABASE_PORT=5432
+Environment=AVALOK_DATABASE_SSLMODE=disable
+ReadOnly=true
+Tmpfs=/tmp
+DropCapability=ALL
+NoNewPrivileges=true
+HealthCmd=/avalok healthcheck
+HealthInterval=15s
+HealthTimeout=5s
+HealthRetries=5
+HealthStartPeriod=60s
+# `podman auto-update` (or the podman-auto-update.timer) pulls a newer image for this tag
+# and restarts the service; it rolls back if the new container fails its health check.
+AutoUpdate=registry
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+TimeoutStopSec=40
+
+[Install]
+WantedBy=default.target

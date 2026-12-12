@@ -1,0 +1,27 @@
+{{- $fullname := include "avalok-agent.fullname" . -}}
+{{- $ns := .Release.Namespace -}}
+The Avalok agent "{{ .Values.name }}" is starting and connects to {{ .Values.server }}.
+
+Check that it enrolled and connected:
+
+  kubectl -n {{ $ns }} logs deploy/{{ $fullname }} -f
+
+then open {{ .Values.server | trimSuffix "/" }} > Fleet: "{{ .Values.name }}" should show as online within a minute,
+and its pods appear as sources{{ with (include "avalok-agent.labelString" .) }} with the labels {{ . }}{{ end }}.
+{{- if not (or .Values.token .Values.existingSecret) }}
+
+NOTE: no enrollment token was given. This only works if the agent enrolled before (its identity
+is kept in the Secret {{ include "avalok-agent.stateSecret" . }}). Otherwise create a token in Avalok (Fleet > Agents > Enroll agents) and run:
+
+  helm upgrade {{ .Release.Name }} oci://ghcr.io/avalokhq/charts/avalok-agent -n {{ $ns }} --reuse-values --set token=<token>
+{{- end }}
+
+Common problems (visible in the logs above):
+  - "x509: certificate signed by unknown authority": set tls.caSecret to a Secret with your CA.
+  - "token expired" or "token already used": create a new token in Avalok and helm upgrade --set token=...
+  - "no such host" / timeouts: the cluster cannot reach {{ .Values.server }}; check egress rules or set proxy.
+  - Agent identity lost (state Secret deleted): delete the agent in Avalok Fleet and enroll with a new token.
+{{- if .Values.tls.insecureSkipVerify }}
+
+WARNING: tls.insecureSkipVerify is on. Anyone on the network path could impersonate the server.
+{{- end }}

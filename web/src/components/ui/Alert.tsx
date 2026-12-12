@@ -4,8 +4,6 @@ import { toneLine, toneSoft, toneText } from '../../lib/statusTone'
 
 type AlertTone = 'danger' | 'success' | 'warning' | 'info'
 
-const LEGACY: Record<string, AlertTone> = { error: 'danger', success: 'success', warning: 'warning', info: 'info' }
-
 const ICONS: Record<AlertTone, React.FC<{ className?: string }>> = {
   danger: XCircle,
   success: CheckCircle2,
@@ -15,8 +13,6 @@ const ICONS: Record<AlertTone, React.FC<{ className?: string }>> = {
 
 interface AlertProps {
   tone?: AlertTone
-  /** @deprecated use `tone` */
-  variant?: 'error' | 'success' | 'warning' | 'info'
   title?: string
   /** Trailing action, e.g. a Retry button. */
   action?: React.ReactNode
@@ -24,8 +20,7 @@ interface AlertProps {
   className?: string
 }
 
-export default function Alert({ tone, variant = 'error', title, action, children, className }: AlertProps) {
-  const t = tone ?? LEGACY[variant]
+export default function Alert({ tone: t = 'danger', title, action, children, className }: AlertProps) {
   const Icon = ICONS[t]
   return (
     <div

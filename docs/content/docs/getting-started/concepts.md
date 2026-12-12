@@ -1,0 +1,126 @@
+---
+weight: 130
+title: "Concepts"
+description: "Connections, sources, services, labels, teams and policies, agents and the hub."
+icon: "school"
+---
+
+# Concepts
+
+Avalok has a small vocabulary. Once you know these eight words, the rest of the docs and the UI will make sense.
+
+```mermaid
+flowchart TB
+    subgraph Fleet
+        C1["Connection<br/>eks-prod (kubernetes)"]
+        C2["Connection<br/>app-logs (s3)"]
+        A1["Agent<br/>web-01 (VM)"]
+    end
+    subgraph Catalog
+        S["Service<br/>payments-api"]
+        SRC1["Source<br/>payments-api deployment"]
+        SRC2["Source<br/>s3://app-logs/payments/"]
+        SRC3["Source<br/>/var/log/payments/*.log"]
+    end
+    C1 --> SRC1
+    C2 --> SRC2
+    A1 --> SRC3
+    SRC1 --> S
+    SRC2 --> S
+    SRC3 --> S
+    T["Team payments<br/>(IdP group: grp-payments)"] -- "policy: operator on<br/>team=payments" --> S
+```
+
+## Connection
+
+A **connection** is a place Avalok can reach, together with the credentials to reach it. Examples:
+
+- a Kubernetes cluster (`kubernetes`)
+- an AWS account or S3 bucket (`s3`)
+- an Azure storage account for Blob or Files (`azureblob`, `azurefile`)
+- a Google Cloud project for GCS (`gcs`)
+- a group of SSH or WinRM hosts (`ssh`, `winrm`)
+
+Credentials are encrypted at rest and are **write-only**: once saved, nobody can read them back through the UI or the API. When possible, use workload identity (IRSA, EKS Pod Identity, Azure Workload Identity, GKE Workload Identity) so there are no stored keys at all.
+
+Admins manage connections under **Fleet → Connections**.
+
+## Source
+
+A **source** is one thing you can tail or read. Each source belongs to exactly one connection or one agent. Source kinds:
+
+| Kind | What it is | Tail | Browse files |
+|---|---|---|---|
+| `k8s-workload` | A Kubernetes deployment, statefulset, daemonset, job, cronjob, pod or label selector. All its pods (and optionally all containers) are merged into one stream. | Yes | No |
+| `object-prefix` | A bucket, container or share, plus an optional prefix. Tailing follows the newest object. | Yes | Yes |
+| `file` | A file, directory or glob on a VM (agent, SSH or WinRM). | Yes | Yes |
+| `journald` | A systemd unit or identifier on a Linux VM. | Yes | No |
+| `docker` | A Docker container on a VM. | Yes | No |
+| `containerd` | A containerd container on a VM. | Yes | No |
+| `iis` | An IIS site's W3C log directory on a Windows VM. | Yes | Yes |
+| `eventlog` | A Windows Event Log channel, for example `Application`. | Yes | No |
+
+Sources are created in three ways:
+
+- **Discovered:** Kubernetes workloads annotated `avalok.io/enabled: "true"`, and sources declared in an agent's local config. Avalok keeps these in sync automatically.
+- **Manual:** added in the UI with **Add sources**, or through the API.
+- **Imported:** brought over from Avalok v1.
+
+## Service
+
+A **service** is a logical application, such as `payments-api` or `checkout-web`. It groups sources from anywhere: the prod deployment on EKS, the staging deployment on AKS, and the archived logs in S3 can all belong to one service. The **Catalog** page lists services, so people can find logs by application name without knowing where they physically live.
+
+Discovered Kubernetes workloads are grouped into services automatically: by the `avalok.io/service` annotation, then the `app.kubernetes.io/name` label, then the workload name.
+
+## Labels
+
+**Labels** are `key=value` tags such as `env=prod`, `team=payments`, `region=eu-west-1`. Connections, services and sources all have labels. A source's **effective labels** combine, in order (later wins):
+
+1. the connection's labels,
+2. the service's labels,
+3. the source's own labels,
+4. **reserved labels** that Avalok sets itself and you can't override.
+
+| Reserved label | Value |
+|---|---|
+| `avalok.io/connection` | The connection's name |
+| `avalok.io/kind` | The source kind, for example `k8s-workload` |
+| `avalok.io/service` | The service's name |
+| `avalok.io/agent` | The agent's name, for agent sources |
+| `avalok.io/namespace` | The Kubernetes namespace, for Kubernetes sources |
+| `avalok.io/cluster` | The cluster (connection or agent) name, for Kubernetes sources |
+
+Labels come from Kubernetes annotations, EC2 and Azure instance tags reported by agents, enrollment tokens, agent config, and manual edits. Use them for filtering in the catalog and, most importantly, for access policies.
+
+## Teams and policies
+
+A **team** maps one or more **IdP groups** (groups from Entra ID, Okta, Google and so on) to a set of **policies**. A **policy** says:
+
+> Members of this team have **role R** on every source whose effective labels match **selector S**.
+
+For example, team `payments` (group `grp-payments`) gets `operator` on `team=payments`, and `viewer` on `team=platform, env!=prod`.
+
+Access is **deny by default**: a user who matches no team sees nothing, and gets a friendly message saying so. See [Teams, policies and selectors]({{< relref "/docs/access-control/teams-and-policies" >}}).
+
+## Roles
+
+| Role | Can do |
+|---|---|
+| `viewer` | Live tail and read files |
+| `operator` | Viewer, plus download and search files |
+| `editor` | Operator, plus edit the services and sources the policy matches |
+| admin (global) | Everything, including connections, agents, teams, SSO and settings |
+
+A user's role on a source is the **highest** role from any policy that matches it. See [Roles]({{< relref "/docs/access-control/roles" >}}).
+
+## Agents
+
+An **agent** (`avalok-agent`) is a small program you install on a VM or in a remote Kubernetes cluster. It connects **out** to Avalok and acts as its own connection. Admins enroll agents with a one-time token from **Fleet → Agents → Enroll**, and can revoke them at any time. The agent enforces a local allow-list of files, units, containers and channels. See [VM agent]({{< relref "/docs/sources/vm-agent" >}}).
+
+## The hub
+
+The **hub** is the part of Avalok that talks to your sources. For each source that at least one person is watching, it runs exactly one upstream tail, keeps the last 5,000 lines in memory, and shares the stream with all viewers. It stops the upstream about 60 seconds after the last viewer leaves. Agents connect to the hub. You only need to think about the hub when you [scale out]({{< relref "/docs/operations/scaling-and-sizing" >}}).
+
+## Health
+
+Every connection, source and agent has a health: `ok`, `degraded`, `down` or `unknown`. The worker checks health in the background on a schedule, so opening the catalog never fires off a thousand live checks. Use **Check now** on a source to force a check.

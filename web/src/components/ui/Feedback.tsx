@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { ConfirmContext, ToastContext, type ConfirmFn, type ConfirmOptions, type ToastItem, type ToastApi, type ToastTone } from './feedbackContext'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, CheckCircle2, Info, X, XCircle } from 'lucide-react'
 import { cn } from '../../lib/cn'
@@ -7,26 +8,6 @@ import Button from './Button'
 import Modal from './Modal'
 
 /* ─────────────────────────── Confirm ─────────────────────────── */
-
-export interface ConfirmOptions {
-  title: string
-  description?: React.ReactNode
-  confirmLabel?: string
-  cancelLabel?: string
-  /** Destructive action: red confirm button. */
-  danger?: boolean
-}
-
-type ConfirmFn = (opts: ConfirmOptions) => Promise<boolean>
-
-const ConfirmContext = createContext<ConfirmFn | null>(null)
-
-/** `const confirm = useConfirm(); if (!(await confirm({ title, danger: true }))) return` */
-export function useConfirm(): ConfirmFn {
-  const ctx = useContext(ConfirmContext)
-  if (!ctx) throw new Error('useConfirm must be used inside <FeedbackProvider>')
-  return ctx
-}
 
 export function ConfirmDialog({
   title,
@@ -58,31 +39,6 @@ export function ConfirmDialog({
 }
 
 /* ─────────────────────────── Toast ─────────────────────────── */
-
-type ToastTone = 'success' | 'danger' | 'warning' | 'info'
-
-interface ToastItem {
-  id: number
-  tone: ToastTone
-  title: string
-  description?: string
-}
-
-interface ToastApi {
-  success: (title: string, description?: string) => void
-  error: (title: string, description?: string) => void
-  warning: (title: string, description?: string) => void
-  info: (title: string, description?: string) => void
-}
-
-const ToastContext = createContext<ToastApi | null>(null)
-
-/** `const toast = useToast(); toast.success('Saved')` */
-export function useToast(): ToastApi {
-  const ctx = useContext(ToastContext)
-  if (!ctx) throw new Error('useToast must be used inside <FeedbackProvider>')
-  return ctx
-}
 
 const TOAST_ICONS: Record<ToastTone, React.FC<{ className?: string }>> = {
   success: CheckCircle2,

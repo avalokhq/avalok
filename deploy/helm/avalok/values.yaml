@@ -1,0 +1,549 @@
+# =============================================================================
+# Avalok Helm chart values
+# =============================================================================
+#
+# Quick start (everything bundled, one pod + one database pod):
+#   helm install avalok oci://ghcr.io/avalokhq/charts/avalok -n avalok --create-namespace \
+#     --set ingress.enabled=true --set ingress.host=avalok.example.com
+#
+# Every value below says what it does and when you would change it. You only need to
+# put the values you change into your own values file.
+
+# -----------------------------------------------------------------------------
+# Deployment mode
+# -----------------------------------------------------------------------------
+
+# How Avalok runs:
+#   allInOne     One Deployment with a single pod running every component (role=all) and an
+#                in-process message broker. Simple and enough for most teams (hundreds of
+#                users, thousands of sources). Must stay at 1 replica. This is the default.
+#   distributed  Separate tiers that scale independently:
+#                  api    stateless web/API/WebSocket pods, autoscaled on CPU (HPA)
+#                  hub    holds upstream log connections and agent connections; scale by count
+#                  worker discovery, health checks, retention; 2 replicas, one is leader
+#                NATS is required (bundled automatically unless nats.url points elsewhere).
+#                Use it for high availability or when one pod is not enough.
+mode: allInOne
+
+# -----------------------------------------------------------------------------
+# Image
+# -----------------------------------------------------------------------------
+image:
+  # Change only to use a private mirror of the image.
+  repository: ghcr.io/avalokhq/avalok
+  # Defaults to the chart's appVersion. Pin explicitly if you upgrade the chart separately.
+  tag: ""
+  # Optional sha256 digest (e.g. "sha256:abc..."). When set it is used instead of the tag,
+  # which guarantees the exact image (and its cosign signature) you verified.
+  digest: ""
+  # IfNotPresent is right for versioned tags. Use Always only with moving tags like "latest".
+  pullPolicy: IfNotPresent
+
+# Secrets for pulling from a private registry, e.g. [{name: my-registry-creds}].
+imagePullSecrets: []
+
+# Override the generated resource names (default: the release name, or "<release>-avalok").
+nameOverride: ""
+fullnameOverride: ""
+
+# Extra labels added to every resource the chart creates (e.g. team, cost-center).
+commonLabels: {}
+
+# -----------------------------------------------------------------------------
+# Public address
+# -----------------------------------------------------------------------------
+
+# The URL people open in their browser, without a trailing slash, e.g.
+# https://avalok.example.com. Needed for SSO redirects, secure cookies and the agent
+# install commands Avalok shows. When empty it is derived from ingress.host (https when
+# ingress.tls.enabled) or the first gatewayAPI.hostnames entry (https).
+publicUrl: ""
+
+# -----------------------------------------------------------------------------
+# Server settings
+# -----------------------------------------------------------------------------
+config:
+  # Log level: debug | info | warn | error. Use debug only while troubleshooting.
+  logLevel: info
+  # Log format: json (for Loki/Elastic/Cloud logging) | text (easier for humans).
+  logFormat: json
+  # CIDRs of proxies/load balancers whose X-Forwarded-For header is trusted, so audit logs
+  # show real client IPs. Usually your pod CIDR or the ingress controller's range,
+  # e.g. ["10.0.0.0/8"]. Empty trusts no proxy headers.
+  trustedProxies: []
+  # Any other server setting, written into config.yaml as-is (snake_case keys, same
+  # structure as the server's config file). Environment variables still win. Examples:
+  #   settings:
+  #     hub:
+  #       buffer_lines: 10000       # lines of history kept per live source
+  #       max_upstreams: 3000       # concurrent upstream tails per hub
+  #     limits:
+  #       streams_per_user: 100
+  #     worker:
+  #       audit_retention: 2160h    # 90 days
+  #     database:
+  #       max_conns: 40
+  settings: {}
+
+# Extra environment variables for every Avalok container (not postgres/nats), e.g.
+#   - name: AVALOK_LIMITS_REQUESTS_PER_MINUTE
+#     value: "1200"
+#   - name: HTTPS_PROXY
+#     value: http://proxy.corp:3128
+extraEnv: []
+# Extra envFrom sources, e.g. [{secretRef: {name: avalok-extra}}].
+extraEnvFrom: []
+# Extra volumes / mounts for Avalok containers (e.g. a corporate CA bundle).
+extraVolumes: []
+extraVolumeMounts: []
+
+# -----------------------------------------------------------------------------
+# Encryption key and admin password
+# -----------------------------------------------------------------------------
+secrets:
+  # Name of a Secret you manage (External Secrets Operator, Sealed Secrets, Vault...).
+  # When empty, the chart creates "<fullname>-secrets" ONCE with a random encryption key and
+  # admin password, and reuses them on every upgrade. That Secret is annotated
+  # helm.sh/resource-policy: keep, so `helm uninstall` does NOT delete it: losing the key
+  # makes every stored credential unreadable. Delete it yourself only when you also drop the
+  # database.
+  # GitOps tools that render without cluster access (Argo CD, Flux with helm template)
+  # cannot reuse generated values: set existingSecret there.
+  existingSecret: ""
+  # Key inside the Secret holding the encryption key: base64 of 32 random bytes
+  # (openssl rand -base64 32). Must never change after the first install.
+  kekKey: kek
+  # Key inside the Secret holding the initial "admin" password (optional in existingSecret).
+  adminPasswordKey: adminPassword
+
+# -----------------------------------------------------------------------------
+# Sign-in
+# -----------------------------------------------------------------------------
+auth:
+  # Built-in "admin" username/password login. Keep it until SSO works, then set false.
+  # Emergency access: kubectl exec deploy/<fullname> -- /avalok admin reset-password
+  local: true
+  # Initial admin password. Leave empty to generate a random one (see NOTES after install).
+  # Only used when the chart generates the Secret, and only on Avalok's first start.
+  bootstrapPassword: ""
+  # IdP groups whose members become Avalok admins, e.g. ["platform-admins"].
+  # Entra ID sends group object IDs unless you configure group names in the token.
+  adminGroups: []
+  # Emails that become admins on SSO login. Handy before group claims are set up.
+  adminEmails: []
+  # Create users on their first SSO login. They see nothing until a team policy matches.
+  autoCreateUsers: true
+
+  # OIDC providers (Entra ID, Okta, Google, Keycloak, Auth0, Dex...). They appear on the login
+  # page and are shown read-only in the UI. The redirect URI to register in the IdP is
+  #   <publicUrl>/auth/sso/<id>/callback
+  # Example:
+  #   oidc:
+  #     - id: entra                 # short, URL-safe, never change it after users log in
+  #       displayName: Microsoft
+  #       issuer: https://login.microsoftonline.com/<tenant-id>/v2.0
+  #       clientId: 00000000-0000-0000-0000-000000000000
+  #       clientSecret:             # a Secret you create: kubectl create secret generic avalok-oidc --from-literal=client-secret=...
+  #         existingSecret: avalok-oidc
+  #         key: client-secret
+  #       scopes: [openid, profile, email]
+  #       groupsClaim: groups
+  #       emailClaim: email
+  oidc: []
+
+  # SAML 2.0 providers. The ACS URL is <publicUrl>/auth/sso/<id>/acs and the SP metadata is
+  # served at <publicUrl>/auth/sso/<id>/metadata.
+  # Example:
+  #   saml:
+  #     - id: okta
+  #       displayName: Okta
+  #       metadataUrl: https://acme.okta.com/app/abc123/sso/saml/metadata
+  #       # metadataXml: |            # alternative to metadataUrl
+  #       #   <EntityDescriptor ...>
+  #       entityId: https://avalok.example.com/auth/sso/okta/metadata
+  #       groupsAttribute: groups
+  #       emailAttribute: email
+  #       nameAttribute: displayName
+  #       signRequests: false
+  #       spCertificate:            # only when signRequests: true; a kubernetes.io/tls Secret
+  #         existingSecret: avalok-saml-sp
+  #         certKey: tls.crt
+  #         keyKey: tls.key
+  saml: []
+
+# -----------------------------------------------------------------------------
+# PostgreSQL (required; stores catalog, users, audit and encrypted credentials)
+# -----------------------------------------------------------------------------
+postgresql:
+  bundled:
+    # Runs a single PostgreSQL pod (StatefulSet + PVC) inside the release. Fine for trials
+    # and small installs. For production use a managed database (Amazon RDS / Aurora,
+    # Azure Database for PostgreSQL Flexible Server, Google Cloud SQL) or an operator such
+    # as CloudNativePG, and set enabled: false plus the "external" section below.
+    # The bundled database has no automatic backups: take them with
+    #   kubectl exec <fullname>-postgresql-0 -- pg_dump -U avalok avalok > backup.sql
+    enabled: true
+    image:
+      repository: docker.io/library/postgres
+      tag: 17-alpine
+      pullPolicy: IfNotPresent
+    database: avalok
+    username: avalok
+    # Secret holding the database password. When empty the chart generates
+    # "<fullname>-postgresql" once and keeps it across upgrades and uninstalls (the data
+    # volume outlives the release too, and needs the same password).
+    existingSecret: ""
+    passwordKey: password
+    persistence:
+      # Size of the data volume. Grows with the audit log; 10Gi lasts a long time.
+      size: 10Gi
+      # StorageClass for the volume; empty uses the cluster default.
+      storageClass: ""
+      accessModes: [ReadWriteOnce]
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 1Gi
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+
+  # Your own PostgreSQL 14+ (used when bundled.enabled is false). Create an empty database
+  # and a user that owns it first.
+  external:
+    host: ""
+    port: 5432
+    database: avalok
+    username: avalok
+    # Password in plain text (the chart stores it in a Secret). Prefer existingSecret.
+    password: ""
+    # Existing Secret with the password (and optionally a full URL), e.g. created by
+    # External Secrets, or CloudNativePG's "<cluster>-app" Secret.
+    existingSecret: ""
+    passwordKey: password
+    # Key in existingSecret holding a complete postgres:// URL. When set, it replaces
+    # host/port/database/username/password. For CloudNativePG use: uri
+    urlKey: ""
+    # disable | require | verify-ca | verify-full. Managed databases need at least require.
+    sslmode: require
+    # CA certificate to verify the server (with verify-ca / verify-full): a Secret name and
+    # the key holding the PEM. Example for RDS: the "global-bundle.pem" in a Secret.
+    sslRootCert:
+      secretName: ""
+      key: ca.crt
+
+# -----------------------------------------------------------------------------
+# Migrations
+# -----------------------------------------------------------------------------
+migrations:
+  # Runs "avalok migrate" as an init container of the api (or all-in-one) pods. It takes a
+  # database lock, so many pods starting at once is safe. Disable only if you run
+  # migrations yourself before upgrading.
+  enabled: true
+  # How long the init container waits for the database (and for the lock).
+  wait: 5m
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+
+# -----------------------------------------------------------------------------
+# NATS (message broker between api and hub pods in distributed mode)
+# -----------------------------------------------------------------------------
+nats:
+  # Run a bundled NATS server. Turned on automatically in distributed mode unless "url" is
+  # set. Only core NATS is used (no JetStream, no persistence).
+  enabled: false
+  # Use an existing NATS instead of the bundled one, e.g. nats://nats.nats.svc:4222.
+  url: ""
+  # 1 is fine for most installs (clients reconnect within seconds if it restarts).
+  # 3 forms a cluster for high availability.
+  replicas: 1
+  image:
+    repository: docker.io/library/nats
+    tag: 2-alpine
+    pullPolicy: IfNotPresent
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# -----------------------------------------------------------------------------
+# Per-tier settings
+# -----------------------------------------------------------------------------
+
+# mode: allInOne
+allInOne:
+  # Requests/limits for the single pod. Memory grows with live sources (ring buffers):
+  # roughly 5 MB per actively viewed source at the default buffer size.
+  # No CPU limit on purpose: throttling makes live streams stutter.
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+    limits:
+      memory: 1Gi
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# mode: distributed
+api:
+  # Replicas when autoscaling is off.
+  replicas: 2
+  autoscaling:
+    # Scale api pods on CPU. Requires metrics-server in the cluster.
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  pdb:
+    # Keep at least this many api pods during node drains and upgrades.
+    enabled: true
+    minAvailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+hub:
+  # Hubs own upstream connections; sources are spread across hubs. Add hubs when one runs
+  # out of memory/CPU or reaches config.settings.hub.max_upstreams. 2+ for availability.
+  replicas: 2
+  resources:
+    requests:
+      cpu: 200m
+      memory: 256Mi
+    limits:
+      memory: 2Gi
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+worker:
+  # Two replicas: one leader does the work, the other takes over within seconds.
+  replicas: 2
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+  pdb:
+    enabled: true
+    maxUnavailable: 1
+  podAnnotations: {}
+  podLabels: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# -----------------------------------------------------------------------------
+# Settings shared by all Avalok pods
+# -----------------------------------------------------------------------------
+
+# Annotations/labels on every Avalok pod (e.g. for service meshes or cost tools).
+podAnnotations: {}
+podLabels: {}
+# Scheduling for every Avalok pod; per-tier values above are merged on top.
+nodeSelector: {}
+tolerations: []
+affinity: {}
+priorityClassName: ""
+
+# Spread pods of each tier across zones and nodes (best effort: never blocks scheduling).
+# Set false to disable, or provide your own list in topologySpreadConstraints.
+defaultTopologySpread: true
+topologySpreadConstraints: []
+
+# Pod-level security (Pod Security Standard "restricted" compatible).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  fsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+# Container-level security. The image is distroless; the root filesystem is read-only and
+# /tmp is an emptyDir.
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop: [ALL]
+
+# Size limit of the /tmp emptyDir (used for temporary files, e.g. decompressing downloads).
+tmpSizeLimit: 1Gi
+
+# Shutdown: the pod first sleeps preStopSleepSeconds (so load balancers stop sending new
+# connections), then Avalok drains WebSockets (clients reconnect and resume elsewhere).
+# Raise both if you see dropped streams during rollouts behind slow load balancers.
+terminationGracePeriodSeconds: 30
+preStopSleepSeconds: 5
+
+# Health probes, all on the internal port 9090.
+#   startup:   /livez until the process is up (allows a slow first DB connection)
+#   liveness:  /livez, restarts a hung process
+#   readiness: /readyz, takes the pod out of the Service when the DB/broker is unreachable
+probes:
+  startup:
+    periodSeconds: 5
+    failureThreshold: 60
+  liveness:
+    periodSeconds: 10
+    timeoutSeconds: 3
+    failureThreshold: 6
+  readiness:
+    periodSeconds: 5
+    timeoutSeconds: 3
+    failureThreshold: 3
+
+# -----------------------------------------------------------------------------
+# Networking
+# -----------------------------------------------------------------------------
+service:
+  # ClusterIP behind an Ingress/Gateway is normal. LoadBalancer exposes Avalok directly
+  # (then terminate TLS on the LB, and set publicUrl).
+  type: ClusterIP
+  port: 8080
+  annotations: {}
+
+ingress:
+  enabled: false
+  # IngressClass, e.g. nginx, traefik, alb, azure-application-gateway. Empty = cluster default.
+  className: ""
+  # Host name users open, e.g. avalok.example.com (required when enabled).
+  host: ""
+  # Ingress annotations. Live tail uses long-lived WebSockets, so idle timeouts must be long.
+  # The defaults below are for ingress-nginx and are ignored by other controllers.
+  # Other controllers:
+  #   AWS ALB:  alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=3600
+  #   Traefik:  WebSockets work out of the box (no idle timeout by default).
+  #   Azure App Gateway: appgw.ingress.kubernetes.io/request-timeout: "3600"
+  # cert-manager: add cert-manager.io/cluster-issuer: letsencrypt-prod and enable tls below.
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-body-size: "20m"
+  tls:
+    # Serve HTTPS for the host. Also makes the derived publicUrl https://.
+    enabled: false
+    # Secret with the certificate. Default "<fullname>-tls" (cert-manager fills it).
+    secretName: ""
+
+# Gateway API (alternative to Ingress), creates an HTTPRoute.
+gatewayAPI:
+  enabled: false
+  # Gateways to attach to, e.g. [{name: public-gateway, namespace: gateway-system, sectionName: https}].
+  parentRefs: []
+  # Host names, e.g. [avalok.example.com]. The first one forms the default publicUrl (https).
+  hostnames: []
+  annotations: {}
+
+# -----------------------------------------------------------------------------
+# Identity in the cluster and in the cloud
+# -----------------------------------------------------------------------------
+serviceAccount:
+  # Create the ServiceAccount Avalok runs as. It is what Avalok uses to read pods and logs
+  # of THIS cluster (see rbac) and, with workload identity, to reach cloud APIs.
+  create: true
+  # Name to use (default: <fullname>). Set it with create: false to use an existing one.
+  name: ""
+  # Extra annotations. workloadIdentity below adds the common ones for you.
+  annotations: {}
+
+workloadIdentity:
+  # AWS IRSA: IAM role Avalok assumes for S3, EC2 discovery etc. Adds the
+  # eks.amazonaws.com/role-arn annotation. With EKS Pod Identity instead, set nothing here:
+  # create a pod identity association for this ServiceAccount
+  # (aws eks create-pod-identity-association ... --service-account <fullname>) and it works.
+  aws:
+    roleArn: ""
+  # Azure Workload Identity (AKS): adds azure.workload.identity/client-id on the
+  # ServiceAccount and the azure.workload.identity/use: "true" pod label. Create a federated
+  # credential for system:serviceaccount:<namespace>:<fullname>.
+  azure:
+    enabled: false
+    clientId: ""
+    # Optional; defaults to the cluster's tenant.
+    tenantId: ""
+  # GKE Workload Identity: Google service account email to impersonate.
+  gcp:
+    serviceAccount: ""
+
+rbac:
+  # Grant Avalok read access to pods, logs and workloads so it can tail THIS cluster.
+  create: true
+  # true: a ClusterRole for all namespaces.
+  # false: Roles only in the namespaces below (or the release namespace when empty).
+  #        Namespace listing then only shows those namespaces.
+  clusterWide: true
+  namespaces: []
+  # Extra rules appended to the (Cluster)Role, e.g. to read events:
+  #   - apiGroups: [""]
+  #     resources: [events]
+  #     verbs: [get, list, watch]
+  extraRules: []
+
+# Restrict who may talk to Avalok pods (needs a CNI that enforces NetworkPolicy).
+networkPolicy:
+  enabled: false
+  # Who may reach the web port 8080 (your ingress controller). Empty = anyone. Example:
+  #   - namespaceSelector:
+  #       matchLabels:
+  #         kubernetes.io/metadata.name: ingress-nginx
+  ingressFrom: []
+  # Who may scrape metrics on 9090 (Prometheus). Avalok pods can always reach each other.
+  metricsFrom: []
+
+# -----------------------------------------------------------------------------
+# Monitoring (Prometheus Operator / Grafana)
+# -----------------------------------------------------------------------------
+monitoring:
+  serviceMonitor:
+    # Scrape /metrics on port 9090. Needs the Prometheus Operator CRDs.
+    enabled: false
+    interval: 30s
+    # Labels your Prometheus selects ServiceMonitors by, e.g. {release: kube-prometheus-stack}.
+    labels: {}
+  prometheusRule:
+    # Alerts: Avalok down, database unreachable, hub upstream errors, WebSocket drops.
+    enabled: false
+    labels: {}
+    # Upstream (connector) errors per second per hub that trigger a warning.
+    upstreamErrorsPerSecond: 1
+    # Lines per second dropped for slow WebSocket clients that trigger a warning.
+    wsDroppedLinesPerSecond: 500
+  grafanaDashboard:
+    # ConfigMap with a Grafana dashboard, picked up by the Grafana sidecar.
+    enabled: false
+    # Namespace for the ConfigMap (default: release namespace). The sidecar must watch it.
+    namespace: ""
+    labels:
+      grafana_dashboard: "1"
+    annotations: {}

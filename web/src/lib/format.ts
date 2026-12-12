@@ -25,3 +25,38 @@ export function formatLogTime(ts: string): string {
   return d.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
     + '.' + String(d.getMilliseconds()).padStart(3, '0')
 }
+
+const RTF = typeof Intl !== 'undefined' && 'RelativeTimeFormat' in Intl ? new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }) : null
+
+/** "3 minutes ago", "in 2 days", or "—". */
+export function formatRelative(iso: string | undefined | null, now = Date.now()): string {
+  if (!iso) return '—'
+  const t = new Date(iso).getTime()
+  if (isNaN(t)) return '—'
+  const s = Math.round((t - now) / 1000)
+  const abs = Math.abs(s)
+  if (abs < 45) return s <= 0 ? 'just now' : 'in a few seconds'
+  const steps: [number, Intl.RelativeTimeFormatUnit][] = [[60, 'second'], [3600, 'minute'], [86400, 'hour'], [604800, 'day'], [2629800, 'week'], [31557600, 'month'], [Infinity, 'year']]
+  const divs: Record<string, number> = { second: 1, minute: 60, hour: 3600, day: 86400, week: 604800, month: 2629800, year: 31557600 }
+  for (const [limit, unit] of steps) {
+    if (abs < limit) {
+      const v = Math.round(s / divs[unit])
+      return RTF ? RTF.format(v, unit) : `${Math.abs(v)} ${unit}${Math.abs(v) === 1 ? '' : 's'} ${v < 0 ? 'ago' : 'from now'}`
+    }
+  }
+  return formatDateTime(iso)
+}
+
+/** 1234 → "1,234". */
+export const formatCount = (n: number) => n.toLocaleString()
+
+/** 3725 → "1h 2m". */
+export function formatDuration(seconds: number): string {
+  const d = Math.floor(seconds / 86400)
+  const h = Math.floor((seconds % 86400) / 3600)
+  const m = Math.floor((seconds % 3600) / 60)
+  if (d) return `${d}d ${h}h`
+  if (h) return `${h}h ${m}m`
+  if (m) return `${m}m`
+  return `${Math.floor(seconds)}s`
+}

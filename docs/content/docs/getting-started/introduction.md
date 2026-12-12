@@ -1,70 +1,90 @@
 ---
 weight: 110
 title: "Introduction"
-description: "What is Avalok, who it's for, and what it can do."
+description: "What Avalok is, who it is for and how it works."
 icon: "info"
 ---
 
-# What is Avalok?
+# Introduction
 
-**Unified log streaming across your entire infrastructure.**
+Avalok is a self-hosted web application for **live-tailing logs** and **reading log files** across your whole estate, with single sign-on and team-based access control. It is built for organisations with many teams and many services: about 100 users and 1,000+ services is the design target, and it scales out beyond that.
 
-Avalok is an open-source, single-binary log streaming tool that gives you real-time access to logs from Docker, Kubernetes, systemd, plain files, SSH remotes, containerd, WinRM hosts, Windows Event Log, IIS, and cloud storage (S3, Azure Blob, Azure File, GCS) -- all through one interface. No agents to install, no log pipeline to maintain. Point Avalok at your infrastructure and start reading logs immediately.
+## What Avalok does
 
-Avalok ships as a single Go binary with an embedded web UI. Download it, write a short YAML config, and run `avalok serve`. That's it.
+- **Live tail** from:
+  - **Kubernetes**: EKS, AKS, GKE or any conformant cluster. New pods join an open stream automatically and deleted pods leave it.
+  - **Object storage**: Amazon S3, Azure Blob Storage, Azure Files and Google Cloud Storage. Avalok follows the newest object under a prefix.
+  - **Virtual machines**: EC2, Azure VMs and on-prem servers, through the lightweight **Avalok agent**. The agent reads log files, journald, Docker, containerd, IIS and the Windows Event Log.
+  - **Agentless hosts**: SSH and WinRM, as a fallback when you can't install the agent.
+- **Read, search and download files** in buckets and on VMs, including `.gz` files, without copying them anywhere first.
+- **Single sign-on** with OIDC (Microsoft Entra ID, Okta, Google Workspace, Keycloak, Auth0 and others) or SAML 2.0 (Entra ID, Okta, ADFS and others). A built-in local `admin` account exists for first setup and recovery.
+- **Teams and policies:** map your identity provider's groups to teams, then grant each team a role on every source that matches a label selector, for example `team=payments, env in (dev, staging)`.
+- **Audit log** of sign-ins, streams opened, files read, downloaded and searched, and every configuration change.
 
-## Who is Avalok for?
+## What Avalok does not do
 
-- **DevOps and SRE teams** who need a fast, low-ceremony way to access logs across environments without granting direct infrastructure access.
-- **Developers** who want to tail logs from staging or production containers without learning `kubectl logs`, SSH, or provider-specific CLIs.
-- **Platform teams** building internal developer platforms who need a centralized, RBAC-controlled log viewer.
-- **On-call engineers** who need to pull logs from multiple sources during an incident without jumping between terminals.
+Avalok is **not** a log storage or indexing system like Loki, Elasticsearch or Splunk.
 
-## Key Features
+- It does **not** ingest, copy or store your log lines. Lines pass through memory on their way to the browser and are gone afterwards. The only buffer is a small in-memory ring buffer (5,000 lines per source by default) that gives new viewers instant recent history.
+- It does **not** search across historical time ranges. It can search the files that already exist in buckets and on VMs.
 
-| Feature | Description |
+This is deliberate: there is no log data at rest to secure, retain or pay for.
+
+## How it works
+
+```mermaid
+flowchart LR
+    U["Browsers<br/>(SSO session)"] -->|HTTPS + WebSocket| ING["Ingress / load balancer"]
+    ING --> API["api<br/>UI, REST, auth,<br/>WebSocket fan-out"]
+    API <-->|interest + log frames| HUB["hub<br/>one upstream per source,<br/>ring buffers"]
+    API --> PG[("PostgreSQL<br/>catalog, users,<br/>audit, encrypted secrets")]
+    WRK["worker<br/>discovery, health,<br/>retention"] --> PG
+    HUB --> K8S["Kubernetes API<br/>(EKS / AKS / GKE / any)"]
+    HUB --> OBJ["S3 / Azure Blob /<br/>Azure Files / GCS"]
+    HUB --> SSH["SSH / WinRM hosts<br/>(agentless fallback)"]
+    AG1["avalok-agent<br/>on VMs"] -->|outbound WebSocket| ING
+    AG2["avalok-agent<br/>in remote clusters"] -->|outbound WebSocket| ING
+```
+
+The server is a single container image that runs in one of four **roles**:
+
+| Role | What it does |
 |---|---|
-| **14 log providers** | Docker, Kubernetes, journalctl (systemd), file, SSH, containerd, WinRM, Windows Event Log, IIS, S3, Azure Blob, Azure File, GCS, and a built-in self-log provider. |
-| **Real-time streaming** | Logs stream live over WebSocket with follow mode -- like `tail -f` for your whole stack. |
-| **Embedded web UI** | A full browser-based log viewer is compiled into the binary. No separate frontend to deploy. |
-| **CLI tailing** | Use `avalok tail` to stream logs directly in your terminal, with multi-instance merge. |
-| **File browser** | Browse, view, and download files on remote hosts through the web UI. Supports compressed archives. |
-| **RBAC and scoped access** | Control which workspaces, environments, and services each user can see. |
-| **Credential management** | In server mode, store and manage SSH keys, kubeconfigs, and passwords centrally with encrypted storage. |
-| **Visual config builder** | Run `avalok create config` to open a browser-based workspace YAML builder -- no manual YAML editing required. |
-| **Kubernetes resource browser** | Browse namespaces, deployments, pods, and services directly in the web UI. |
-| **Cloud storage browser** | Browse and stream log files from S3, Azure Blob, Azure File, and GCS buckets with a built-in folder navigator. |
-| **Command palette** | Press Ctrl+K to fuzzy-search across all entities, pages, and settings. |
-| **Workspace hierarchy** | Organize logs by workspace, environment, and service. Choose from four hierarchy templates. |
+| `api` | Serves the web UI and the REST API, handles sign-in and access checks, and sends log lines to browsers over WebSocket. Holds no state of its own. |
+| `hub` | Owns the connections to your log sources. For each source that someone is watching it opens **one** upstream stream, keeps a ring buffer of recent lines, and shares the stream with every viewer. Agents connect here. |
+| `worker` | Background jobs: Kubernetes discovery, health checks, audit retention. One instance is active at a time. |
+| `all` | All three in one process. This is the default for Docker, Podman and small Kubernetes installs. |
 
-## Two Modes of Operation
+Small installs run a single `all` process. Large installs run `api`, `hub` and `worker` separately, with [NATS](https://nats.io) carrying log frames between them. See [Scaling and sizing]({{< relref "/docs/operations/scaling-and-sizing" >}}).
 
-Avalok runs in two distinct modes depending on your needs:
+### Why one upstream per source matters
 
-### `avalok serve` -- Local / Operator Mode
+If twenty engineers watch the same service during an incident, Avalok still opens only **one** log stream to Kubernetes (or one tail on the VM). The hub fans the lines out to all twenty browsers. Load on your clusters and hosts grows with the number of **sources being watched**, not the number of **people watching**.
 
-Designed for individual use or quick sharing. You point Avalok at one or more workspace YAML files and it starts a local web server with token-based authentication. Logs are streamed using your local credentials (SSH keys, kubeconfig, Docker socket). State is held in memory -- nothing is persisted to disk.
+Other built-in protections:
 
-**Best for:** personal use, ad-hoc debugging sessions, sharing temporary log access with a colleague via a token URL.
+- Each browser has a bounded queue. A slow browser gets a "skipped N lines" marker instead of slowing everyone down.
+- Every line has a sequence number. After a network blip or a server upgrade the browser resumes where it left off.
+- The upstream stops 60 seconds after the last viewer leaves.
 
-```bash
-avalok serve workspace.yaml
-```
+### The agent
 
-### `avalok server` -- Persistent Server Mode
+`avalok-agent` is a small binary for Linux and Windows. It dials **out** to Avalok over a WebSocket on the same HTTPS address as the UI, so VMs need **no inbound ports** and Avalok stores **no SSH keys**. The agent only reads what its local allow-list permits, so even a compromised Avalok server can't make it read arbitrary files. See [VM agent]({{< relref "/docs/sources/vm-agent" >}}).
 
-A multi-user deployment backed by PostgreSQL. Supports JWT authentication, role-based access control, managed credentials, and persistent workspace storage. Designed to run as a long-lived service behind a reverse proxy.
+## Install options at a glance
 
-**Best for:** team deployments, platform engineering, production log access with audit and access control.
+| Method | Best for | Guide |
+|---|---|---|
+| Docker or Podman, one command | Evaluation, small teams, a single server | [Quick start]({{< relref "/docs/getting-started/quickstart" >}}), [Docker]({{< relref "/docs/install/docker" >}}), [Podman]({{< relref "/docs/install/podman" >}}) |
+| Helm on Kubernetes | Production, any size | [Kubernetes]({{< relref "/docs/install/kubernetes" >}}), [EKS]({{< relref "/docs/install/eks" >}}), [AKS]({{< relref "/docs/install/aks" >}}) |
 
-```bash
-avalok server start --config server.yaml
-```
+## Coming from Avalok v1?
 
-{{< alert context="info" >}}
-Both modes use the same workspace YAML format and the same set of providers. You can start with `serve` for quick wins and move to `server` when you need multi-user access.
-{{< /alert >}}
+Version 2 is a clean redesign. The following v1 features are **gone**:
 
-## Open Source
+- The `avalok tail`, `avalok serve` and `avalok server ...` command-line modes, and the standalone server binary. The server now ships only as a container image.
+- Workspaces and environments. They are replaced by services, sources and labels.
+- Self-registration and the approval flow. Users now sign in with SSO and are created automatically.
+- The YAML config builder. It is replaced by forms in the UI, plus catalog import and export.
 
-Avalok is open source and available on [GitHub](https://github.com/avalokhq/avalok). Contributions, issues, and feedback are welcome.
+You can bring your v1 connections, services and credentials across with the importer. See [Upgrading]({{< relref "/docs/install/upgrading" >}}).

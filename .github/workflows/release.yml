@@ -1,5 +1,12 @@
 name: Release
 
+# On a version tag (v2.0.0, v2.1.0-rc.1):
+#   - agent binaries (Linux amd64/arm64, Windows amd64) + checksums + SLSA provenance
+#   - multi-arch images ghcr.io/avalokhq/avalok and ghcr.io/avalokhq/avalok-agent with SBOM,
+#     max-mode provenance and keyless cosign signatures (the server ships as an image only;
+#     the web UI is built inside the image)
+#   - Helm charts pushed to oci://ghcr.io/avalokhq/charts
+#   - a GitHub release with the agent archives, checksums and install.sh
 on:
   push:
     tags:
@@ -7,14 +14,44 @@ on:
 
 permissions: {}
 
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/avalokhq
+  CHART_REPO: oci://ghcr.io/avalokhq/charts
+
 jobs:
-  build:
+  version:
+    runs-on: ubuntu-latest
+    permissions: {}
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      date: ${{ steps.v.outputs.date }}
+    steps:
+      - id: v
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::Tag $GITHUB_REF_NAME is not a semantic version (vMAJOR.MINOR.PATCH[-pre])"; exit 1
+          fi
+          case "$version" in *-*) pre=true ;; *) pre=false ;; esac
+          {
+            echo "version=$version"
+            echo "prerelease=$pre"
+            echo "date=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          } >> "$GITHUB_OUTPUT"
+
+  agent:
+    name: Agent binaries
+    needs: version
     runs-on: ubuntu-latest
     permissions:
       contents: read
     outputs:
       hashes: ${{ steps.checksums.outputs.hashes }}
-      version: ${{ steps.version.outputs.VERSION }}
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+      BUILD_DATE: ${{ needs.version.outputs.date }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -24,89 +61,67 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Setup Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
-        with:
-          node-version-file: web/.nvmrc
-          cache: npm
-          cache-dependency-path: web/package-lock.json
-
-      - name: Install frontend dependencies
-        run: npm ci
-        working-directory: web
-
-      - name: Build frontend
-        run: npm run build
-        working-directory: web
-
-      - name: Embed frontend in Go binary
+      - name: Build
         run: |
-          rm -rf internal/server/frontend
-          mkdir -p internal/server/frontend
-          cp -r web/dist/* internal/server/frontend/
-
-      - name: Extract version from tag
-        id: version
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Build all targets
-        run: |
-          go mod tidy
-
-          targets=(
-            "linux amd64"
-            "linux arm64"
-            "darwin amd64"
-            "darwin arm64"
-            "windows amd64"
-          )
-
-          for target in "${targets[@]}"; do
-            os=$(echo "$target" | cut -d' ' -f1)
-            arch=$(echo "$target" | cut -d' ' -f2)
-
-            ext=""
-            [[ "$os" == "windows" ]] && ext=".exe"
-
-            echo "Building ${os}/${arch}..."
-            GOOS=$os GOARCH=$arch CGO_ENABLED=0 go build \
-              -trimpath \
-              -ldflags "-s -w -X github.com/avalokhq/avalok/internal/cli.Version=${{ steps.version.outputs.VERSION }}" \
-              -o "avalok${ext}" \
-              ./cmd/avalok
-
-            if [[ "$os" == "windows" ]]; then
-              zip "avalok-${{ steps.version.outputs.VERSION }}-${os}-${arch}.zip" "avalok${ext}"
+          set -euo pipefail
+          mkdir -p internal/webui/dist && touch internal/webui/dist/.gitkeep
+          ldflags="-s -w \
+            -X github.com/avalokhq/avalok/internal/version.Version=${VERSION} \
+            -X github.com/avalokhq/avalok/internal/version.Commit=${GITHUB_SHA} \
+            -X github.com/avalokhq/avalok/internal/version.BuildDate=${BUILD_DATE}"
+          mkdir -p dist
+          for target in linux/amd64 linux/arm64 windows/amd64; do
+            os="${target%/*}"; arch="${target#*/}"
+            ext=""; [ "$os" = windows ] && ext=".exe"
+            work="build/${os}_${arch}"
+            mkdir -p "$work"
+            echo "Building ${os}/${arch}"
+            GOOS="$os" GOARCH="$arch" CGO_ENABLED=0 go build -trimpath -ldflags "$ldflags" \
+              -o "$work/avalok-agent${ext}" ./cmd/avalok-agent
+            cp LICENSE "$work/"
+            name="avalok-agent_${VERSION}_${os}_${arch}"
+            if [ "$os" = windows ]; then
+              (cd "$work" && zip -q "../../dist/${name}.zip" "avalok-agent${ext}" LICENSE)
             else
-              tar czf "avalok-${{ steps.version.outputs.VERSION }}-${os}-${arch}.tar.gz" "avalok${ext}"
+              tar -C "$work" -czf "dist/${name}.tar.gz" "avalok-agent${ext}" LICENSE
             fi
-            rm "avalok${ext}"
           done
+          ls -l dist
 
-      - name: Generate SHA256 checksums
+      - name: Checksums
         id: checksums
+        working-directory: dist
         run: |
-          sha256sum avalok-*.tar.gz avalok-*.zip > checksums.txt
+          sha256sum avalok-agent_* > checksums.txt
           cat checksums.txt
           echo "hashes=$(base64 -w0 checksums.txt)" >> "$GITHUB_OUTPUT"
 
       - name: Upload artifacts
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: release-artifacts
+          name: agent-binaries
           path: |
-            avalok-*.tar.gz
-            avalok-*.zip
-            checksums.txt
+            dist/avalok-agent_*
+            dist/checksums.txt
           retention-days: 1
           if-no-files-found: error
 
-  docker:
+  images:
+    name: Image ${{ matrix.image }}
+    needs: version
     runs-on: ubuntu-latest
-    needs: build
     permissions:
       contents: read
       packages: write
+      id-token: write # keyless cosign signing
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: avalok
+            dockerfile: Dockerfile
+          - image: avalok-agent
+            dockerfile: Dockerfile.agent
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,64 +132,142 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
 
+      - name: Install cosign
+        # TODO: pin to a commit SHA (dependabot will propose updates).
+        uses: sigstore/cosign-installer@v3
+
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@74a5d142397b4f367a81961eba4e8cd7edddf772 # v3.4.0
         with:
-          registry: ghcr.io
+          registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Extract metadata
+      - name: Metadata
         id: meta
         uses: docker/metadata-action@902fa8ec7d6ecbf8d84d538b9b233a880e428804 # v5.7.0
         with:
-          images: ghcr.io/${{ github.repository }}
+          images: ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}
+          # Pre-releases only get their exact version tag.
           tags: |
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=raw,value=latest
+            type=semver,pattern={{major}}.{{minor}},enable=${{ needs.version.outputs.prerelease == 'false' }}
+            type=semver,pattern={{major}},enable=${{ needs.version.outputs.prerelease == 'false' }}
+            type=raw,value=latest,enable=${{ needs.version.outputs.prerelease == 'false' }}
 
       - name: Build and push
+        id: build
         uses: docker/build-push-action@14487ce63c7a62a4a324b0bfb37086795e31c6c1 # v6.16.0
         with:
           context: .
+          file: ${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64
           push: true
+          sbom: true
+          provenance: mode=max
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
           build-args: |
-            VERSION=${{ needs.build.outputs.version }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+            VERSION=${{ needs.version.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ needs.version.outputs.date }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+
+      - name: Sign image (keyless)
+        env:
+          DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ env.IMAGE_PREFIX }}/${{ matrix.image }}
+        run: |
+          cosign sign --yes "${IMAGE}@${DIGEST}"
+          {
+            echo "### ${IMAGE}"
+            echo '```'
+            echo "${IMAGE}@${DIGEST}"
+            echo '```'
+            echo 'Verify:'
+            echo '```'
+            echo "cosign verify ${IMAGE}@${DIGEST} \\"
+            echo "  --certificate-identity-regexp '^https://github.com/${GITHUB_REPOSITORY}/' \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  charts:
+    name: Helm charts
+    needs: [version, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # helm is preinstalled on GitHub's Ubuntu runners.
+      - name: Package
+        run: |
+          set -euo pipefail
+          helm version
+          mkdir -p charts
+          for chart in avalok avalok-agent; do
+            helm lint --strict "deploy/helm/$chart" \
+              $( [ "$chart" = avalok-agent ] && echo "-f deploy/helm/$chart/ci/test-values.yaml" )
+            helm package "deploy/helm/$chart" --version "$VERSION" --app-version "$VERSION" -d charts
+          done
+          ls -l charts
+
+      - name: Push to GHCR
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          echo "$GHCR_TOKEN" | helm registry login "$REGISTRY" -u "${{ github.actor }}" --password-stdin
+          for pkg in charts/*.tgz; do
+            helm push "$pkg" "$CHART_REPO"
+          done
+          {
+            echo "### Helm charts"
+            echo '```'
+            echo "helm install avalok $CHART_REPO/avalok --version $VERSION -n avalok --create-namespace"
+            echo "helm install avalok-agent $CHART_REPO/avalok-agent --version $VERSION -n avalok-agent --create-namespace --set server=... --set name=... --set token=..."
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
   provenance:
-    needs: build
+    needs: agent
     permissions:
       actions: read
       id-token: write
       contents: write
     uses: slsa-framework/slsa-github-generator/.github/workflows/generator_generic_slsa3.yml@v2.1.0
     with:
-      base64-subjects: "${{ needs.build.outputs.hashes }}"
+      base64-subjects: "${{ needs.agent.outputs.hashes }}"
       upload-assets: true
       upload-tag-name: "${{ github.ref_name }}"
 
   release:
-    needs: [build, provenance]
+    needs: [version, agent, images, charts, provenance]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
-      - name: Download artifacts
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download agent binaries
         uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
-          name: release-artifacts
+          name: agent-binaries
+          path: dist
 
       - name: Create release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
           files: |
-            avalok-*.tar.gz
-            avalok-*.zip
-            checksums.txt
+            dist/avalok-agent_*
+            dist/checksums.txt
+            install.sh

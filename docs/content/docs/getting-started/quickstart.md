@@ -1,219 +1,133 @@
 ---
-weight: 130
+weight: 120
 title: "Quick Start"
-description: "Stream your first logs in under five minutes."
+description: "Run Avalok with one command, sign in, connect a cluster or a bucket and tail your first logs."
 icon: "bolt"
 ---
 
 # Quick Start
 
-This guide walks you through streaming logs with Avalok in the fastest way possible. By the end, you'll have a running instance showing live logs in your browser.
+In about five minutes you will run Avalok on one machine with Docker or Podman, sign in as the built-in admin, connect a Kubernetes cluster or an S3 bucket, and watch live logs in your browser.
 
-## Step 1: Create a Workspace Config
+{{% alert context="info" %}}
+**What you'll need**
 
-A workspace YAML file tells Avalok what log sources exist and how to connect to them. Create a file called `workspace.yaml`:
+- A Linux or macOS machine (or a Windows machine with WSL 2) with **Docker** (with the Compose plugin) or **Podman** (with `podman compose` or `podman-compose`).
+- `curl` and about 1 GB of free memory.
+- Something to tail: a Kubernetes cluster you can reach with a kubeconfig, or an S3 bucket with log files and an access key that can read it.
 
-```yaml
-workspace:
-  name: my-app
-  description: "My application logs"
+The install script needs no other tools. It does not need root when your user can run Docker or Podman.
+{{% /alert %}}
 
-services:
-  - name: api
-    provider: docker
-    config:
-      container: api-server
+## Step 1: Install with one command
 
-environments:
-  - name: local
-    targets:
-      - name: localhost
-        type: local
-        service_names:
-          - api
-```
-
-This minimal config defines one service (`api`) that reads logs from a Docker container named `api-server` on the local machine.
-
-## Step 2: Start Avalok
+Run:
 
 ```bash
-avalok serve workspace.yaml
+curl -fsSL https://raw.githubusercontent.com/avalokhq/avalok/main/install.sh | sh
 ```
 
-Avalok loads your workspace, checks connectivity to each service, and prints an access URL with a token:
+The script:
 
+1. Detects Docker or Podman.
+2. Asks a couple of questions (press Enter to accept the defaults), such as the public URL.
+3. Creates an install folder (`/opt/avalok` as root, `~/avalok` otherwise) with a `compose.yaml` and a `.env` file. It generates a random database password, a random encryption key (the "KEK") and a random admin password, and writes them to `.env`.
+4. Starts PostgreSQL and Avalok on a private container network. Only Avalok's web port is published.
+5. Waits until Avalok reports healthy. If it doesn't within 3 minutes, it prints the likely cause and the fix.
+6. Prints the URL and the admin password.
+
+At the end you'll see something like:
+
+```text
+  Avalok is running!
+
+  Open:       http://192.168.1.20:8080
+  Username:   admin
+  Password:   hT9v-Q2mx-81Lw-ZpRk
+  Settings:   /home/you/avalok/.env
+
+  Next steps
+   1. Back up /home/you/avalok/.env (it holds the encryption key for stored credentials).
+   ...
 ```
-Avalok -- secure log access broker
 
-  Loaded workspace: my-app (My application logs)
-    local: 1 targets, 1 services
-      * api [docker on local target]
+The password is applied on the very first start only. Change it later from your profile.
 
-Access tokens:
-  http://192.168.1.50:9090?token=a1b2c3d4e5f6...
+{{% alert context="warning" %}}
+**Back up the `.env` file.** It contains `AVALOK_SECRETS_KEK`, the key that encrypts every credential you save in Avalok. If you lose it, you have to re-enter all credentials. See [Backup and restore]({{< relref "/docs/operations/backup-and-restore" >}}).
+{{% /alert %}}
 
-Checking service connectivity...
+Useful flags, all optional:
 
-  + my-app/local/api [docker]
+| Flag | What it does | Example |
+|---|---|---|
+| `--port` | Publishes Avalok on a different host port. | `--port 9000` |
+| `--public-url` | The URL people will type in their browser. Needed for SSO and agents. | `--public-url https://logs.example.com` |
+| `--runtime` | Forces `docker`, `podman` or `quadlet` (Podman systemd units). | `--runtime podman` |
+| `--dir` | Where to put `compose.yaml` and `.env`. | `--dir /srv/avalok` |
+| `--yes` | Never asks questions; uses the flags and defaults. | `--yes` |
 
-  1 up, 0 down, 1 total
-
-Listening on 0.0.0.0:9090
-Press Ctrl+C to stop
-```
-
-## Step 3: Open the Web UI
-
-Open the URL shown in the terminal. The token is embedded in the URL -- just click or paste it into your browser. You'll see the Avalok web interface with your workspace, environments, and services in the sidebar.
-
-Click on a service to start streaming its logs in real time.
-
-## Step 4: View Logs
-
-The web UI provides:
-
-- **Live streaming** -- logs appear as they're generated, like `tail -f`.
-- **Search and filter** -- find specific log entries.
-- **Multi-instance view** -- if a service has multiple containers or instances, logs are merged with source labels.
-
----
-
-## Alternative: CLI Tailing
-
-If you prefer the terminal, use `avalok tail` to stream logs directly:
+To pass flags through the pipe, use `sh -s --`:
 
 ```bash
-avalok tail -w workspace.yaml -f my-app/local/api
+curl -fsSL https://raw.githubusercontent.com/avalokhq/avalok/main/install.sh | sh -s -- --port 9000
 ```
 
-The path format is `<workspace>/<environment>/<service>`. The `-f` flag enables follow mode for continuous streaming.
+All flags are listed in [Install with Docker]({{< relref "/docs/install/docker" >}}).
 
-Options:
+## Step 2: Sign in
 
-| Flag | Description |
-|---|---|
-| `-w`, `--workspace` | Path to workspace YAML file (required) |
-| `-f`, `--follow` | Follow log output (live streaming) |
-| `-n`, `--tail` | Number of lines to show from the end (default: 50) |
+1. Open the URL the script printed next to **Open:**, for example `http://192.168.1.20:8080`.
+2. Sign in with username `admin` and the password from the script output.
+3. Avalok opens the **Catalog**. It is empty, because nothing is connected yet.
 
----
+Lost the password? Run `docker compose exec avalok /avalok admin reset-password` in the install folder. See [Local admin and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}).
 
-## Alternative: Visual Config Builder
+## Step 3: Connect something to tail
 
-Not sure how to write YAML? Use the built-in config builder:
+Pick **one** of the two options below.
 
-```bash
-avalok create config
-```
+### Option A: a Kubernetes cluster (kubeconfig)
 
-This opens a browser-based UI at `http://127.0.0.1:9091/?mode=config` where you can visually configure workspaces, services, environments, and targets. When you're done, download the generated YAML file.
+1. In Avalok, go to **Fleet → Connections → Add connection** and choose **Kubernetes**.
+2. Enter a **Name**, for example `dev-cluster`.
+3. Set **Connection mode** to **kubeconfig**.
+4. Paste the contents of a kubeconfig file that can read pods and pod logs. Keep it to a single context.
+5. Click **Test**. Each step (reach the API server, authenticate, list namespaces, read pods) should show a green tick. If a step fails, its hint tells you what to fix.
+6. Click **Save**.
+7. Tell Avalok which workloads to show. Either:
+   - click **Add sources**, browse to a namespace and tick the deployments you want, or
+   - annotate a workload so Avalok discovers it on its own within about 30 seconds:
 
----
+     ```bash
+     kubectl -n default annotate deployment/my-api avalok.io/enabled="true"
+     ```
 
-## More Examples
+{{% alert context="info" %}}
+The Docker install can't use `localhost` in a kubeconfig. Inside the container, `localhost` is the container itself, not your machine. For a local kind, minikube or Docker Desktop cluster, change the server address in the kubeconfig to `host.docker.internal` (Docker) or `host.containers.internal` (Podman). See [Database connection]({{< relref "/docs/troubleshooting/database-connection" >}}) for a simple explanation of container networking: the same rules apply here.
+{{% /alert %}}
 
-### Kubernetes Cluster
+### Option B: an S3 bucket
 
-Stream logs from pods in a Kubernetes namespace:
+1. Go to **Fleet → Connections → Add connection** and choose **Amazon S3**.
+2. Enter a **Name**, for example `app-logs`, and the **Region** of the bucket, for example `eu-west-1` (optional: when empty, Avalok uses `AWS_REGION` or `us-east-1`).
+3. On a Docker or Podman host, set **Authentication** to **Access keys** and paste an access key ID and secret access key that have `s3:ListBucket` and `s3:GetObject` on the bucket. On EKS with IRSA or Pod Identity, keep **IAM role (recommended)** instead; see [S3]({{< relref "/docs/sources/s3" >}}).
+4. Click **Test**, then **Save**.
+5. Click **Add sources**, open the bucket, pick a prefix that contains log files (for example `app/prod/`), and click **Import**.
 
-```yaml
-workspace:
-  name: k8s-apps
-  description: "Kubernetes application logs"
+## Step 4: Tail
 
-services:
-  - name: backend
-    provider: kubernetes
-    config:
-      label_selector: "app=backend"
-      namespace: production
+1. Go to the **Catalog**. Your new service appears with a health dot.
+2. Click the service, then click **Tail** on a source.
+3. Lines appear immediately: first the recent history, then new lines as they are written.
+4. Try the toolbar: type in the filter box to highlight matching lines, click **Pause** to freeze the view, or open a second source in a split pane.
 
-environments:
-  - name: prod-cluster
-    targets:
-      - name: eks-us-east
-        type: kubernetes
-        kubeconfig: ~/.kube/config
-        context: prod-us-east-1
-        namespace: production
-        service_names:
-          - backend
-```
+For an object-storage source, you can also open **Files** to browse the bucket, read a file page by page, or search inside it.
 
-```bash
-avalok serve workspace.yaml
-```
+## Next steps
 
-### SSH Remote with File Provider
-
-Read log files from a remote server over SSH:
-
-```yaml
-workspace:
-  name: infra-logs
-  description: "Infrastructure server logs"
-
-services:
-  - name: nginx-access
-    provider: file
-    friendly_name: "Nginx Access Log"
-    config:
-      path: /var/log/nginx/access.log
-
-  - name: app-logs
-    provider: file
-    friendly_name: "Application Logs"
-    config:
-      path: /var/log/myapp/app.log
-
-environments:
-  - name: production
-    targets:
-      - name: web-server-1
-        type: ssh
-        host: 10.0.1.10
-        user: deploy
-        key_path: ~/.ssh/id_ed25519
-        service_names:
-          - nginx-access
-          - app-logs
-```
-
-```bash
-avalok serve workspace.yaml
-```
-
-### Systemd Journal Logs
-
-Stream journalctl output from a remote host:
-
-```yaml
-workspace:
-  name: system-logs
-  description: "Systemd service logs"
-
-services:
-  - name: caddy
-    provider: journalctl
-    friendly_name: "Caddy Web Server"
-    config:
-      unit: caddy
-
-environments:
-  - name: production
-    targets:
-      - name: proxy-server
-        type: ssh
-        host: proxy.example.com
-        user: ops
-        key_path: ~/.ssh/id_ed25519
-        service_names:
-          - caddy
-```
-
----
-
-## Next Steps
-
-- [Configuration Reference]({{< ref "configuration" >}}) -- full workspace YAML reference with all provider options and target types.
+- Learn the vocabulary: [Concepts]({{< relref "/docs/getting-started/concepts" >}}).
+- Let your colleagues sign in with SSO: [Authentication]({{< relref "/docs/authentication/overview" >}}).
+- Decide who can see which logs: [Teams, policies and selectors]({{< relref "/docs/access-control/teams-and-policies" >}}).
+- Install the agent on a VM: [VM agent]({{< relref "/docs/sources/vm-agent" >}}).
+- Move to production on Kubernetes: [Install on Kubernetes]({{< relref "/docs/install/kubernetes" >}}).

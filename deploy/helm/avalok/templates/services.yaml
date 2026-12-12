@@ -1,0 +1,83 @@
+{{- $distributed := include "avalok.distributed" . -}}
+# Main web/API service (port 8080). Points to the api tier, or the all-in-one pod.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "avalok.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" (dict "root" . "component" (ternary "api" "server" (eq $distributed "true"))) | nindent 4 }}
+  {{- with .Values.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "avalok.selectorLabels" (dict "root" . "component" (ternary "api" "server" (eq $distributed "true"))) | nindent 4 }}
+{{- if $distributed }}
+---
+# Hub web port: receives agent connections (/agent/v1/connect) from the ingress.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "avalok.fullname" . }}-hub
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" (dict "root" . "component" "hub") | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "avalok.selectorLabels" (dict "root" . "component" "hub") | nindent 4 }}
+---
+# Headless service listing hub pod IPs. api pods reach hubs directly on 9090 (hub RPC).
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "avalok.fullname" . }}-hub-headless
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" (dict "root" . "component" "hub") | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: false
+  ports:
+    - name: internal
+      port: 9090
+      targetPort: internal
+      protocol: TCP
+  selector:
+    {{- include "avalok.selectorLabels" (dict "root" . "component" "hub") | nindent 4 }}
+{{- end }}
+{{- if .Values.monitoring.serviceMonitor.enabled }}
+---
+# Internal port 9090 of every Avalok pod, for Prometheus only. Never expose it.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "avalok.fullname" . }}-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" (dict "root" . "component" "metrics") | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: internal
+      port: 9090
+      targetPort: internal
+      protocol: TCP
+  selector:
+    app.kubernetes.io/name: {{ include "avalok.name" . }}
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    avalok.io/server: "true"
+{{- end }}

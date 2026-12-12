@@ -1,0 +1,49 @@
+# syntax=docker/dockerfile:1.7
+#
+# Avalok agent image: ghcr.io/avalokhq/avalok-agent
+#
+#   docker build -f Dockerfile.agent -t avalok-agent:dev .
+#
+# Used by the avalok-agent Helm chart (cluster mode, for remote EKS/AKS/GKE clusters).
+# VM installs use the release binaries instead of this image.
+
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.26-alpine AS build
+ARG TARGETOS
+ARG TARGETARCH
+ARG VERSION=dev
+ARG COMMIT=unknown
+ARG BUILD_DATE=unknown
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
+COPY . .
+# The agent does not serve the UI, but keep the embed directory valid in case a shared
+# package pulls internal/webui in.
+RUN mkdir -p internal/webui/dist && touch internal/webui/dist/.gitkeep
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath \
+      -ldflags "-s -w \
+        -X github.com/avalokhq/avalok/internal/version.Version=${VERSION} \
+        -X github.com/avalokhq/avalok/internal/version.Commit=${COMMIT} \
+        -X github.com/avalokhq/avalok/internal/version.BuildDate=${BUILD_DATE}" \
+      -o /out/avalok-agent ./cmd/avalok-agent
+
+FROM gcr.io/distroless/static-debian12:nonroot
+ARG VERSION=dev
+ARG COMMIT=unknown
+ARG BUILD_DATE=unknown
+LABEL org.opencontainers.image.title="Avalok agent" \
+      org.opencontainers.image.description="Outbound-only Avalok agent; streams logs from a cluster or VM to an Avalok server" \
+      org.opencontainers.image.url="https://github.com/avalokhq/avalok" \
+      org.opencontainers.image.source="https://github.com/avalokhq/avalok" \
+      org.opencontainers.image.vendor="Avalok" \
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.created="${BUILD_DATE}"
+
+COPY --from=build /out/avalok-agent /avalok-agent
+USER 65532:65532
+ENTRYPOINT ["/avalok-agent"]
+CMD ["run", "--mode=cluster"]

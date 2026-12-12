@@ -1,6 +1,6 @@
 ---
 weight: 100
 title: "Getting Started"
-description: "Install Avalok and stream your first logs in minutes."
+description: "What Avalok is, a five-minute quick start and the core concepts."
 icon: "rocket_launch"
 ---

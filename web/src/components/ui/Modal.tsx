@@ -19,8 +19,6 @@ interface ModalProps {
   /** Right-aligned action row, separated by a top border. */
   footer?: React.ReactNode
   size?: keyof typeof SIZES
-  /** @deprecated use `size` */
-  maxWidth?: string
   /** Allow closing via backdrop click. Escape always closes. */
   dismissible?: boolean
   className?: string
@@ -35,7 +33,6 @@ export default function Modal({
   children,
   footer,
   size = 'md',
-  maxWidth,
   dismissible = true,
   className,
 }: ModalProps) {
@@ -101,7 +98,7 @@ export default function Modal({
         tabIndex={-1}
         className={cn(
           'flex w-full max-h-[85vh] flex-col overflow-hidden rounded-overlay border border-line bg-surface-raised shadow-lg outline-none animate-scale-in',
-          maxWidth ?? SIZES[size],
+          SIZES[size],
           className,
         )}
       >

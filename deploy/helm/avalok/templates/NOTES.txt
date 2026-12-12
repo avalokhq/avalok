@@ -1,0 +1,78 @@
+{{- $fullname := include "avalok.fullname" . -}}
+{{- $url := include "avalok.publicUrl" . -}}
+{{- $ns := .Release.Namespace -}}
+{{- $deploy := ternary (printf "%s-api" $fullname) $fullname (eq .Values.mode "distributed") -}}
+Avalok {{ .Chart.AppVersion }} is installing ({{ .Values.mode }} mode).
+
+1. Wait until it is ready (the first start pulls images and prepares the database):
+
+     kubectl -n {{ $ns }} rollout status deploy/{{ $deploy }} --timeout=5m
+
+2. Open Avalok:
+{{- if $url }}
+
+     {{ $url }}
+{{- if and .Values.ingress.enabled (not .Values.ingress.tls.enabled) }}
+
+   (TLS is off. For anything beyond a trial enable ingress.tls and use https.)
+{{- end }}
+{{- else }}
+
+   No ingress is configured. Forward a local port:
+
+     kubectl -n {{ $ns }} port-forward svc/{{ $fullname }} 8080:{{ .Values.service.port }}
+
+   then open http://localhost:8080
+   (To expose it, set ingress.enabled=true and ingress.host, or gatewayAPI, and publicUrl.)
+{{- end }}
+
+3. Sign in:
+{{- if .Values.auth.local }}
+
+     Username: admin
+{{- if .Values.secrets.existingSecret }}
+     Password: the "{{ .Values.secrets.adminPasswordKey }}" key of your Secret "{{ .Values.secrets.existingSecret }}"
+{{- else }}
+     Password: kubectl -n {{ $ns }} get secret {{ include "avalok.secretName" . }} -o jsonpath='{.data.{{ .Values.secrets.adminPasswordKey }}}' | base64 -d; echo
+{{- end }}
+
+   The password is applied on the first start only; change it in the UI afterwards.
+   Forgot it?  kubectl -n {{ $ns }} exec deploy/{{ $deploy }} -- /avalok admin reset-password
+{{- end }}
+{{- range .Values.auth.oidc }}
+     SSO "{{ default .id .displayName }}": register the redirect URI {{ default "<publicUrl>" $url }}/auth/sso/{{ .id }}/callback
+{{- end }}
+{{- range .Values.auth.saml }}
+     SAML "{{ default .id .displayName }}": ACS URL {{ default "<publicUrl>" $url }}/auth/sso/{{ .id }}/acs
+{{- end }}
+
+4. Something wrong?
+
+     kubectl -n {{ $ns }} get pods -l app.kubernetes.io/instance={{ .Release.Name }}
+     kubectl -n {{ $ns }} logs deploy/{{ $deploy }} -c migrate     # database / migration problems
+     kubectl -n {{ $ns }} logs deploy/{{ $deploy }} -c avalok
+     kubectl -n {{ $ns }} exec deploy/{{ $deploy }} -- /avalok doctor
+{{- if not .Values.secrets.existingSecret }}
+
+IMPORTANT: back up the encryption key. Without it, stored credentials cannot be decrypted:
+
+     kubectl -n {{ $ns }} get secret {{ include "avalok.secretName" . }} -o yaml > avalok-secrets-backup.yaml
+
+This Secret{{ if and .Values.postgresql.bundled.enabled (not .Values.postgresql.bundled.existingSecret) }} and the database password Secret{{ end }} are kept by `helm uninstall` on purpose.
+{{- end }}
+{{- if .Values.postgresql.bundled.enabled }}
+
+NOTE: the bundled PostgreSQL has no automatic backups. For production use a managed database
+(postgresql.bundled.enabled=false, postgresql.external.*). Manual backup:
+
+     kubectl -n {{ $ns }} exec {{ include "avalok.postgresql.fullname" . }}-0 -- pg_dump -U {{ .Values.postgresql.bundled.username }} {{ .Values.postgresql.bundled.database }} > avalok-backup.sql
+{{- end }}
+{{- if and (not $url) (or .Values.auth.oidc .Values.auth.saml) }}
+
+WARNING: SSO is configured but no public URL is known. Set publicUrl (or ingress.host).
+{{- end }}
+{{- if and (gt (int .Values.preStopSleepSeconds) 0) (not (semverCompare ">=1.30-0" .Capabilities.KubeVersion.Version)) }}
+
+NOTE: Kubernetes {{ .Capabilities.KubeVersion.Version }} has no native preStop sleep; it is skipped. Rollouts may
+briefly return errors while the load balancer catches up. Kubernetes 1.30+ avoids this.
+{{- end }}

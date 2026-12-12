@@ -1,0 +1,81 @@
+# Example / CI values for distributed mode (rendered by `helm template` in ci.yml).
+mode: distributed
+
+publicUrl: https://avalok.example.com
+
+ingress:
+  enabled: true
+  className: nginx
+  host: avalok.example.com
+  tls:
+    enabled: true
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+
+nats:
+  replicas: 3
+
+postgresql:
+  bundled:
+    enabled: false
+  external:
+    host: avalok-db.example.internal
+    existingSecret: avalok-db
+    passwordKey: password
+    sslmode: verify-full
+    sslRootCert:
+      secretName: avalok-db-ca
+      key: ca.crt
+
+secrets:
+  existingSecret: avalok-secrets
+
+auth:
+  adminGroups: [platform-admins]
+  oidc:
+    - id: entra
+      displayName: Microsoft
+      issuer: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0
+      clientId: 11111111-1111-1111-1111-111111111111
+      clientSecret:
+        existingSecret: avalok-oidc
+        key: client-secret
+  saml:
+    - id: okta
+      displayName: Okta
+      metadataUrl: https://example.okta.com/app/abc/sso/saml/metadata
+      signRequests: true
+      spCertificate:
+        existingSecret: avalok-saml-sp
+
+hub:
+  replicas: 3
+
+workloadIdentity:
+  azure:
+    enabled: true
+    clientId: 22222222-2222-2222-2222-222222222222
+
+networkPolicy:
+  enabled: true
+  ingressFrom:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: ingress-nginx
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+  prometheusRule:
+    enabled: true
+  grafanaDashboard:
+    enabled: true
+
+gatewayAPI:
+  enabled: true
+  parentRefs:
+    - name: public
+      namespace: gateway-system
+  hostnames: [avalok.example.com]

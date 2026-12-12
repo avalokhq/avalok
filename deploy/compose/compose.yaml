@@ -1,0 +1,108 @@
+# =============================================================================
+# Avalok: single-node install with a bundled PostgreSQL
+# =============================================================================
+#
+# Works with:  docker compose (v2), docker-compose (v1.29+), podman compose, podman-compose.
+#
+#   cp .env.example .env        # then fill in the three REQUIRED values
+#   docker compose up -d        # or: podman compose up -d / podman-compose up -d
+#   open http://<this-host>:8080  and log in as "admin"
+#
+# Already have a PostgreSQL server (RDS, Azure Flexible Server, Cloud SQL, or one on this
+# host)? Use compose.external-db.yaml INSTEAD of this file (see the comments in that file):
+#
+#   docker compose -f compose.external-db.yaml up -d
+#
+# -----------------------------------------------------------------------------
+# Networking, in one paragraph (this is where most installs go wrong):
+#   Inside a container, "localhost" / 127.0.0.1 is THAT CONTAINER, not your server and not
+#   the database container. Containers in this file reach each other by SERVICE NAME, so
+#   Avalok connects to the database at host "postgres" (set below, you don't need to touch
+#   it). The database is on an internal-only network and is NOT published on the host, so
+#   nothing outside this stack can reach it. If you want to inspect it, use
+#   `docker compose exec postgres psql -U avalok`.
+# -----------------------------------------------------------------------------
+#
+# Everything here uses only Compose features that podman-compose also understands
+# (no profiles, no `!reset`, no `required:` on depends_on), and fully-qualified image names,
+# which podman needs when no unqualified-search registry is configured.
+
+name: avalok
+
+services:
+  postgres:
+    image: docker.io/library/postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      # Must match AVALOK_DATABASE_USER / _NAME / _PASSWORD that Avalok uses (both read .env).
+      # NOTE: the password is only applied the FIRST time the volume is created. Changing it in
+      # .env later does not change it inside an existing database (see the README / install.sh
+      # --reset-db).
+      POSTGRES_USER: ${AVALOK_DATABASE_USER:-avalok}
+      POSTGRES_DB: ${AVALOK_DATABASE_NAME:-avalok}
+      POSTGRES_PASSWORD: ${AVALOK_DATABASE_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - backend
+    healthcheck:
+      # -h 127.0.0.1 forces a TCP check: during first-time initialisation Postgres only listens
+      # on its unix socket, so a socket check would report "ready" too early.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "${AVALOK_DATABASE_USER:-avalok}", "-d", "${AVALOK_DATABASE_NAME:-avalok}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    # Not published on the host on purpose. To reach it from the host for debugging only,
+    # uncomment (and never expose 5432 to the internet):
+    # ports:
+    #   - "127.0.0.1:5432:5432"
+
+  avalok:
+    image: ${AVALOK_IMAGE:-ghcr.io/avalokhq/avalok}:${AVALOK_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        # Docker waits until Postgres is healthy. Older podman-compose versions ignore the
+        # condition; that is fine because Avalok keeps retrying the database for
+        # AVALOK_DATABASE_CONNECT_TIMEOUT (2 minutes by default) before giving up.
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      # These are fixed for this layout and override anything in .env.
+      AVALOK_ROLE: all
+      AVALOK_BROKER_MODE: memory
+      AVALOK_DATABASE_HOST: postgres # the service name above, NOT localhost
+      AVALOK_DATABASE_PORT: "5432"
+      AVALOK_DATABASE_SSLMODE: disable # traffic never leaves the internal network
+    ports:
+      # Only 8080 (UI, API, WebSockets) is published. 9090 (metrics/internal) stays private.
+      - "${AVALOK_BIND_ADDRESS:-0.0.0.0}:${AVALOK_PORT:-8080}:8080"
+    networks:
+      - backend # to reach postgres
+      - frontend # published port + outbound access to Kubernetes APIs, clouds, agents
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    healthcheck:
+      # Distroless image: no curl/wget, so the binary checks its own /healthz.
+      test: ["CMD", "/avalok", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+
+networks:
+  backend:
+    # internal: no route to the outside world and nothing published from it.
+    internal: true
+  frontend: {}
+
+volumes:
+  # Holds ALL Avalok data (catalog, users, encrypted credentials). Back it up:
+  #   docker compose exec -T postgres pg_dump -U avalok avalok > avalok-$(date +%F).sql
+  pgdata: {}

@@ -1,0 +1,142 @@
+name: E2E (kind)
+
+# Installs the Helm chart with a freshly built image into a kind cluster and smoke-tests it.
+# Runs on main, on pull requests labelled "e2e", and on demand.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  kind:
+    if: >-
+      github.event_name != 'pull_request' ||
+      contains(github.event.pull_request.labels.*.name, 'e2e')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NS: avalok
+      RELEASE: avalok
+      BASE: http://localhost:8080
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+
+      - name: Build image
+        uses: docker/build-push-action@14487ce63c7a62a4a324b0bfb37086795e31c6c1 # v6.16.0
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: avalok:e2e
+          build-args: |
+            VERSION=e2e
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=avalok
+          cache-to: type=gha,mode=max,scope=avalok
+
+      - name: Create kind cluster
+        # TODO: pin to a commit SHA (dependabot will propose updates).
+        uses: helm/kind-action@v1
+        with:
+          cluster_name: avalok
+
+      - name: Load image into kind
+        run: kind load docker-image avalok:e2e --name avalok
+
+      - name: Install chart
+        run: |
+          helm install "$RELEASE" deploy/helm/avalok -n "$NS" --create-namespace \
+            -f deploy/helm/avalok/ci/kind-values.yaml \
+            --wait --timeout 10m
+          kubectl -n "$NS" get pods -o wide
+
+      - name: Port-forward
+        run: |
+          kubectl -n "$NS" port-forward "svc/$RELEASE" 8080:8080 > /tmp/port-forward.log 2>&1 &
+          for _ in $(seq 1 30); do
+            if curl -fsS "$BASE/healthz" > /dev/null 2>&1; then echo "port-forward ready"; exit 0; fi
+            sleep 1
+          done
+          echo "::error::port-forward did not become ready"; cat /tmp/port-forward.log; exit 1
+
+      - name: Smoke test (anonymous)
+        run: |
+          set -euo pipefail
+          echo "== /healthz";            curl -fsS "$BASE/healthz"; echo
+          echo "== /api/v1/version";     curl -fsS "$BASE/api/v1/version" | tee /tmp/version.json; echo
+          grep -q '"version"' /tmp/version.json
+          echo "== /api/v1/auth/options"; curl -fsS "$BASE/api/v1/auth/options"; echo
+          echo "== unauthenticated /api/v1/me must be 401"
+          code=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/v1/me")
+          [ "$code" = "401" ] || { echo "::error::expected 401, got $code"; exit 1; }
+
+      - name: Smoke test (admin login)
+        run: |
+          set -euo pipefail
+          PASSWORD=$(kubectl -n "$NS" get secret "$RELEASE-secrets" -o jsonpath='{.data.adminPassword}' | base64 -d)
+          echo "::add-mask::$PASSWORD"
+          H=(-H "Origin: $BASE" -H "X-Avalok-Request: 1")
+          jq -n --arg p "$PASSWORD" '{username: "admin", password: $p}' > /tmp/login.json
+
+          echo "== POST /api/v1/auth/local/login"
+          curl -fsS -c /tmp/jar -b /tmp/jar "${H[@]}" -H 'Content-Type: application/json' \
+            --data @/tmp/login.json "$BASE/api/v1/auth/local/login" > /dev/null
+          rm -f /tmp/login.json
+
+          echo "== GET /api/v1/me"
+          curl -fsS -b /tmp/jar "${H[@]}" "$BASE/api/v1/me" | tee /tmp/me.json; echo
+          grep -q '"admin"' /tmp/me.json
+
+          echo "== GET /api/v1/diagnostics"
+          curl -fsS -b /tmp/jar "${H[@]}" "$BASE/api/v1/diagnostics" | tee /tmp/diag.json; echo
+
+          echo "== wrong Origin must be rejected"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -b /tmp/jar -H "Origin: https://evil.example" -H "X-Avalok-Request: 1" \
+            -X POST -H 'Content-Type: application/json' --data '{}' "$BASE/api/v1/auth/logout")
+          [ "$code" = "403" ] || { echo "::error::expected 403 for a cross-site request, got $code"; exit 1; }
+
+      - name: Doctor
+        run: kubectl -n "$NS" exec "deploy/$RELEASE" -c avalok -- /avalok doctor
+
+      - name: Upgrade is a no-op for secrets
+        run: |
+          set -euo pipefail
+          before=$(kubectl -n "$NS" get secret "$RELEASE-secrets" -o jsonpath='{.data.kek}')
+          helm upgrade "$RELEASE" deploy/helm/avalok -n "$NS" -f deploy/helm/avalok/ci/kind-values.yaml --wait --timeout 10m
+          after=$(kubectl -n "$NS" get secret "$RELEASE-secrets" -o jsonpath='{.data.kek}')
+          [ "$before" = "$after" ] || { echo "::error::the encryption key changed on upgrade"; exit 1; }
+          echo "ok: encryption key kept"
+
+      - name: Diagnostics on failure
+        if: failure()
+        run: |
+          set +e
+          echo "::group::helm status";   helm -n "$NS" status "$RELEASE"; echo "::endgroup::"
+          echo "::group::resources";     kubectl -n "$NS" get all,pvc,secrets,events -o wide; echo "::endgroup::"
+          echo "::group::describe pods"; kubectl -n "$NS" describe pods; echo "::endgroup::"
+          for pod in $(kubectl -n "$NS" get pods -o name); do
+            for c in $(kubectl -n "$NS" get "$pod" -o jsonpath='{.spec.initContainers[*].name} {.spec.containers[*].name}'); do
+              echo "::group::logs $pod/$c"
+              kubectl -n "$NS" logs "$pod" -c "$c" --tail=300
+              echo "--- previous ---"
+              kubectl -n "$NS" logs "$pod" -c "$c" --previous --tail=100 2>/dev/null
+              echo "::endgroup::"
+            done
+          done
+          echo "::group::port-forward log"; cat /tmp/port-forward.log; echo "::endgroup::"
+          echo "::group::node"; kubectl describe nodes; echo "::endgroup::"

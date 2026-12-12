@@ -1,0 +1,142 @@
+{{- if not .Values.server -}}
+{{- fail "\n\nSet the Avalok address: --set server=https://avalok.example.com" -}}
+{{- end -}}
+{{- if not (regexMatch "^https?://[^/]+" .Values.server) -}}
+{{- fail (printf "\n\nserver must start with https:// (or http://), got %q" .Values.server) -}}
+{{- end -}}
+{{- if not .Values.name -}}
+{{- fail "\n\nSet a name for this cluster as shown in Avalok: --set name=prod-eks" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "avalok-agent.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok-agent.labels" . | nindent 4 }}
+spec:
+  # Exactly one agent per identity: two pods with the same identity would fight over the
+  # connection. Recreate stops the old pod before the new one starts.
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "avalok-agent.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "avalok-agent.selectorLabels" . | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "avalok-agent.serviceAccountName" . }}
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: agent
+          image: {{ include "avalok-agent.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["run", "--mode=cluster"]
+          env:
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+            - name: AVALOK_AGENT_MODE
+              value: cluster
+            - name: AVALOK_AGENT_SERVER
+              value: {{ .Values.server | trimSuffix "/" | quote }}
+            - name: AVALOK_AGENT_NAME
+              value: {{ .Values.name | quote }}
+            - name: AVALOK_AGENT_STATE_SECRET
+              value: {{ include "avalok-agent.stateSecret" . | quote }}
+            {{- if or .Values.token .Values.existingSecret }}
+            - name: AVALOK_AGENT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "avalok-agent.tokenSecret" . }}
+                  key: {{ .Values.existingSecretKey }}
+                  # Not needed once enrolled, so the Secret may be deleted afterwards.
+                  optional: true
+            {{- end }}
+            {{- with (include "avalok-agent.labelString" .) }}
+            - name: AVALOK_AGENT_LABELS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.proxy }}
+            - name: AVALOK_AGENT_PROXY
+              value: {{ . | quote }}
+            {{- end }}
+            - name: AVALOK_AGENT_LOG_LEVEL
+              value: {{ .Values.logLevel | quote }}
+            {{- if .Values.tls.caSecret }}
+            - name: AVALOK_AGENT_TLS_CA_FILE
+              value: /etc/avalok-agent/ca/{{ .Values.tls.caSecretKey }}
+            {{- end }}
+            {{- if .Values.tls.insecureSkipVerify }}
+            - name: AVALOK_AGENT_TLS_INSECURE_SKIP_VERIFY
+              value: "true"
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          {{- with .Values.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          securityContext:
+            {{- toYaml .Values.securityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+            {{- if .Values.tls.caSecret }}
+            - name: ca
+              mountPath: /etc/avalok-agent/ca
+              readOnly: true
+            {{- end }}
+            {{- with .Values.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 256Mi
+        {{- if .Values.tls.caSecret }}
+        - name: ca
+          secret:
+            secretName: {{ .Values.tls.caSecret }}
+        {{- end }}
+        {{- with .Values.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}

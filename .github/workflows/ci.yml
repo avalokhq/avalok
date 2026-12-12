@@ -1,0 +1,222 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: Go (vet, test, build)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      # The server embeds internal/webui/dist (//go:embed all:dist). The frontend is built in the
+      # "web" job; here the placeholder is enough to compile and test.
+      - name: Frontend placeholder
+        run: mkdir -p internal/webui/dist && touch internal/webui/dist/.gitkeep
+
+      - name: go mod tidy is clean
+        run: |
+          go mod tidy
+          git diff --exit-code -- go.mod go.sum || { echo "::error::Run 'go mod tidy' and commit go.mod/go.sum"; exit 1; }
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
+      - name: Build
+        run: |
+          mkdir -p bin
+          CGO_ENABLED=0 go build -trimpath -o bin/ ./cmd/...
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o bin/avalok-agent.exe ./cmd/avalok-agent
+
+  golangci:
+    name: golangci-lint
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Frontend placeholder
+        run: mkdir -p internal/webui/dist && touch internal/webui/dist/.gitkeep
+
+      - name: golangci-lint
+        # TODO: pin to a commit SHA (dependabot will propose updates).
+        uses: golangci/golangci-lint-action@v8
+        with:
+          version: latest
+          args: --timeout=10m
+
+  web:
+    name: Web (lint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: web/.nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+  helm:
+    name: Helm charts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      # helm is preinstalled on GitHub's Ubuntu runners.
+      - name: Install kubeconform
+        run: go install github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7
+
+      - name: Lint
+        run: |
+          helm version
+          helm lint --strict deploy/helm/avalok
+          helm lint --strict deploy/helm/avalok -f deploy/helm/avalok/ci/distributed-values.yaml
+          helm lint --strict deploy/helm/avalok -f deploy/helm/avalok/ci/kind-values.yaml
+          helm lint --strict deploy/helm/avalok-agent -f deploy/helm/avalok-agent/ci/test-values.yaml
+
+      - name: Template and validate against the Kubernetes schemas
+        run: |
+          set -euo pipefail
+          validate() {
+            kubeconform -strict -ignore-missing-schemas -summary \
+              -kubernetes-version 1.31.0 \
+              -schema-location default \
+              -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
+          }
+          echo "== avalok (default, allInOne)"
+          helm template avalok deploy/helm/avalok -n avalok --kube-version 1.31.0 | validate
+          echo "== avalok (distributed)"
+          helm template avalok deploy/helm/avalok -n avalok --kube-version 1.31.0 \
+            -f deploy/helm/avalok/ci/distributed-values.yaml | validate
+          echo "== avalok (namespaced RBAC, Kubernetes 1.29 without preStop sleep)"
+          helm template avalok deploy/helm/avalok -n avalok --kube-version 1.29.0 \
+            --set rbac.clusterWide=false --set 'rbac.namespaces={team-a,team-b}' | validate
+          echo "== avalok-agent"
+          helm template avalok-agent deploy/helm/avalok-agent -n avalok-agent --kube-version 1.31.0 \
+            -f deploy/helm/avalok-agent/ci/test-values.yaml | validate
+
+      - name: Invalid values are rejected
+        run: |
+          set -u
+          if helm template x deploy/helm/avalok --set mode=bogus >/dev/null 2>&1; then
+            echo "::error::mode=bogus should fail"; exit 1
+          fi
+          if helm template x deploy/helm/avalok --set postgresql.bundled.enabled=false >/dev/null 2>&1; then
+            echo "::error::external DB without host should fail"; exit 1
+          fi
+          if helm template x deploy/helm/avalok-agent >/dev/null 2>&1; then
+            echo "::error::agent without server/name should fail"; exit 1
+          fi
+          echo "ok"
+
+  compose:
+    name: Compose files
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Validate
+        working-directory: deploy/compose
+        run: |
+          set -eu
+          cp .env.example .env
+          docker compose -f compose.yaml config --quiet
+          docker compose -f compose.external-db.yaml config --quiet
+          echo "ok"
+
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # shellcheck is preinstalled on GitHub's Ubuntu runners.
+      - name: ShellCheck
+        run: |
+          shellcheck --version
+          shellcheck install.sh build.sh
+          # install.sh is piped into sh: only its POSIX prelude runs under sh, then it re-execs bash.
+          sed -n '1,/^# --- From here on: bash/p' install.sh | dash -n
+          bash -n install.sh
+          bash -n build.sh
+
+  docker:
+    name: Docker images (build only)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: avalok
+            dockerfile: Dockerfile
+          - image: avalok-agent
+            dockerfile: Dockerfile.agent
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@b5ca514318bd6ebac0fb2aedd5d36ec1b5c232a2 # v3.10.0
+
+      - name: Build
+        uses: docker/build-push-action@14487ce63c7a62a4a324b0bfb37086795e31c6c1 # v6.16.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: false
+          tags: ${{ matrix.image }}:ci
+          build-args: |
+            VERSION=ci
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.image }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
