@@ -156,6 +156,7 @@ All admin-only.
 | `GET /api/v1/users`; `PATCH`, `DELETE /api/v1/users/{id}` | List, change (disable, admin) or delete users. |
 | `GET /api/v1/users/{id}/access` | What a user can see, and why. |
 | `GET /api/v1/users/{id}/sessions`; `DELETE /api/v1/sessions/{id}` | List and end sessions. |
+| `GET /api/v1/users/{id}/sign-in` | What the identity provider sent at the user's last SSO sign-in: attributes or claims, the groups and roles read from them, and warnings. `null` if they never signed in with SSO. |
 | `GET`, `POST /api/v1/teams`; `GET`, `PUT`, `DELETE /api/v1/teams/{id}` | Teams, their group mappings and policies. |
 | `POST /api/v1/access/preview` | Preview the effect of a policy before saving. |
 | `GET`, `POST /api/v1/auth-providers`; `GET`, `PATCH`, `DELETE /api/v1/auth-providers/{id}`; `POST .../{id}/test` | SSO providers. |

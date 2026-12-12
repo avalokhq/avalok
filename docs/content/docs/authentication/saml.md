@@ -38,9 +38,12 @@ The metadata URL works as soon as you save the provider in Avalok. Many IdPs can
 
 | Attribute | Used for | Default attribute name in Avalok |
 |---|---|---|
-| Email | The user's identity | set with `email_attribute` |
-| Display name | Shown in the UI and audit log | set with `name_attribute` |
-| Groups | Matching teams and admin groups | set with `groups_attribute` |
+| Email | The user's identity | auto-detected (`email`, `mail`, Entra ID/ADFS claim URIs), else the Name ID; set with `email_attribute` |
+| Display name | Shown in the UI and audit log | auto-detected (`displayName`, `name`, `cn`, Entra ID's claim URI); set with `name_attribute` |
+| Groups | Matching teams and admin groups | auto-detected (`groups`, `memberOf`, Entra ID's groups claim URI, …); set with `groups_attribute` |
+| Roles | Matching teams and admin groups, exactly like groups | auto-detected (Entra ID's role claim URI, `roles`, `role`); set with `roles_attribute` |
+
+Leave the attribute names empty and Avalok finds the usual names, including Entra ID's long claim URIs. When you set one, only that attribute is read. Groups and roles are merged, so a team's **IdP groups** (and `AVALOK_AUTH_ADMIN_GROUPS`) can list either.
 
 ## Provider settings
 
@@ -53,9 +56,10 @@ The same fields appear in **Admin → Single sign-on → Add provider → SAML**
 | `metadata_url` | One of the two | URL of the IdP's metadata. Avalok re-reads it, so certificate rollovers just work. | `https://example.okta.com/app/exk.../sso/saml/metadata` |
 | `metadata_xml` | One of the two | The IdP metadata pasted as XML, when there is no URL (common with ADFS behind a firewall). You must update it yourself when the IdP certificate changes. | `<EntityDescriptor ...>` |
 | `entity_id` | No | Avalok's own Entity ID. Leave empty to use `<PUBLIC_URL>/auth/sso/<id>/metadata`. Set it only if the IdP already has the app registered with another identifier. | `urn:avalok:prod` |
-| `email_attribute` | No | Attribute holding the email. If empty or missing in the assertion, the Name ID is used. | `email` |
-| `name_attribute` | No | Attribute holding the display name. | `displayName` |
-| `groups_attribute` | No | Attribute holding the groups (one value per group). | `groups` |
+| `email_attribute` | No | Attribute holding the email. Leave empty to auto-detect. If no email attribute is found, the Name ID is used. | `email` |
+| `name_attribute` | No | Attribute holding the display name. Leave empty to auto-detect. | `displayName` |
+| `groups_attribute` | No | Attribute holding the groups (one value per group). Leave empty to auto-detect. | `groups` |
+| `roles_attribute` | No | Attribute holding app roles. Leave empty to auto-detect. Roles are matched exactly like groups. | `roles` |
 | `sign_requests` | No | Sign the authentication requests Avalok sends. Only needed if the IdP requires signed requests. | `false` |
 | `sp_certificate` | With `sign_requests` | PEM certificate Avalok signs with. Published in the SP metadata. | `-----BEGIN CERTIFICATE-----...` |
 | `sp_private_key` | With `sign_requests` | PEM private key for that certificate. In YAML, use `${VAR}`. | `${SAML_SP_KEY}` |
@@ -90,23 +94,25 @@ auth:
    - **Identifier (Entity ID):** `https://avalok.example.com/auth/sso/entra-saml/metadata`
    - **Reply URL (Assertion Consumer Service URL):** `https://avalok.example.com/auth/sso/entra-saml/acs`
    - Leave **Sign on URL**, **Relay State** and **Logout URL** empty. **Save**.
-4. **Attributes & Claims → Edit:**
-   - The **Unique User Identifier (Name ID)** defaults to `user.userprincipalname`. Change it to `user.mail` if your UPNs are not email addresses.
-   - **Add a group claim:** choose **Security groups** (or **Groups assigned to the application**), source attribute **Group ID**. Under **Advanced options**, tick **Customize the name of the group claim** and set the name to `groups`.
-   - Entra's default attribute names are long URIs. Either use them in Avalok (below), or rename them in this screen.
+4. **Attributes & Claims:** the **Unique User Identifier (Name ID)** defaults to `user.userprincipalname`. Change it to `user.mail` if your UPNs are not email addresses.
 5. **SAML Certificates:** copy the **App Federation Metadata Url**.
 6. **Users and groups:** assign who may sign in.
-7. In Avalok, add a SAML provider:
+7. Decide how Entra tells Avalok who belongs where. **App roles** are recommended:
+   - **App roles (recommended).** Go to **App registrations → All applications → Avalok → App roles → Create app role**. For example, display name `Avalok admins`, allowed member types **Users/Groups**, value `Avalok.Admin`. Then, under **Enterprise applications → Avalok → Users and groups**, assign users or groups to that role. Entra sends the role values in the `http://schemas.microsoft.com/ws/2008/06/identity/claims/role` attribute, which Avalok reads automatically.
+   - **Groups.** Under **Attributes & Claims → Add a group claim**, choose **Groups assigned to the application** (best for large tenants) or **Security groups**, source attribute **Group ID**.
+8. In Avalok, add a SAML provider:
 
 | Field | Value |
 |---|---|
 | ID | `entra-saml` |
 | Metadata URL | the App Federation Metadata Url |
-| Email attribute | `http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress` |
-| Name attribute | `http://schemas.microsoft.com/identity/claims/displayname` |
-| Groups attribute | `groups` (if you renamed it in step 4), else `http://schemas.microsoft.com/ws/2008/06/identity/claims/groups` |
+| Email, name, groups and roles attributes | leave empty (auto-detected) |
 
-Like OIDC, Entra sends group **object IDs** (GUIDs) and stops sending groups above 150 groups per user in SAML. Use **Groups assigned to the application** to stay under the limit.
+Then put the role values (`Avalok.Admin`) or group object IDs in a team's **IdP groups**, or in `AVALOK_AUTH_ADMIN_GROUPS` to make people admins.
+
+{{% alert context="warning" %}}
+**Groups from Entra ID are object IDs, and can go missing.** Cloud groups arrive as GUIDs such as `0b7e3a52-...`, not names. A user in more than 150 groups gets no groups at all: Entra sends a link to Microsoft Graph instead, which Avalok does not follow. Avalok warns about this in the user's **Sign-in details**. App roles avoid both problems: they arrive by value and only roles for this app are sent.
+{{% /alert %}}
 
 ---
 
@@ -173,6 +179,6 @@ ADFS signs assertions with its **token-signing certificate**, which ADFS rolls o
 
 1. In Avalok, open the provider and click **Test**. It fetches the metadata and checks the IdP certificate is valid and not about to expire.
 2. Open a private window and click **Sign in with ...**.
-3. Open your profile and check the email, name and groups Avalok received.
+3. As an admin, open **Admin → Users**, select the user and open the **Sign-in details** tab. It lists every attribute the IdP sent at the last sign-in, which ones Avalok used for groups and roles, and warnings such as missing attributes or Entra ID's group overage. If groups weren't picked up, copy the right attribute name from here into the provider's settings.
 
 If sign-in fails, the [SSO troubleshooting]({{< relref "/docs/troubleshooting/sso" >}}) page lists the common SAML errors: clock skew, audience mismatch, unsigned assertions and wrong ACS URLs.

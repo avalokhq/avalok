@@ -1,6 +1,7 @@
 // SSO provider form state ↔ AuthProviderInput (config + secret). Keys match the YAML config.
 import type { AuthProviderInput } from '../../lib/api'
 import type { AuthProvider } from '../../lib/types'
+import { PROVIDER_ID_RE } from './adminHelpers'
 
 export type ProviderKind = 'oidc' | 'saml'
 
@@ -15,6 +16,7 @@ export interface ProviderDraft {
   client_secret: string
   scopes: string[]
   groups_claim: string
+  roles_claim: string
   email_claim: string
   // SAML
   metadata_mode: 'url' | 'xml'
@@ -23,6 +25,7 @@ export interface ProviderDraft {
   entity_id: string
   email_attribute: string
   groups_attribute: string
+  roles_attribute: string
   name_attribute: string
 }
 
@@ -41,13 +44,16 @@ export function emptyProvider(kind: ProviderKind): ProviderDraft {
     client_secret: '',
     scopes: DEFAULT_SCOPES,
     groups_claim: 'groups',
+    roles_claim: '',
     email_claim: 'email',
     metadata_mode: 'url',
     metadata_url: '',
     metadata_xml: '',
     entity_id: '',
     email_attribute: '',
-    groups_attribute: 'groups',
+    // Blank = auto-detect, which also finds Entra ID's long claim URIs.
+    groups_attribute: '',
+    roles_attribute: '',
     name_attribute: '',
   }
 }
@@ -65,6 +71,7 @@ export function providerToDraft(p: AuthProvider): ProviderDraft {
     client_id: str(c.client_id),
     scopes,
     groups_claim: str(c.groups_claim),
+    roles_claim: str(c.roles_claim),
     email_claim: str(c.email_claim),
     metadata_mode: str(c.metadata_xml) && !str(c.metadata_url) ? 'xml' : 'url',
     metadata_url: str(c.metadata_url),
@@ -72,6 +79,7 @@ export function providerToDraft(p: AuthProvider): ProviderDraft {
     entity_id: str(c.entity_id),
     email_attribute: str(c.email_attribute),
     groups_attribute: str(c.groups_attribute),
+    roles_attribute: str(c.roles_attribute),
     name_attribute: str(c.name_attribute),
   }
 }
@@ -86,6 +94,7 @@ export function draftToInput(d: ProviderDraft): AuthProviderInput {
     put('client_id', d.client_id)
     config.scopes = d.scopes
     put('groups_claim', d.groups_claim)
+    put('roles_claim', d.roles_claim)
     put('email_claim', d.email_claim)
     if (d.client_secret) secret = { client_secret: d.client_secret }
   } else {
@@ -94,6 +103,7 @@ export function draftToInput(d: ProviderDraft): AuthProviderInput {
     put('entity_id', d.entity_id)
     put('email_attribute', d.email_attribute)
     put('groups_attribute', d.groups_attribute)
+    put('roles_attribute', d.roles_attribute)
     put('name_attribute', d.name_attribute)
   }
   return {
@@ -109,7 +119,7 @@ export function draftToInput(d: ProviderDraft): AuthProviderInput {
 /** Required-field checks before calling the API (which validates again). */
 export function draftErrors(d: ProviderDraft, isNew: boolean): Record<string, string> {
   const e: Record<string, string> = {}
-  if (isNew && !/^[a-z0-9][a-z0-9-]{0,62}$/.test(d.id.trim())) e.id = 'Use lowercase letters, digits and hyphens, e.g. okta.'
+  if (isNew && !PROVIDER_ID_RE.test(d.id.trim())) e.id = 'Up to 40 lowercase letters, digits and hyphens, e.g. okta.'
   if (!d.display_name.trim()) e.display_name = 'Shown on the sign-in button.'
   if (d.kind === 'oidc') {
     if (!/^https?:\/\/\S+$/.test(d.issuer.trim())) e.issuer = 'Enter the issuer URL, e.g. https://example.okta.com.'

@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -143,7 +144,7 @@ func (s *Service) SyncManaged(ctx context.Context) error {
 		ap := &model.AuthProvider{ID: p.ID, Kind: model.IdPOIDC, DisplayName: orDefault(p.DisplayName, "Single sign-on"),
 			Enabled: true, Managed: true,
 			Config: map[string]any{"issuer": p.Issuer, "client_id": p.ClientID, "scopes": scopes,
-				"groups_claim": p.GroupsClaim, "email_claim": p.EmailClaim},
+				"groups_claim": p.GroupsClaim, "roles_claim": p.RolesClaim, "email_claim": p.EmailClaim},
 			Secret: map[string]string{"client_secret": p.ClientSecret}}
 		if err := s.st.UpsertAuthProvider(ctx, ap); err != nil {
 			return fmt.Errorf("OIDC provider %q: %w", p.ID, err)
@@ -154,7 +155,7 @@ func (s *Service) SyncManaged(ctx context.Context) error {
 		ap := &model.AuthProvider{ID: p.ID, Kind: model.IdPSAML, DisplayName: orDefault(p.DisplayName, "Single sign-on (SAML)"),
 			Enabled: true, Managed: true,
 			Config: map[string]any{"metadata_url": p.MetadataURL, "metadata_xml": p.MetadataXML, "entity_id": p.EntityID,
-				"groups_attribute": p.GroupsAttr, "email_attribute": p.EmailAttr, "name_attribute": p.NameAttr,
+				"groups_attribute": p.GroupsAttr, "roles_attribute": p.RolesAttr, "email_attribute": p.EmailAttr, "name_attribute": p.NameAttr,
 				"sign_requests": p.SignRequests},
 			Secret: map[string]string{"sp_certificate": p.SPCertificate, "sp_private_key": p.SPPrivateKey}}
 		if err := s.st.UpsertAuthProvider(ctx, ap); err != nil {
@@ -504,9 +505,17 @@ func (s *Service) FinishSSO(w http.ResponseWriter, r *http.Request, providerID s
 	if id.Subject == "" {
 		return nil, "", ssoFail("sso_failed", "the identity provider did not send a user identifier", nil)
 	}
+	// Roles count as groups: teams and admin_groups can map either.
+	id.Groups = mergeUnique(id.Groups, id.Roles)
+	if id.Details == nil {
+		id.Details = &model.LoginDetails{Attributes: map[string][]string{}, Groups: id.Groups, Roles: []string{}}
+	}
+	id.Details.At, id.Details.Provider, id.Details.ProviderKind = time.Now().UTC(), providerID, ap.Kind
 	user, err := s.st.UpsertLoginUser(ctx, store.UserLogin{Provider: providerID, ProviderKind: ap.Kind, Subject: id.Subject,
-		Email: strings.ToLower(id.Email), Name: id.Name, Groups: id.Groups, IdPAdmin: s.isIdPAdmin(id)}, s.cfg.AutoCreateUsers)
+		Email: strings.ToLower(id.Email), Name: id.Name, Groups: id.Groups, IdPAdmin: s.isIdPAdmin(id), Details: id.Details},
+		s.cfg.AutoCreateUsers)
 	if errors.Is(err, store.ErrNotFound) {
+		s.logNoAccess(providerID, id, "user not created (auto_create_users is off)")
 		return nil, "", ssoFail("no_access", "your account has not been added to Avalok yet; ask an administrator", nil)
 	} else if err != nil {
 		return nil, "", err
@@ -520,10 +529,23 @@ func (s *Service) FinishSSO(w http.ResponseWriter, r *http.Request, providerID s
 			return nil, "", err
 		}
 		if len(sub.Grants) == 0 {
-			return nil, "", ssoFail("no_access", "you signed in, but no team gives you access yet; ask an administrator to map one of your groups", nil)
+			s.logNoAccess(providerID, id, "no team matches")
+			return nil, "", ssoFail("no_access", "you signed in, but no team gives you access yet; ask an administrator to map one of your groups or roles."+
+				accessSummary(id.Details), nil)
 		}
 	}
 	return user, data["return_to"], nil
+}
+
+// logNoAccess logs what the IdP sent for a refused sign-in, so admins can map the right groups.
+func (s *Service) logNoAccess(providerID string, id *identity, reason string) {
+	attrs := make([]string, 0, len(id.Details.Attributes))
+	for k := range id.Details.Attributes {
+		attrs = append(attrs, k)
+	}
+	sort.Strings(attrs)
+	s.log.Info("SSO sign-in has no access", "provider", providerID, "email", id.Email, "reason", reason,
+		"groups", id.Details.Groups, "roles", id.Details.Roles, "attributes", attrs, "warnings", id.Details.Warnings)
 }
 
 func (s *Service) isIdPAdmin(id *identity) bool {
@@ -562,6 +584,8 @@ type identity struct {
 	Email   string
 	Name    string
 	Groups  []string
+	Roles   []string // app roles; matched against teams and admin groups like groups
+	Details *model.LoginDetails
 }
 
 // provider returns the provider row and its built client, rebuilding when the row changed

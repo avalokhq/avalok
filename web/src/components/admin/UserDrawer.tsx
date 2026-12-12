@@ -17,8 +17,9 @@ import type { AdminTab } from './adminHelpers'
 import { Chips, SignInBadge, UserAvatar } from './UserBits'
 import UserAccess from './UserAccess'
 import UserSessions from './UserSessions'
+import UserSignIn from './UserSignIn'
 
-type Panel = 'overview' | 'access' | 'sessions'
+type Panel = 'overview' | 'access' | 'sessions' | 'sign-in'
 
 interface Props {
   user: User
@@ -135,6 +136,7 @@ export default function UserDrawer({ user, onClose, onChanged, onDeleted, onNavi
           { id: 'overview', label: 'Overview' },
           { id: 'access', label: 'Access' },
           { id: 'sessions', label: 'Sessions' },
+          { id: 'sign-in', label: 'Sign-in details' },
         ]}
         className="mb-5"
       />
@@ -144,7 +146,7 @@ export default function UserDrawer({ user, onClose, onChanged, onDeleted, onNavi
           <dl className="divide-y divide-line">
             <Field label="Email">{user.email || '—'}</Field>
             <Field label="Signs in with"><SignInBadge user={user} /></Field>
-            <Field label="IdP groups"><Chips values={user.groups} empty="None received at last sign-in" /></Field>
+            <Field label="IdP groups and roles"><Chips values={user.groups} empty="None received at last sign-in" /></Field>
             <Field label="Last sign-in">
               <span className="tabular-nums" title={user.last_login_at ? formatDateTime(user.last_login_at) : undefined}>
                 {user.last_login_at ? formatRelative(user.last_login_at) : 'Never'}
@@ -218,6 +220,7 @@ export default function UserDrawer({ user, onClose, onChanged, onDeleted, onNavi
 
       {panel === 'access' && <UserAccess user={user} onNavigate={onNavigate} />}
       {panel === 'sessions' && <UserSessions user={user} isSelf={isSelf} />}
+      {panel === 'sign-in' && <UserSignIn user={user} />}
     </Drawer>
   )
 }

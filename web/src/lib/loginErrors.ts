@@ -12,7 +12,10 @@ export function loginErrorText(code: string, message?: string | null): LoginErro
       return {
         tone: 'warning',
         title: "You're signed in, but there's nothing to show yet",
-        body: "You signed in, but your account isn't in any team yet. Ask an Avalok admin to map your group.",
+        // The server's message names the groups and roles your IdP sent, which the admin needs.
+        body: message
+          ? message.charAt(0).toUpperCase() + message.slice(1)
+          : "You signed in, but your account isn't in any team yet. Ask an Avalok admin to map your group or role.",
       }
     case 'disabled':
       return { tone: 'danger', title: 'Your account is disabled', body: 'An Avalok admin disabled this account. Ask them to re-enable it.' }

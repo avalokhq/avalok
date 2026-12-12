@@ -160,6 +160,7 @@ Access is re-checked every 30s and whenever policies change. Revoked subscriptio
 | DELETE | `/api/v1/users/{id}` | |
 | GET | `/api/v1/users/{id}/access` | `{ "teams": [...], "policies": [...], "source_count": n, "sample": [Source] }` |
 | GET | `/api/v1/users/{id}/sessions` | `[Session]` |
+| GET | `/api/v1/users/{id}/sign-in` | `LoginDetails` (or `null`): attributes/claims, groups and roles the IdP sent at the last SSO sign-in, with warnings |
 | DELETE | `/api/v1/sessions/{id}` | Signs out that session |
 | GET/POST | `/api/v1/teams` | Team, with policies embedded |
 | GET/PUT/DELETE | `/api/v1/teams/{id}` | PUT replaces the team, including its policies |

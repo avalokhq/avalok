@@ -109,6 +109,7 @@
               "clientSecret": { "$ref": "#/definitions/secretRef" },
               "scopes": { "type": "array", "items": { "type": "string" } },
               "groupsClaim": { "type": "string" },
+              "rolesClaim": { "type": "string" },
               "emailClaim": { "type": "string" }
             }
           }
@@ -126,6 +127,7 @@
               "metadataXml": { "type": "string" },
               "entityId": { "type": "string" },
               "groupsAttribute": { "type": "string" },
+              "rolesAttribute": { "type": "string" },
               "emailAttribute": { "type": "string" },
               "nameAttribute": { "type": "string" },
               "signRequests": { "type": "boolean" },

@@ -129,6 +129,21 @@ export interface User {
   last_login_at?: string
 }
 
+/** What the identity provider sent at a user's last SSO sign-in (GET /users/{id}/sign-in). */
+export interface LoginDetails {
+  at: string
+  provider: string
+  provider_kind: IdentityProviderKind
+  /** SAML attributes or OIDC claims, name → values. */
+  attributes: Record<string, string[]>
+  /** Attribute the groups / roles were read from; absent when none was found. */
+  groups_from?: string
+  roles_from?: string
+  groups: string[]
+  roles: string[]
+  warnings?: string[]
+}
+
 export interface Session {
   id: string
   user_id: string

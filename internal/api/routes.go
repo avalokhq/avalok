@@ -83,6 +83,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/users/{id}", s.adminOnly(s.deleteUser))
 	mux.HandleFunc("GET /api/v1/users/{id}/access", s.adminOnly(s.userAccess))
 	mux.HandleFunc("GET /api/v1/users/{id}/sessions", s.adminOnly(s.userSessions))
+	mux.HandleFunc("GET /api/v1/users/{id}/sign-in", s.adminOnly(s.userLoginDetails))
 	mux.HandleFunc("DELETE /api/v1/sessions/{id}", s.adminOnly(s.deleteSession))
 	mux.HandleFunc("GET /api/v1/teams", s.adminOnly(s.listTeams))
 	mux.HandleFunc("POST /api/v1/teams", s.adminOnly(s.createTeam))

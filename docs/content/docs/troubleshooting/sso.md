@@ -26,13 +26,13 @@ When an SSO sign-in fails, Avalok sends you back to the login page with an error
 
 Automatic user creation is turned off (`auth.autoCreateUsers: false`), and this user doesn't exist in Avalok. Either an admin adds the user, or you turn automatic creation back on.
 
-**"you signed in, but no team gives you access yet; ask an administrator to map one of your groups"**
+**"you signed in, but no team gives you access yet; ask an administrator to map one of your groups or roles. Your identity provider sent ..."**
 
-The user exists, but none of their IdP groups is mapped to a team that has a policy. Access is denied by default. To fix it:
+The user exists, but none of their IdP groups or roles is mapped to a team that has a policy. Access is denied by default. The message lists what the IdP sent (or says it sent nothing), and the same is written to the server log as `SSO sign-in has no access`, with the attribute names received. To fix it:
 
-1. **Admin → Users**, open the user, and look at the **groups** Avalok received at their last sign-in.
-2. If the list is empty, see [Groups missing](#groups-missing).
-3. If the groups are there, map one of them to a team under **Admin → Teams**, and give that team a policy. See [Teams and policies]({{< relref "/docs/access-control/teams-and-policies" >}}).
+1. **Admin → Users**, open the user, and go to the **Sign-in details** tab. It shows the groups and roles Avalok read at their last sign-in, every attribute or claim the IdP sent, and any warnings.
+2. If groups and roles are empty, see [Groups missing](#groups-missing).
+3. If they are there, map one of them to a team under **Admin → Teams**, and give that team a policy. See [Teams and policies]({{< relref "/docs/access-control/teams-and-policies" >}}).
 
 Admins (from `auth.adminGroups` or `auth.adminEmails`) always get in, even without teams.
 
@@ -77,13 +77,13 @@ Teams are mapped from IdP groups. If Avalok receives no groups, nobody gets acce
 | IdP | What to check |
 |---|---|
 | Microsoft Entra ID (OIDC) | **Token configuration → Add groups claim**. With more than 200 groups Entra sends none ("overage"): use **Groups assigned to the application** or app roles. See [Entra ID]({{< relref "/docs/authentication/oidc" >}}#too-many-groups-group-overage). |
-| Microsoft Entra ID (SAML) | Add a group claim under **Attributes & Claims**. Entra sends group **object IDs**, not names, unless you choose otherwise. Map the IDs to teams. |
+| Microsoft Entra ID (SAML) | Add a group claim under **Attributes & Claims**, or use app roles (recommended). Entra sends group **object IDs**, not names: map the IDs to teams. With more than 150 groups Entra sends none, only a `groups.link` attribute; Avalok shows a warning in **Sign-in details**. See [Entra ID (SAML)]({{< relref "/docs/authentication/saml" >}}#microsoft-entra-id). |
 | Okta | Add a `groups` claim to the authorization server (OIDC) or a group attribute statement (SAML), with a filter such as **Matches regex** `.*`. |
 | Google Workspace | Google's OIDC sends no groups. Map users by email, or use SAML with group attributes. |
 | Keycloak | Add a **Group Membership** mapper to the client; turn off **Full group path** if you map names like `payments`. |
 | ADFS | Add a claim rule that sends group membership as the configured groups attribute. |
 
-Also check that the provider's **groups claim** (OIDC, default `groups`) or **groups attribute** (SAML) in Avalok matches the name the IdP actually sends. Users must sign out and in again after IdP changes.
+Also check that the provider's **groups claim** (OIDC, default `groups`) or **groups attribute** (SAML, empty means auto-detect) in Avalok matches the name the IdP actually sends. The user's **Sign-in details** tab lists the names that arrived; copy the right one into the provider. Users must sign out and in again after IdP changes.
 
 ## OIDC errors
 

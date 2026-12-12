@@ -234,6 +234,22 @@ type User struct {
 	LastLoginAt  *time.Time           `json:"last_login_at,omitempty"`
 }
 
+// LoginDetails is what the identity provider sent at a user's last SSO sign-in. It is kept so
+// admins can see why groups or roles did (or did not) match a team.
+type LoginDetails struct {
+	At           time.Time            `json:"at"`
+	Provider     string               `json:"provider"`
+	ProviderKind IdentityProviderKind `json:"provider_kind"`
+	// Attributes are the SAML attributes or OIDC claims received, as name → values.
+	Attributes map[string][]string `json:"attributes"`
+	// GroupsFrom / RolesFrom name the attribute the groups / roles were read from ("" = none found).
+	GroupsFrom string   `json:"groups_from,omitempty"`
+	RolesFrom  string   `json:"roles_from,omitempty"`
+	Groups     []string `json:"groups"`
+	Roles      []string `json:"roles"`
+	Warnings   []string `json:"warnings,omitempty"`
+}
+
 // Session is a server-side login session referenced by an opaque cookie.
 type Session struct {
 	ID         string    `json:"id"`

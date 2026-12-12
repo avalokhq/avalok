@@ -160,6 +160,7 @@ type OIDCProvider struct {
 	ClientSecret string   `yaml:"client_secret"`
 	Scopes       []string `yaml:"scopes"`
 	GroupsClaim  string   `yaml:"groups_claim"`
+	RolesClaim   string   `yaml:"roles_claim"`
 	EmailClaim   string   `yaml:"email_claim"`
 }
 
@@ -171,6 +172,7 @@ type SAMLProvider struct {
 	MetadataXML   string `yaml:"metadata_xml"`
 	EntityID      string `yaml:"entity_id"`
 	GroupsAttr    string `yaml:"groups_attribute"`
+	RolesAttr     string `yaml:"roles_attribute"`
 	EmailAttr     string `yaml:"email_attribute"`
 	NameAttr      string `yaml:"name_attribute"`
 	SignRequests  bool   `yaml:"sign_requests"`

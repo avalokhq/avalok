@@ -48,6 +48,7 @@ The same fields appear in **Admin → Single sign-on → Add provider → OIDC**
 | `client_secret` | Yes for most IdPs | From the app registration. In YAML, use `${VAR}` to keep it out of the file. | `${OKTA_CLIENT_SECRET}` |
 | `scopes` | No | Scopes to request. `openid` is always needed. Add `groups` for IdPs that need it (Okta, Keycloak). | `[openid, profile, email, groups]` |
 | `groups_claim` | No | Name of the claim in the ID token that lists the user's groups. | `groups` |
+| `roles_claim` | No | Claim that lists app roles. Leave empty to read `roles` (or `role`) when present. Roles are merged with groups, so teams and admin groups can match either. | `roles` |
 | `email_claim` | No | Name of the claim that holds the email address. Change it when your IdP puts the email somewhere else, for example `preferred_username` or `upn`. | `email` |
 
 A complete config-file example:
@@ -66,7 +67,7 @@ auth:
 ```
 
 {{% alert context="warning" %}}
-**Without groups, nobody sees anything.** Access in Avalok is granted to *teams*, and teams are matched by IdP *group*. If the IdP doesn't send a groups claim, users can sign in but match no team. Check the claim with the **Test** button or by decoding an ID token at a JWT debugger you trust.
+**Without groups, nobody sees anything.** Access in Avalok is granted to *teams*, and teams are matched by IdP *group*. If the IdP doesn't send a groups claim, users can sign in but match no team. After someone signs in, check what arrived under **Admin → Users → (user) → Sign-in details**: it lists every claim in the ID token and which ones Avalok used for groups and roles.
 {{% /alert %}}
 
 ## Generic steps (any OIDC provider)
@@ -131,10 +132,10 @@ Optional but recommended: **Token configuration → Add optional claim → ID �
 
 ### Too many groups (group overage)
 
-If a user is in more than **200 groups**, Entra doesn't put the groups in the token. It sends a link to the Graph API instead (the `_claim_names` claim), and Avalok sees no groups. To avoid this:
+If a user is in more than **200 groups**, Entra doesn't put the groups in the token. It sends a link to the Graph API instead (the `_claim_names` claim), and Avalok sees no groups. Avalok detects this and shows a warning in the user's **Sign-in details**. To avoid it:
 
 - In **Token configuration**, choose **Groups assigned to the application** instead of all security groups, and assign only the groups that matter for Avalok to the enterprise application. The token then contains just those.
-- Or use **App roles**: define roles such as `avalok-payments` in the app registration, assign groups to them, and set `groups_claim: roles`.
+- Or use **App roles**: in the app registration, **App roles → Create app role** with a value such as `Avalok.Admin` or `avalok-payments`, then assign users or groups to it under **Enterprise applications → Users and groups**. Entra sends them in the `roles` claim, which Avalok reads automatically and matches like groups. Put the role values in a team's **IdP groups** or in `AVALOK_AUTH_ADMIN_GROUPS`.
 
 ---
 

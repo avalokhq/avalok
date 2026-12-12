@@ -83,6 +83,8 @@ export default function ProviderForm({ provider, onClose, onSaved }: Props) {
   const formId = 'sso-provider-form'
   const kindLabel = d.kind === 'oidc' ? 'OIDC' : 'SAML'
   const idForUrls = d.id.trim()
+  const baseUrls = ssoUrls(idForUrls || d.kind)
+  const guideUrls = { ...baseUrls, entity: d.entity_id.trim() || baseUrls.entity }
 
   return (
     <Modal
@@ -195,9 +197,12 @@ export default function ProviderForm({ provider, onClose, onSaved }: Props) {
                 <FormField label="Scopes" htmlFor="sso-scopes" error={err('scopes')} help={err('scopes') ? undefined : 'Add groups for IdPs that need it (Okta, Keycloak). Entra and Google don\'t use a groups scope.'}>
                   <ChipInput id="sso-scopes" values={d.scopes} onChange={v => set('scopes', v)} suggestions={['openid', 'profile', 'email', 'groups', 'offline_access']} aria-label="Scopes" invalid={!!err('scopes')} />
                 </FormField>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 sm:grid-cols-3">
                   <FormField label="Groups claim" htmlFor="sso-groups" error={err('groups_claim')} help="Claim listing the user's groups; matched against team IdP groups.">
                     <Input id="sso-groups" value={d.groups_claim} onChange={e => set('groups_claim', e.target.value)} placeholder="groups" className="font-mono text-xs" />
+                  </FormField>
+                  <FormField label="Roles claim" hint="optional" htmlFor="sso-roles" error={err('roles_claim')} help="App roles (Entra ID sends roles). Matched like groups. Blank tries roles, then role.">
+                    <Input id="sso-roles" value={d.roles_claim} onChange={e => set('roles_claim', e.target.value)} placeholder="auto-detect" className="font-mono text-xs" />
                   </FormField>
                   <FormField label="Email claim" htmlFor="sso-email" error={err('email_claim')} help="Use preferred_username or upn if the IdP has no email claim.">
                     <Input id="sso-email" value={d.email_claim} onChange={e => set('email_claim', e.target.value)} placeholder="email" className="font-mono text-xs" />
@@ -230,19 +235,22 @@ export default function ProviderForm({ provider, onClose, onSaved }: Props) {
                 <FormField label="SP entity ID" hint="optional" htmlFor="sso-entity" error={err('entity_id')} help="Leave blank to use the SP metadata URL shown on the right. Must match the IdP's Identifier / Audience.">
                   <Input id="sso-entity" value={d.entity_id} onChange={e => set('entity_id', e.target.value)} placeholder={ssoUrls(idForUrls).metadata} className="font-mono text-xs" />
                 </FormField>
-                <div className="grid gap-4 sm:grid-cols-3">
-                  <FormField label="Email attribute" htmlFor="sso-email-attr" error={err('email_attribute')} help="Leave blank if the IdP sends the email as NameID.">
-                    <Input id="sso-email-attr" value={d.email_attribute} onChange={e => set('email_attribute', e.target.value)} placeholder="email" className="font-mono text-xs" />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <FormField label="Groups attribute" htmlFor="sso-groups-attr" error={err('groups_attribute')} help="Blank tries groups, memberOf and Entra ID's groups claim.">
+                    <Input id="sso-groups-attr" value={d.groups_attribute} onChange={e => set('groups_attribute', e.target.value)} placeholder="auto-detect" className="font-mono text-xs" />
                   </FormField>
-                  <FormField label="Groups attribute" htmlFor="sso-groups-attr" error={err('groups_attribute')}>
-                    <Input id="sso-groups-attr" value={d.groups_attribute} onChange={e => set('groups_attribute', e.target.value)} placeholder="groups" className="font-mono text-xs" />
+                  <FormField label="Roles attribute" htmlFor="sso-roles-attr" error={err('roles_attribute')} help="App roles, matched like groups. Blank tries Entra ID's role claim, roles and role.">
+                    <Input id="sso-roles-attr" value={d.roles_attribute} onChange={e => set('roles_attribute', e.target.value)} placeholder="auto-detect" className="font-mono text-xs" />
+                  </FormField>
+                  <FormField label="Email attribute" htmlFor="sso-email-attr" error={err('email_attribute')} help="Leave blank if the IdP sends the email as NameID.">
+                    <Input id="sso-email-attr" value={d.email_attribute} onChange={e => set('email_attribute', e.target.value)} placeholder="auto-detect" className="font-mono text-xs" />
                   </FormField>
                   <FormField label="Name attribute" htmlFor="sso-name-attr" error={err('name_attribute')}>
-                    <Input id="sso-name-attr" value={d.name_attribute} onChange={e => set('name_attribute', e.target.value)} placeholder="displayName" className="font-mono text-xs" />
+                    <Input id="sso-name-attr" value={d.name_attribute} onChange={e => set('name_attribute', e.target.value)} placeholder="auto-detect" className="font-mono text-xs" />
                   </FormField>
                 </div>
                 <p className="text-xs text-fg-muted">
-                  Entra ID sends long claim URIs, e.g. <code className="font-mono">http://schemas.microsoft.com/ws/2008/06/identity/claims/groups</code>. Use the exact attribute names your IdP sends.
+                  Leave these blank unless sign-in picks up the wrong values. A user's <span className="text-fg-secondary">Sign-in details</span> (Admin → Users) list the exact attribute names your IdP sent.
                 </p>
               </>
             )}
@@ -264,7 +272,7 @@ export default function ProviderForm({ provider, onClose, onSaved }: Props) {
               Give your IdP
             </div>
             {idForUrls ? (
-              <IdpSetupValues id={idForUrls} kind={d.kind} />
+              <IdpSetupValues id={idForUrls} kind={d.kind} entityId={d.entity_id.trim()} />
             ) : (
               <p className="flex items-start gap-2 text-xs text-fg-muted">
                 <Lock aria-hidden className="mt-0.5 size-3.5 shrink-0" />
@@ -272,7 +280,7 @@ export default function ProviderForm({ provider, onClose, onSaved }: Props) {
               </p>
             )}
           </div>
-          <SsoGuides kind={d.kind} urls={ssoUrls(idForUrls || d.kind)} />
+          <SsoGuides kind={d.kind} urls={guideUrls} />
         </aside>
       </div>
     </Modal>

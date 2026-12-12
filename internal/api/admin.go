@@ -166,6 +166,18 @@ func (s *Server) userSessions(w http.ResponseWriter, r *http.Request, _ *reqCtx)
 	return ok(w, list)
 }
 
+// userLoginDetails returns what the IdP sent at the user's last SSO sign-in, or null.
+func (s *Server) userLoginDetails(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
+	if _, err := s.userByID(r.Context(), r.PathValue("id")); err != nil {
+		return err
+	}
+	d, err := s.Store.LoginDetails(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return ok(w, d)
+}
+
 func (s *Server) deleteSession(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	id := r.PathValue("id")
 	if err := s.Store.DeleteSession(r.Context(), id, ""); err != nil {

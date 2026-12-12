@@ -17,6 +17,7 @@ type oidcProvider struct {
 	verifier    *oidc.IDTokenVerifier
 	oauth       oauth2.Config
 	groupsClaim string
+	rolesClaim  string // "" tries defaultOIDCRoleAttrs
 	emailClaim  string
 	svc         *Service
 }
@@ -47,6 +48,7 @@ func (s *Service) buildOIDC(ctx context.Context, ap *model.AuthProvider) (*oidcP
 		oauth: oauth2.Config{ClientID: clientID, ClientSecret: ap.Secret["client_secret"], Endpoint: p.Endpoint(),
 			RedirectURL: cb.String(), Scopes: scopes},
 		groupsClaim: orDefault(cfgString(ap.Config, "groups_claim"), "groups"),
+		rolesClaim:  cfgString(ap.Config, "roles_claim"),
 		emailClaim:  orDefault(cfgString(ap.Config, "email_claim"), "email"),
 		svc:         s,
 	}, nil
@@ -97,8 +99,17 @@ func (p *oidcProvider) finish(ctx context.Context, code string, data map[string]
 			}
 		}
 	}
+	attrs := claimAttrs(claims)
+	sel := attrSelection{rolesConfigured: p.rolesClaim, overage: oidcGroupsOverage(claims)}
+	if p.groupsClaim != "groups" {
+		sel.groupsConfigured = p.groupsClaim
+	}
+	if sel.groups = claimStrings(claims, p.groupsClaim); len(sel.groups) > 0 {
+		sel.groupsFrom = p.groupsClaim
+	}
+	sel.roles, sel.rolesFrom = pickAttr(attrs, p.rolesClaim, defaultOIDCRoleAttrs)
 	id := &identity{Subject: idt.Subject, Email: claimString(claims, p.emailClaim),
-		Name: claimString(claims, "name"), Groups: claimStrings(claims, p.groupsClaim)}
+		Name: claimString(claims, "name"), Groups: sel.groups, Roles: sel.roles, Details: loginDetails(attrs, sel)}
 	if id.Name == "" {
 		id.Name = claimString(claims, "preferred_username")
 	}
@@ -109,6 +120,18 @@ func (p *oidcProvider) finish(ctx context.Context, code string, data map[string]
 		id.Email = "" // never trust unverified emails for admin_emails matching
 	}
 	return id, nil
+}
+
+// oidcGroupsOverage reports Entra ID's "too many groups" signal: the groups claim is replaced
+// by a _claim_names reference (or hasgroups in the implicit flow).
+func oidcGroupsOverage(c map[string]any) bool {
+	if names, ok := c["_claim_names"].(map[string]any); ok {
+		if _, ok := names["groups"]; ok {
+			return true
+		}
+	}
+	has, _ := c["hasgroups"].(bool)
+	return has
 }
 
 func claimString(c map[string]any, k string) string {

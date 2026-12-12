@@ -3,7 +3,7 @@
 // session cookie, and turns RFC 9457 problem+json bodies into an ApiError.
 import type {
   AccessPreview, Agent, APIToken, AuditEvent, AuthOptions, AuthProvider, Connection, Diagnostics,
-  EnrollmentToken, EnrollmentTokenCreated, ExploreItem, FileList, FilePage, ImportReport, KindSchema,
+  EnrollmentToken, EnrollmentTokenCreated, ExploreItem, FileList, FilePage, ImportReport, KindSchema, LoginDetails,
   Me, Page, SearchRequest, SearchResult, Selector, Service, Session, Settings, Source, Status, Team,
   TestStep, User, UserAccess, VersionInfo,
 } from './types'
@@ -289,6 +289,7 @@ export const api = {
   deleteUser: (id: string) => del(`${V1}/users/${enc(id)}`),
   userAccess: (id: string) => get<UserAccess>(`${V1}/users/${enc(id)}/access`),
   userSessions: (id: string) => get<Session[]>(`${V1}/users/${enc(id)}/sessions`),
+  userLoginDetails: (id: string) => get<LoginDetails | null>(`${V1}/users/${enc(id)}/sign-in`),
   revokeSession: (id: string) => del(`${V1}/sessions/${enc(id)}`),
 
   listTeams: () => get<Team[] | Page<Team>>(`${V1}/teams`),

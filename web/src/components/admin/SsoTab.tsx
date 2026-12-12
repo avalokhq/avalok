@@ -103,7 +103,7 @@ function ProviderCard({ p, onEdit, onTest, onDelete, onToggle, toggling }: {
         </div>
       </div>
       <Disclosure title="IdP setup values" meta={kind === 'oidc' ? 'Redirect URI' : 'ACS URL · Entity ID'}>
-        <IdpSetupValues id={p.id} kind={kind} />
+        <IdpSetupValues id={p.id} kind={kind} entityId={String(p.config?.entity_id ?? '').trim()} />
       </Disclosure>
     </Card>
   )

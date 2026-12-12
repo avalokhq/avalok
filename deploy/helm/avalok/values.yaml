@@ -148,6 +148,7 @@ auth:
   #         key: client-secret
   #       scopes: [openid, profile, email]
   #       groupsClaim: groups
+  #       rolesClaim: roles         # app roles (Entra ID); matched like groups
   #       emailClaim: email
   oidc: []
 
@@ -162,6 +163,7 @@ auth:
   #       #   <EntityDescriptor ...>
   #       entityId: https://avalok.example.com/auth/sso/okta/metadata
   #       groupsAttribute: groups
+  #       rolesAttribute: http://schemas.microsoft.com/ws/2008/06/identity/claims/role   # optional; auto-detected
   #       emailAttribute: email
   #       nameAttribute: displayName
   #       signRequests: false

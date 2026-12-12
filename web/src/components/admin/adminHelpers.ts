@@ -78,19 +78,21 @@ export interface SsoUrls {
   redirect: string
   acs: string
   metadata: string
+  /** SP entity ID: the metadata URL unless a custom one is set. */
+  entity: string
 }
 
 /** The values an admin pastes into the IdP, built from the browser origin. */
 export function ssoUrls(id: string, origin = window.location.origin): SsoUrls {
   const base = `${origin}/auth/sso/${encodeURIComponent(id || '<id>')}`
-  return { redirect: `${base}/callback`, acs: `${base}/acs`, metadata: `${base}/metadata` }
+  return { redirect: `${base}/callback`, acs: `${base}/acs`, metadata: `${base}/metadata`, entity: `${base}/metadata` }
 }
 
-/** Provider IDs: lowercase letters, digits and hyphens. */
-export const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9-]{0,62}$/
+/** Provider IDs: up to 40 lowercase letters, digits and hyphens (same rule as the server). */
+export const PROVIDER_ID_RE = /^[a-z0-9][a-z0-9-]{0,39}$/
 
 export function slugify(s: string): string {
-  return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 63)
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '')
 }
 
 /** Field error from an ApiError's field_errors, accepting `key`, `config.key` or `secret.key`. */

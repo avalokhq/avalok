@@ -25,6 +25,7 @@ Notes:
 - Admin groups and emails are checked at **every** sign-in. Remove someone from the group in the IdP and they stop being an admin the next time they sign in. To take effect immediately, also sign them out under **Admin → Users → Sessions**.
 - If someone is an admin because of an admin group, the **Admin** toggle in the UI is locked for them. Change the group membership instead.
 - Group names must match **exactly** what the IdP sends, including case. Entra ID sends group object IDs (GUIDs), so use the GUID there: `AVALOK_AUTH_ADMIN_GROUPS=8c3e7a10-1b2c-4d5e-8f90-123456789abc`.
+- **App roles count as groups.** Avalok also reads the IdP's roles (Entra ID's `roles` claim or SAML role attribute, or the `roles_claim` / `roles_attribute` you set) and merges them with the groups. So `AVALOK_AUTH_ADMIN_GROUPS=Avalok.Admin` makes everyone with that app role an admin.
 - Email matching is case-insensitive.
 
 On Helm, set these as values (see [Helm values]({{< relref "/docs/configuration/helm-values" >}})). With Docker or Podman, add them to `.env` and run `docker compose up -d`.
@@ -50,7 +51,7 @@ flowchart LR
     T1 --> P2["Policy: viewer on<br/>team=payments, env=prod"]
 ```
 
-1. A **team** lists one or more **IdP groups** (and, optionally, individual members by email).
+1. A **team** lists one or more **IdP groups** or app roles (and, optionally, individual members by email).
 2. Each team has **policies**: *role R on sources matching selector S*.
 3. A user's access is the union of all their teams' policies. On each source, they get the **highest** role any matching policy gives.
 
@@ -61,7 +62,7 @@ All of this is set up under **Admin → Teams**. The full guide, with many selec
 A user whose groups match no team:
 
 - **can** sign in, and their account is created (with auto-create on);
-- sees a page saying they don't have access to any logs yet, with a hint to ask their admin;
+- sees a page saying they don't have access to any logs yet, listing the groups and roles the IdP sent, so they can pass them to their admin;
 - shows up in **Admin → Users** with **0 sources**, so you can spot them.
 
 To give them access, add one of their groups to a team, or add them as a member. They don't need to sign out: the change applies within about 30 seconds.
@@ -76,6 +77,8 @@ To give them access, add one of their groups to a team, or add them as a member.
 - how many sources they can see, with a sample.
 
 Use it when someone says "I can't see service X". Usually the group name differs slightly from the one in the team, or the source lacks the label the policy selects on.
+
+**Admin → Users → (user) → Sign-in details** goes one step back: it shows every attribute (SAML) or claim (OIDC) the IdP sent at the last SSO sign-in, which ones Avalok used for groups and roles, and warnings such as a missing groups attribute or Entra ID's group overage. If the groups are in an attribute Avalok didn't pick up, copy its name from there into the provider's **Groups attribute** or **Roles attribute**.
 
 ## Disabling and removing users
 

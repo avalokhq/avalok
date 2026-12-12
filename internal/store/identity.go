@@ -45,6 +45,8 @@ type UserLogin struct {
 	// IdPAdmin is true when admin_groups/admin_emails match. Admin granted this way is
 	// re-evaluated at every login; admin set in the UI is kept.
 	IdPAdmin bool
+	// Details is what the IdP sent; stored for the admin's "Sign-in details" view.
+	Details *model.LoginDetails
 }
 
 // UpsertLoginUser creates or refreshes the user for an IdP login. create=false refuses
@@ -56,18 +58,18 @@ func (s *Store) UpsertLoginUser(ctx context.Context, in UserLogin, create bool) 
 	u, err := scanUser(s.pool.QueryRow(ctx, `UPDATE users SET email=$3, name=$4, groups=$5,
 			is_admin = CASE WHEN $6 THEN true WHEN admin_from_idp THEN false ELSE is_admin END,
 			admin_from_idp = CASE WHEN $6 THEN true WHEN admin_from_idp THEN false ELSE admin_from_idp END,
-			last_login_at = now()
-		WHERE provider=$1 AND subject=$2 RETURNING `+userCols, in.Provider, in.Subject, in.Email, in.Name, in.Groups, in.IdPAdmin))
+			last_login_at = now(), last_login_details = $7
+		WHERE provider=$1 AND subject=$2 RETURNING `+userCols, in.Provider, in.Subject, in.Email, in.Name, in.Groups, in.IdPAdmin, in.Details))
 	if err == nil || !errors.Is(err, ErrNotFound) {
 		return u, err
 	}
 	if !create {
 		return nil, ErrNotFound
 	}
-	return scanUser(s.pool.QueryRow(ctx, `INSERT INTO users (id, email, name, provider, provider_kind, subject, groups, is_admin, admin_from_idp, last_login_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,now())
-		ON CONFLICT (provider, subject) DO UPDATE SET last_login_at = now()
-		RETURNING `+userCols, NewID("usr"), in.Email, in.Name, in.Provider, in.ProviderKind, in.Subject, in.Groups, in.IdPAdmin))
+	return scanUser(s.pool.QueryRow(ctx, `INSERT INTO users (id, email, name, provider, provider_kind, subject, groups, is_admin, admin_from_idp, last_login_at, last_login_details)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,now(),$9)
+		ON CONFLICT (provider, subject) DO UPDATE SET last_login_at = now(), last_login_details = EXCLUDED.last_login_details
+		RETURNING `+userCols, NewID("usr"), in.Email, in.Name, in.Provider, in.ProviderKind, in.Subject, in.Groups, in.IdPAdmin, in.Details))
 }
 
 // UserFilter filters ListUsers.
@@ -249,6 +251,22 @@ func (s *Store) RecordLoginFailure(ctx context.Context, userID string, max int, 
 func (s *Store) ResetLoginFailures(ctx context.Context, userID string) error {
 	_, err := s.pool.Exec(ctx, "UPDATE local_credentials SET failed_attempts=0, locked_until=NULL WHERE user_id=$1", userID)
 	return err
+}
+
+// LoginDetails returns what the IdP sent at the user's last SSO sign-in (nil when never recorded).
+func (s *Store) LoginDetails(ctx context.Context, userID string) (*model.LoginDetails, error) {
+	var raw []byte
+	if err := s.pool.QueryRow(ctx, "SELECT last_login_details FROM users WHERE id=$1", userID).Scan(&raw); err != nil {
+		return nil, mapErr(err)
+	}
+	if raw == nil {
+		return nil, nil
+	}
+	var d model.LoginDetails
+	if err := json.Unmarshal(raw, &d); err != nil {
+		return nil, err
+	}
+	return &d, nil
 }
 
 // TouchLogin records the login time.

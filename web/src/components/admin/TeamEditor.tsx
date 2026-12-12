@@ -154,9 +154,9 @@ export default function TeamEditor({ team, onClose, onSaved }: Props) {
             label="IdP groups"
             htmlFor="team-groups"
             error={fieldError(fe, 'idp_groups')}
-            help={<>Anyone whose identity-provider groups include one of these is a member. Matches the <code className="font-mono">groups</code> claim (OIDC) or group attribute (SAML). Entra ID sends group object IDs.</>}
+            help={<>Anyone whose identity-provider groups or app roles include one of these is a member. Entra ID sends groups as object IDs and roles by value (e.g. <code className="font-mono">Avalok.Admin</code>). A user's <span className="text-fg-secondary">Sign-in details</span> show exactly what was received.</>}
           >
-            <ChipInput id="team-groups" values={draft.idp_groups} onChange={v => setDraft(d => ({ ...d, idp_groups: v }))} suggestions={groupSuggestions} placeholder="e.g. payments-oncall" aria-label="IdP groups" />
+            <ChipInput id="team-groups" values={draft.idp_groups} onChange={v => setDraft(d => ({ ...d, idp_groups: v }))} suggestions={groupSuggestions} placeholder="e.g. payments-oncall or Avalok.Viewer" aria-label="IdP groups" />
           </FormField>
           <FormField
             label="Direct members"

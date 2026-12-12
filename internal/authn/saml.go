@@ -46,6 +46,7 @@ type samlProvider struct {
 	emailAttr  string
 	nameAttr   string
 	groupsAttr string
+	rolesAttr  string
 }
 
 type spKeypair struct {
@@ -137,7 +138,8 @@ func (s *Service) buildSAML(ctx context.Context, ap *model.AuthProvider) (*samlP
 		return nil, errors.New("the IdP metadata has no HTTP-Redirect single sign-on endpoint")
 	}
 	return &samlProvider{sp: sp, emailAttr: cfgString(ap.Config, "email_attribute"),
-		nameAttr: cfgString(ap.Config, "name_attribute"), groupsAttr: cfgString(ap.Config, "groups_attribute")}, nil
+		nameAttr: cfgString(ap.Config, "name_attribute"), groupsAttr: cfgString(ap.Config, "groups_attribute"),
+		rolesAttr: cfgString(ap.Config, "roles_attribute")}, nil
 }
 
 // begin returns the IdP redirect URL. The request ID is kept to check InResponseTo.
@@ -178,10 +180,15 @@ func (p *samlProvider) finish(r *http.Request, data map[string]string) (*identit
 			}
 		}
 	}
+	sel := attrSelection{groupsConfigured: p.groupsAttr, rolesConfigured: p.rolesAttr, overage: len(attrs[entraGroupsLink]) > 0}
+	sel.groups, sel.groupsFrom = pickAttr(attrs, p.groupsAttr, defaultGroupAttrs)
+	sel.roles, sel.rolesFrom = pickAttr(attrs, p.rolesAttr, defaultSAMLRoleAttrs)
 	id := &identity{
-		Email:  firstAttr(attrs, p.emailAttr, defaultEmailAttrs),
-		Name:   firstAttr(attrs, p.nameAttr, defaultNameAttrs),
-		Groups: allAttr(attrs, p.groupsAttr, defaultGroupAttrs),
+		Email:   firstAttr(attrs, p.emailAttr, defaultEmailAttrs),
+		Name:    firstAttr(attrs, p.nameAttr, defaultNameAttrs),
+		Groups:  sel.groups,
+		Roles:   sel.roles,
+		Details: loginDetails(attrs, sel),
 	}
 	if a.Subject != nil && a.Subject.NameID != nil {
 		id.Subject = a.Subject.NameID.Value
@@ -204,25 +211,10 @@ func spMetadata(sp *saml.ServiceProvider) ([]byte, error) {
 }
 
 func firstAttr(attrs map[string][]string, configured string, defaults []string) string {
-	if v := allAttr(attrs, configured, defaults); len(v) > 0 {
+	if v, _ := pickAttr(attrs, configured, defaults); len(v) > 0 {
 		return v[0]
 	}
 	return ""
-}
-
-func allAttr(attrs map[string][]string, configured string, defaults []string) []string {
-	if configured != "" {
-		if v := attrs[configured]; v != nil {
-			return v
-		}
-		return []string{}
-	}
-	for _, k := range defaults {
-		if v := attrs[k]; len(v) > 0 {
-			return v
-		}
-	}
-	return []string{}
 }
 
 func generateKeypair() (certPEM, keyPEM []byte, err error) {

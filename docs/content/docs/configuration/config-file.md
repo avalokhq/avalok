@@ -56,13 +56,15 @@ auth:
       client_secret: ${ENTRA_CLIENT_SECRET}
       scopes: [openid, profile, email]
       groups_claim: groups
+      roles_claim: roles           # optional; app roles, matched like groups
       email_claim: email
 
   saml:
     - id: okta-saml
       display_name: Okta
       metadata_url: https://example.okta.com/app/exk123abc/sso/saml/metadata
-      groups_attribute: groups
+      groups_attribute: groups     # attribute names are optional: empty means auto-detect
+      roles_attribute: roles
       email_attribute: email
       name_attribute: displayName
 

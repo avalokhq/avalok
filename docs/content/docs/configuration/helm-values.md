@@ -139,9 +139,9 @@ Back up the encryption key. Without it, every stored credential is unreadable. S
 | `auth.oidc` | `[]` | OIDC providers. See [OIDC]({{< relref "/docs/authentication/oidc" >}}). |
 | `auth.saml` | `[]` | SAML providers. See [SAML]({{< relref "/docs/authentication/saml" >}}). |
 
-OIDC provider fields: `id` (lowercase letters, digits and dashes, max 31 characters; never change it), `displayName`, `issuer`, `clientId`, `clientSecret.existingSecret` and `clientSecret.key`, `scopes` (default `[openid, profile, email]`), `groupsClaim` (`groups`), `emailClaim` (`email`).
+OIDC provider fields: `id` (lowercase letters, digits and dashes, max 31 characters; never change it), `displayName`, `issuer`, `clientId`, `clientSecret.existingSecret` and `clientSecret.key`, `scopes` (default `[openid, profile, email]`), `groupsClaim` (`groups`), `rolesClaim` (empty reads `roles` when present; roles are matched like groups), `emailClaim` (`email`).
 
-SAML provider fields: `id`, `displayName`, `metadataUrl` or `metadataXml`, `entityId`, `groupsAttribute`, `emailAttribute`, `nameAttribute`, `signRequests`, and `spCertificate.existingSecret` / `certKey` / `keyKey` (a `kubernetes.io/tls` Secret, only with `signRequests: true`).
+SAML provider fields: `id`, `displayName`, `metadataUrl` or `metadataXml`, `entityId`, `groupsAttribute`, `rolesAttribute`, `emailAttribute`, `nameAttribute` (all four optional; empty means auto-detect), `signRequests`, and `spCertificate.existingSecret` / `certKey` / `keyKey` (a `kubernetes.io/tls` Secret, only with `signRequests: true`).
 
 ## PostgreSQL
 
