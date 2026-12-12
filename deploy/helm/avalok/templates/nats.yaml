@@ -1,0 +1,145 @@
+{{- if include "avalok.natsBundled" . }}
+{{- $n := .Values.nats -}}
+{{- $name := printf "%s-nats" (include "avalok.fullname" .) -}}
+{{- $sel := dict "root" . "component" "nats" -}}
+{{- $replicas := int $n.replicas -}}
+# Bundled NATS: core pub/sub only (no JetStream, no persistence), used between api and hub pods.
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" $sel | nindent 4 }}
+spec:
+  type: ClusterIP
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+      protocol: TCP
+  selector:
+    {{- include "avalok.selectorLabels" $sel | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-headless
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" $sel | nindent 4 }}
+spec:
+  clusterIP: None
+  publishNotReadyAddresses: true
+  ports:
+    - name: client
+      port: 4222
+      targetPort: client
+    - name: cluster
+      port: 6222
+      targetPort: cluster
+  selector:
+    {{- include "avalok.selectorLabels" $sel | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" $sel | nindent 4 }}
+spec:
+  serviceName: {{ $name }}-headless
+  replicas: {{ $replicas }}
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels:
+      {{- include "avalok.selectorLabels" $sel | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "avalok.selectorLabels" $sel | nindent 8 }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with $n.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $n.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if $n.affinity }}
+      affinity:
+        {{- toYaml $n.affinity | nindent 8 }}
+      {{- else if gt $replicas 1 }}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels:
+                    {{- include "avalok.selectorLabels" $sel | nindent 20 }}
+      {{- end }}
+      containers:
+        - name: nats
+          image: "{{ $n.image.repository }}:{{ $n.image.tag }}"
+          imagePullPolicy: {{ $n.image.pullPolicy }}
+          args:
+            - --port=4222
+            - --http_port=8222
+            {{- if gt $replicas 1 }}
+            - --name=$(POD_NAME)
+            - --cluster_name={{ $name }}
+            - --cluster=nats://0.0.0.0:6222
+            - --routes={{ range $i, $_ := until $replicas }}{{ if $i }},{{ end }}nats://{{ $name }}-{{ $i }}.{{ $name }}-headless.{{ $.Release.Namespace }}.svc:6222{{ end }}
+            {{- end }}
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+          ports:
+            - name: client
+              containerPort: 4222
+            - name: cluster
+              containerPort: 6222
+            - name: monitor
+              containerPort: 8222
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: monitor
+            periodSeconds: 10
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: monitor
+            periodSeconds: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            {{- toYaml $n.resources | nindent 12 }}
+{{- end }}

@@ -1,0 +1,28 @@
+apiVersion: v2
+name: avalok
+description: >-
+  Avalok: Kubernetes-native live log tailing for pods, VMs (via agents) and object storage,
+  with SSO, teams and audit. Runs all-in-one or as scalable api/hub/worker tiers.
+type: application
+# Chart and app versions are overwritten from the git tag by the release workflow.
+version: 2.0.0
+appVersion: "2.0.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/avalokhq/avalok
+sources:
+  - https://github.com/avalokhq/avalok
+icon: https://raw.githubusercontent.com/avalokhq/avalok/main/web/public/favicon.svg
+keywords:
+  - logs
+  - log-tailing
+  - kubernetes
+  - observability
+  - sso
+maintainers:
+  - name: Avalok
+    url: https://github.com/avalokhq
+annotations:
+  artifacthub.io/license: MIT
+  artifacthub.io/links: |
+    - name: Documentation
+      url: https://github.com/avalokhq/avalok/tree/main/deploy/helm/avalok

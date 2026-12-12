@@ -1,0 +1,21 @@
+apiVersion: v2
+name: avalok-agent
+description: Avalok agent in cluster mode. Streams pod logs of this cluster to an Avalok server over one outbound connection (no inbound access or kubeconfig needed).
+type: application
+version: 2.0.0
+appVersion: "2.0.0"
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/avalokhq/avalok
+icon: https://raw.githubusercontent.com/avalokhq/avalok/main/web/public/favicon.svg
+sources:
+  - https://github.com/avalokhq/avalok
+keywords:
+  - logs
+  - kubernetes
+  - agent
+  - log-tailing
+maintainers:
+  - name: avalokhq
+    url: https://github.com/avalokhq
+annotations:
+  artifacthub.io/license: MIT

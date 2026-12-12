@@ -1,10 +1,33 @@
 #!/bin/bash
+# Builds the Avalok server and agent into bin/.
+#
+#   ./build.sh            web UI + bin/avalok (linux/amd64), bin/avalok-agent (linux/amd64),
+#                         bin/avalok-agent.exe (windows/amd64)
+#   ./build.sh --image    the above, then the container image avalok:dev
+#   VERSION=2.0.0 ./build.sh
 set -e
 
 VERSION="${VERSION:-dev}"
+COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
+BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 REQUIRED_NODE_MAJOR=22
 REQUIRED_GO_MAJOR=1
 REQUIRED_GO_MINOR=26
+
+BUILD_IMAGE=false
+for arg in "$@"; do
+    case "$arg" in
+        --image) BUILD_IMAGE=true ;;
+        -h|--help)
+            sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'
+            exit 0
+            ;;
+        *) echo "Unknown option: $arg (use --image or --help)"; exit 1 ;;
+    esac
+done
+
+TOTAL_STEPS=5
+$BUILD_IMAGE && TOTAL_STEPS=6
 
 RED='\033[0;31m'
 GREEN='\033[0;32m'
@@ -15,19 +38,22 @@ info()  { echo -e "${GREEN}[✓]${NC} $1"; }
 warn()  { echo -e "${YELLOW}[!]${NC} $1"; }
 fail()  { echo -e "${RED}[✗]${NC} $1"; exit 1; }
 
+cd "$(dirname "$0")"
+
 echo "=== Avalok Build ==="
+echo "    version ${VERSION}, commit ${COMMIT}"
 echo ""
 
 # ---------------------------------------------------------------------------
 # 1. Check Go
 # ---------------------------------------------------------------------------
-echo "[1/5] Checking Go..."
+echo "[1/${TOTAL_STEPS}] Checking Go..."
 
 if ! command -v go &>/dev/null; then
     fail "Go is not installed. Install Go ${REQUIRED_GO_MAJOR}.${REQUIRED_GO_MINOR}+ from https://go.dev/dl/"
 fi
 
-GO_VERSION=$(go version | grep -oP '\d+\.\d+' | head -1)
+GO_VERSION=$(go version | grep -oE '[0-9]+\.[0-9]+' | head -1)
 GO_MAJOR=$(echo "$GO_VERSION" | cut -d. -f1)
 GO_MINOR=$(echo "$GO_VERSION" | cut -d. -f2)
 
@@ -40,11 +66,12 @@ info "Go ${GO_VERSION} — OK"
 # 2. Check Node.js (handle nvm, fnm, system node)
 # ---------------------------------------------------------------------------
 echo ""
-echo "[2/5] Checking Node.js..."
+echo "[2/${TOTAL_STEPS}] Checking Node.js..."
 
 load_nvm() {
     export NVM_DIR="${NVM_DIR:-$HOME/.nvm}"
     if [ -s "$NVM_DIR/nvm.sh" ]; then
+        # shellcheck source=/dev/null
         source "$NVM_DIR/nvm.sh"
         return 0
     fi
@@ -70,7 +97,7 @@ ensure_node_version() {
         return 1
     fi
     local NODE_VERSION
-    NODE_VERSION=$(node -v | grep -oP '\d+' | head -1)
+    NODE_VERSION=$(node -v | grep -oE '[0-9]+' | head -1)
     if [ "$NODE_VERSION" -ge "$REQUIRED_NODE_MAJOR" ]; then
         return 0
     fi
@@ -121,7 +148,7 @@ fi
 # 3. Install frontend dependencies
 # ---------------------------------------------------------------------------
 echo ""
-echo "[3/5] Installing frontend dependencies..."
+echo "[3/${TOTAL_STEPS}] Installing frontend dependencies..."
 
 cd web
 
@@ -143,35 +170,64 @@ cd ..
 # 4. Build frontend + copy to embed directory
 # ---------------------------------------------------------------------------
 echo ""
-echo "[4/5] Building frontend..."
+echo "[4/${TOTAL_STEPS}] Building frontend..."
 
-cd web && npm run build && cd ..
+(cd web && npm run build)
 
-rm -rf internal/server/frontend
-mkdir -p internal/server/frontend
-cp -r web/dist/* internal/server/frontend/
+WEBUI_DIST=internal/webui/dist
+mkdir -p "$WEBUI_DIST"
+# Remove the previous build but keep .gitkeep (the directory must exist for go:embed).
+find "$WEBUI_DIST" -mindepth 1 ! -name .gitkeep -exec rm -rf {} + 2>/dev/null || true
+cp -r web/dist/. "$WEBUI_DIST/"
+touch "$WEBUI_DIST/.gitkeep"
 
-info "Frontend built and copied to internal/server/frontend/"
+info "Frontend built and copied to ${WEBUI_DIST}/"
 
 # ---------------------------------------------------------------------------
 # 5. Build Go binaries
 # ---------------------------------------------------------------------------
 echo ""
-echo "[5/5] Building Go binaries..."
+echo "[5/${TOTAL_STEPS}] Building Go binaries..."
 
 go mod tidy
 
 mkdir -p bin
 
-echo "  → Linux amd64..."
-GOOS=linux GOARCH=amd64 go build -ldflags "-X github.com/avalokhq/avalok/internal/cli.Version=${VERSION}" -o bin/avalok ./cmd/avalok
+LDFLAGS="-s -w \
+-X github.com/avalokhq/avalok/internal/version.Version=${VERSION} \
+-X github.com/avalokhq/avalok/internal/version.Commit=${COMMIT} \
+-X github.com/avalokhq/avalok/internal/version.BuildDate=${BUILD_DATE}"
+
+echo "  → avalok (Linux amd64)..."
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$LDFLAGS" -o bin/avalok ./cmd/avalok
 info "bin/avalok"
 
-echo "  → Windows amd64..."
-GOOS=windows GOARCH=amd64 go build -ldflags "-X github.com/avalokhq/avalok/internal/cli.Version=${VERSION}" -o bin/avalok.exe ./cmd/avalok
-info "bin/avalok.exe"
+echo "  → avalok-agent (Linux amd64)..."
+GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$LDFLAGS" -o bin/avalok-agent ./cmd/avalok-agent
+info "bin/avalok-agent"
+
+echo "  → avalok-agent (Windows amd64)..."
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "$LDFLAGS" -o bin/avalok-agent.exe ./cmd/avalok-agent
+info "bin/avalok-agent.exe"
+
+# ---------------------------------------------------------------------------
+# 6. Container image (optional)
+# ---------------------------------------------------------------------------
+if $BUILD_IMAGE; then
+    echo ""
+    echo "[6/${TOTAL_STEPS}] Building container image avalok:dev..."
+    if ! command -v docker &>/dev/null; then
+        fail "docker not found. Install Docker (or alias podman as docker) to use --image."
+    fi
+    docker build -t avalok:dev \
+        --build-arg VERSION="$VERSION" \
+        --build-arg COMMIT="$COMMIT" \
+        --build-arg BUILD_DATE="$BUILD_DATE" \
+        .
+    info "Image avalok:dev"
+fi
 
 echo ""
 echo "=== Build complete ==="
 echo ""
-ls -lh bin/avalok bin/avalok.exe
+ls -lh bin/avalok bin/avalok-agent bin/avalok-agent.exe

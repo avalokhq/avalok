@@ -6,11 +6,7 @@ export interface StatItem {
   value: number | string
   icon: React.ReactNode
   tone?: Tone
-  /** @deprecated use `tone` */
-  accent?: string
-  /** @deprecated use `tone` */
-  bg?: string
-  sub?: { label: string; value: number; color?: string; tone?: Tone }[]
+  sub?: { label: string; value: number; tone?: Tone }[]
   onClick?: () => void
   /** Pressed state when the card acts as a filter. */
   active?: boolean
@@ -41,7 +37,7 @@ export function StatCard({ label, value, icon, tone = 'accent', sub, onClick, ac
           {sub.map(s => (
             <div key={s.label} className="flex items-center gap-1.5 text-xs">
               <span className="text-fg-muted">{s.label}</span>
-              <span className={cn('font-medium tabular-nums', s.tone ? toneText[s.tone] : s.color || 'text-fg')}>{s.value}</span>
+              <span className={cn('font-medium tabular-nums', s.tone ? toneText[s.tone] : 'text-fg')}>{s.value}</span>
             </div>
           ))}
         </div>
@@ -50,14 +46,6 @@ export function StatCard({ label, value, icon, tone = 'accent', sub, onClick, ac
   )
 }
 
-function legacyTone(accent?: string): Tone {
-  if (!accent) return 'accent'
-  if (accent.includes('blue') || accent.includes('sky')) return 'info'
-  if (accent.includes('emerald') || accent.includes('green')) return 'success'
-  if (accent.includes('amber') || accent.includes('yellow')) return 'warning'
-  if (accent.includes('red')) return 'danger'
-  return 'accent'
-}
 
 export default function StatsGrid({ items, className }: { items: StatItem[]; className?: string }) {
   return (
@@ -70,7 +58,7 @@ export default function StatsGrid({ items, className }: { items: StatItem[]; cla
       className,
     )}>
       {items.map(item => (
-        <StatCard key={item.label} {...item} tone={item.tone ?? legacyTone(item.accent)} />
+        <StatCard key={item.label} {...item} />
       ))}
     </div>
   )

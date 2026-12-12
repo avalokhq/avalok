@@ -1,0 +1,24 @@
+{{- if eq .Values.mode "distributed" }}
+{{- range $tierName := list "api" "hub" "worker" }}
+{{- $pdb := (index $.Values $tierName).pdb }}
+{{- if $pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "avalok.fullname" $ }}-{{ $tierName }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" (dict "root" $ "component" $tierName) | nindent 4 }}
+spec:
+  {{- if hasKey $pdb "minAvailable" }}
+  minAvailable: {{ $pdb.minAvailable }}
+  {{- else }}
+  maxUnavailable: {{ default 1 $pdb.maxUnavailable }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "avalok.selectorLabels" (dict "root" $ "component" $tierName) | nindent 6 }}
+{{- end }}
+{{- end }}
+{{- end }}

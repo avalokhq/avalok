@@ -3,8 +3,6 @@ import { cn } from '../../lib/cn'
 interface CardProps extends React.HTMLAttributes<HTMLDivElement> {
   /** Clickable look: lifts on hover. Implied by onClick, which also makes it keyboard-focusable. */
   interactive?: boolean
-  /** @deprecated use `interactive` */
-  hover?: boolean
   selected?: boolean
   padding?: 'none' | 'sm' | 'md' | 'lg'
 }
@@ -18,7 +16,6 @@ const paddings = {
 
 export default function Card({
   interactive,
-  hover = false,
   selected = false,
   padding = 'md',
   className,
@@ -27,7 +24,7 @@ export default function Card({
   onKeyDown,
   ...props
 }: CardProps) {
-  const isInteractive = interactive || hover || !!onClick
+  const isInteractive = interactive || !!onClick
   return (
     <div
       role={onClick ? 'button' : undefined}

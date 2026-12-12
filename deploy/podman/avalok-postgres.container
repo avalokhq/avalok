@@ -1,0 +1,36 @@
+# PostgreSQL for Avalok (Podman Quadlet). Generates "avalok-postgres.service".
+
+[Unit]
+Description=Avalok PostgreSQL
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+ContainerName=avalok-postgres
+Image=docker.io/library/postgres:17-alpine
+Pod=avalok.pod
+# POSTGRES_USER / POSTGRES_DB / POSTGRES_PASSWORD come from avalok.env (next to this file,
+# or the absolute path install.sh writes here). They must match AVALOK_DATABASE_* in the same
+# file. The password is only applied when the volume is first created.
+EnvironmentFile=avalok.env
+# Named volumes need no SELinux relabel. If you switch to a host directory, add :Z, e.g.
+#   Volume=/srv/avalok/pgdata:/var/lib/postgresql/data:Z
+Volume=avalok-pgdata.volume:/var/lib/postgresql/data
+# TCP check (not the unix socket) so "healthy" only happens after first-time init completes.
+# If you change POSTGRES_USER / POSTGRES_DB in avalok.env, change them here too.
+HealthCmd=pg_isready -h 127.0.0.1 -U avalok -d avalok
+HealthInterval=5s
+HealthTimeout=5s
+HealthRetries=20
+HealthStartPeriod=30s
+# Tell systemd we are "started" only once the health check passes, so avalok.service
+# (which comes After= this unit) starts against a ready database.
+Notify=healthy
+AutoUpdate=registry
+
+[Service]
+Restart=always
+TimeoutStartSec=900
+
+[Install]
+WantedBy=default.target

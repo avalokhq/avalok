@@ -1,0 +1,32 @@
+# Values for the e2e test on a kind cluster (.github/workflows/e2e.yml).
+# The image is built in CI and loaded into kind with `kind load docker-image avalok:e2e`.
+mode: allInOne
+
+image:
+  repository: avalok
+  tag: e2e
+  pullPolicy: Never
+
+# The test reaches Avalok through `kubectl port-forward ... 8080:8080`.
+publicUrl: http://localhost:8080
+
+config:
+  logLevel: debug
+  logFormat: text
+
+postgresql:
+  bundled:
+    persistence:
+      size: 1Gi
+    resources:
+      requests:
+        cpu: 50m
+        memory: 128Mi
+
+allInOne:
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+
+defaultTopologySpread: false

@@ -1,0 +1,304 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ArrowDownToLine, Copy, Download, Eraser, Filter, Highlighter, MoreHorizontal, Pause, Play, Plus, Regex, SplitSquareHorizontal, X,
+} from 'lucide-react'
+import IconButton from '../ui/IconButton'
+import Button from '../ui/Button'
+import Dropdown from '../ui/Dropdown'
+import Popover from '../ui/Popover'
+import ChipInput from '../ui/ChipInput'
+import FilterChip from '../ui/FilterChip'
+import SourceDot from '../ui/SourceDot'
+import Tooltip from '../ui/Tooltip'
+import Kbd from '../ui/Kbd'
+import { InputGroup } from '../ui/Input'
+import { useToast } from '../ui/feedbackContext'
+import LogView, { type LogViewHandle } from './LogView'
+import { useStream, type SourceStreamState } from '../../lib/useStream'
+import { buildHighlighter, buildMatcher, downloadText, exportFileName, filterRows, rowsToText, type LineFilter } from '../../lib/logFilter'
+import { LOG_LEVELS, type LogLevel } from '../../lib/parseLevel'
+import type { StreamMode } from '../../lib/types'
+import type { TailPrefs } from '../../lib/tailParams'
+import { knownSourceName } from '../../lib/sourceNames'
+import { levelTone, statusTone, toneText } from '../../lib/statusTone'
+import { cn } from '../../lib/cn'
+
+interface Props {
+  sourceIds: string[]
+  mode: StreamMode
+  history: number
+  path?: string
+  prefs: TailPrefs
+  onPrefsChange: (p: Partial<TailPrefs>) => void
+  active: boolean
+  onActivate: () => void
+  canSplit: boolean
+  onSplit: () => void
+  onAddSource: () => void
+  onRemoveSource: (id: string) => void
+  onClose?: () => void
+}
+
+const LEVEL_SHORT: Record<LogLevel, string> = { error: 'Errors', warn: 'Warnings', info: 'Info', debug: 'Debug' }
+const STATE_TEXT: Record<SourceStreamState['state'], string> = {
+  pending: 'Starting',
+  connecting: 'Connecting',
+  live: 'Live',
+  reconnecting: 'Reconnecting',
+  error: 'Error',
+  closed: 'Closed',
+}
+
+/** One live tail pane: its own stream, filter, highlights, pause and export. */
+export default function TailPane(p: Props) {
+  const { sourceIds, prefs, active } = p
+  const toast = useToast()
+  const [paused, setPaused] = useState(false)
+  const [filter, setFilter] = useState<LineFilter>({ text: '', regex: false, invert: false })
+  const [hidden, setHidden] = useState<Set<LogLevel>>(new Set())
+  const [terms, setTerms] = useState<string[]>([])
+  const filterInput = useRef<HTMLInputElement>(null)
+  const view = useRef<LogViewHandle>(null)
+
+  const stream = useStream(sourceIds, { mode: p.mode, history: p.history, path: p.path, paused })
+  const matcher = useMemo(() => buildMatcher(filter), [filter])
+  const termRe = useMemo(() => buildHighlighter(terms), [terms])
+  const visible = useMemo(() => filterRows(stream.rows, matcher, hidden), [stream.rows, matcher, hidden])
+
+  const name = (id: string) => stream.sources[id]?.name ?? knownSourceName(id) ?? id.slice(0, 8)
+  const multi = sourceIds.length > 1
+
+  // Shortcuts for the focused pane.
+  useEffect(() => {
+    if (!active) return
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement | null
+      const typing = !!t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault()
+        filterInput.current?.focus()
+        filterInput.current?.select()
+        return
+      }
+      if (typing || e.ctrlKey || e.metaKey || e.altKey) return
+      if (e.key === '/') {
+        e.preventDefault()
+        filterInput.current?.focus()
+      } else if (e.key === ' ') {
+        if (t?.tagName === 'BUTTON') return
+        e.preventDefault()
+        setPaused(v => !v)
+      } else if (e.key === 'End') {
+        e.preventDefault()
+        setPaused(false)
+        view.current?.jumpToBottom()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [active])
+
+  async function copyVisible() {
+    const text = rowsToText(visible, name)
+    try {
+      await navigator.clipboard.writeText(text)
+      toast.success(`Copied ${visible.length.toLocaleString()} lines`)
+    } catch {
+      toast.error("Couldn't copy", 'Your browser blocked clipboard access. Use Download instead.')
+    }
+  }
+
+  function download() {
+    const label = sourceIds.length === 1 ? name(sourceIds[0]) : `${sourceIds.length}-sources`
+    downloadText(exportFileName(label), rowsToText(visible, name) + '\n')
+  }
+
+  const filtering = !!filter.text || hidden.size > 0
+  const toggleLevel = (l: LogLevel) => setHidden(h => {
+    const n = new Set(h)
+    if (n.has(l)) n.delete(l)
+    else n.add(l)
+    return n
+  })
+
+  return (
+    <section
+      onMouseDownCapture={p.onActivate}
+      onFocusCapture={p.onActivate}
+      aria-label={`Tail of ${sourceIds.map(name).join(', ')}`}
+      className={cn(
+        'flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-card border bg-surface shadow-sm',
+        active ? 'border-line-strong' : 'border-line',
+      )}
+    >
+      {/* Sources in this pane */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-2 py-1.5">
+        {sourceIds.map(id => {
+          const st = stream.sources[id]
+          return (
+            <span key={id} className="inline-flex h-7 max-w-64 items-center gap-1.5 rounded-control border border-line bg-surface-sunken pl-2 pr-0.5 text-xs">
+              <SourceDot name={id} />
+              <span className="truncate font-medium text-fg" title={name(id)}>{name(id)}</span>
+              <Tooltip content={st?.message ?? STATE_TEXT[st?.state ?? 'pending']}>
+                <span className={cn('flex items-center gap-1 text-2xs', toneText[statusTone(st?.state)])}>
+                  <StateDot state={st?.state ?? 'pending'} />
+                  {STATE_TEXT[st?.state ?? 'pending']}
+                </span>
+              </Tooltip>
+              {sourceIds.length > 1 ? (
+                <IconButton label={`Remove ${name(id)} from this pane`} size="xs" onClick={() => p.onRemoveSource(id)}>
+                  <X className="size-3" />
+                </IconButton>
+              ) : <span className="w-1" />}
+            </span>
+          )
+        })}
+        <Button size="sm" variant="ghost" leftIcon={<Plus />} onClick={p.onAddSource}>Add source</Button>
+        <div className="ml-auto flex items-center gap-0.5">
+          {p.canSplit && (
+            <IconButton label="Split: open another pane" onClick={p.onSplit}>
+              <SplitSquareHorizontal className="size-4" />
+            </IconButton>
+          )}
+          {p.onClose && (
+            <IconButton label="Close pane" onClick={p.onClose}>
+              <X className="size-4" />
+            </IconButton>
+          )}
+        </div>
+      </div>
+
+      {/* Toolbar */}
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-line px-2 py-1.5">
+        <Tooltip content={paused ? 'Resume (Space)' : 'Pause (Space)'}>
+          <Button
+            size="sm"
+            variant={paused ? 'primary' : 'secondary'}
+            leftIcon={paused ? <Play /> : <Pause />}
+            onClick={() => setPaused(v => !v)}
+            aria-keyshortcuts="Space"
+          >
+            {paused ? 'Resume' : 'Pause'}
+          </Button>
+        </Tooltip>
+
+        <InputGroup
+          ref={filterInput}
+          value={filter.text}
+          onChange={e => setFilter(f => ({ ...f, text: e.target.value }))}
+          onKeyDown={e => { if (e.key === 'Escape') { setFilter(f => ({ ...f, text: '' })); (e.target as HTMLInputElement).blur() } }}
+          placeholder={filter.regex ? 'Filter (regex)…' : 'Filter lines…'}
+          aria-label="Filter lines"
+          aria-keyshortcuts="/ Control+F"
+          invalid={!!matcher.error}
+          wrapperClassName="w-56 grow sm:grow-0"
+          className="h-7 font-mono text-xs"
+          leading={<Filter className="size-3.5" />}
+          trailing={
+            <span className="flex items-center gap-0.5">
+              {!filter.text && <Kbd className="mr-1">/</Kbd>}
+              <IconButton size="xs" label="Use regular expression" active={filter.regex} onClick={() => setFilter(f => ({ ...f, regex: !f.regex }))}>
+                <Regex className="size-3.5" />
+              </IconButton>
+              <IconButton
+                size="xs"
+                label={filter.invert ? 'Showing lines that do NOT match' : 'Invert: hide matching lines'}
+                active={filter.invert}
+                onClick={() => setFilter(f => ({ ...f, invert: !f.invert }))}
+              >
+                <span className="font-mono text-xs font-semibold">!</span>
+              </IconButton>
+            </span>
+          }
+        />
+        {matcher.error && <span className="text-xs text-danger" role="alert">{matcher.error}</span>}
+
+        <div className="flex items-center gap-1" role="group" aria-label="Levels">
+          {LOG_LEVELS.map(l => (
+            <FilterChip key={l} label={LEVEL_SHORT[l]} tone={levelTone(l)} active={!hidden.has(l)} onToggle={() => toggleLevel(l)} />
+          ))}
+        </div>
+
+        <Popover
+          label="Highlight terms"
+          width={300}
+          align="end"
+          trigger={({ open, toggle }) => (
+            <IconButton label="Highlight terms" active={open || terms.length > 0} onClick={toggle}>
+              <Highlighter className="size-4" />
+            </IconButton>
+          )}
+        >
+          {() => (
+            <div className="space-y-2 p-3">
+              <div className="text-xs font-medium text-fg-secondary">Highlight terms</div>
+              <ChipInput values={terms} onChange={setTerms} placeholder="e.g. timeout, 502" aria-label="Highlight terms" />
+              <p className="text-2xs text-fg-muted">Marks these words in every line without hiding anything.</p>
+            </div>
+          )}
+        </Popover>
+
+        <div className="ml-auto flex items-center gap-0.5">
+          <IconButton label="Jump to latest (End)" onClick={() => { setPaused(false); view.current?.jumpToBottom() }}>
+            <ArrowDownToLine className="size-4" />
+          </IconButton>
+          <Dropdown
+            width={230}
+            trigger={<IconButton label="More"><MoreHorizontal className="size-4" /></IconButton>}
+            items={[
+              { label: 'Wrap long lines', checked: prefs.wrap, onClick: () => p.onPrefsChange({ wrap: !prefs.wrap }) },
+              { label: 'Show timestamps', checked: prefs.timestamps, onClick: () => p.onPrefsChange({ timestamps: !prefs.timestamps }) },
+              { label: 'Show instance tags', checked: prefs.instances, onClick: () => p.onPrefsChange({ instances: !prefs.instances }) },
+              { separator: true },
+              { label: 'Copy visible lines', icon: <Copy />, onClick: () => void copyVisible(), disabled: visible.length === 0 },
+              { label: 'Download as .log', icon: <Download />, onClick: download, disabled: visible.length === 0 },
+              { label: 'Clear', icon: <Eraser />, onClick: stream.clear },
+            ]}
+          />
+        </div>
+      </div>
+
+      {stream.connection === 'reconnecting' && (
+        <div className="border-b border-warning-line bg-warning-soft px-3 py-1.5 text-xs text-warning" role="status">
+          Connection to the server lost. Reconnecting; missed lines will be filled in.
+        </div>
+      )}
+
+      <LogView
+        handleRef={view}
+        rows={visible}
+        totalRows={stream.rows.length}
+        prefs={prefs}
+        multiSource={multi}
+        sourceName={name}
+        filterRe={matcher.re}
+        termRe={termRe}
+        paused={paused}
+        pendingCount={stream.pendingCount}
+        onResume={() => setPaused(false)}
+        waiting={!stream.historyDone && p.mode === 'tail'}
+        onClearFilter={filtering ? () => { setFilter(f => ({ ...f, text: '' })); setHidden(new Set()) } : undefined}
+      />
+
+      <div className="flex items-center gap-3 border-t border-line px-3 py-1 text-2xs text-fg-muted">
+        <span className="tabular-nums">
+          {filtering
+            ? `${visible.length.toLocaleString()} of ${stream.rows.length.toLocaleString()} lines`
+            : `${stream.rows.length.toLocaleString()} lines`}
+        </span>
+        {stream.dropped > 0 && (
+          <Tooltip content="Only the most recent 50,000 lines are kept in the browser.">
+            <span className="tabular-nums">{stream.dropped.toLocaleString()} older lines dropped</span>
+          </Tooltip>
+        )}
+        <span className="ml-auto">{p.mode === 'live' ? 'New lines only' : `Last ${p.history.toLocaleString()} lines, then live`}</span>
+      </div>
+    </section>
+  )
+}
+
+function StateDot({ state }: { state: SourceStreamState['state'] }) {
+  const cls = state === 'live' ? 'bg-success status-pulse' : state === 'error' || state === 'closed' ? 'bg-danger' : state === 'reconnecting' ? 'bg-warning' : 'bg-fg-faint'
+  return <span aria-hidden className={cn('size-1.5 rounded-full', cls)} />
+}

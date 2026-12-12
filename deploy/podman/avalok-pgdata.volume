@@ -1,0 +1,6 @@
+# PostgreSQL data for Avalok (Podman Quadlet). Generates "avalok-pgdata-volume.service".
+# This volume holds ALL Avalok data. Back it up with:
+#   podman exec avalok-postgres pg_dump -U avalok avalok > avalok-$(date +%F).sql
+
+[Volume]
+VolumeName=avalok-pgdata

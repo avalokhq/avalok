@@ -121,12 +121,8 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Page-level sections | `Tabs` (default `underline`; `pill` for compact in-card switching; optional `count`) | hand-built tab rows |
 | View mode toggle (table/grid, dark/light/auto) | `SegmentedControl` (icon-only segments need `title`); `LayoutToggle` is a preset of it | custom pill groups |
 | Any list of records | `DataTable`: column `sortValue`, `numeric`; props `density`, `loading`, `error` + `onRetry`, `empty`, `stickyHeader`, `isRowSelected`, `onRowClick` (keyboard-accessible) | stacked Cards as rows, hand-built `<table>` |
-| Browsable collection with visuals | `CollectionGrid` (responsive 1 → 5 columns by default) of `Card` with `onClick` | per-page grid-cols classes |
-| Any list of workspaces / environments / services / resources / namespaces / workloads | `EntityCollection` (`items`, `kind`, `name`, `description`, `icon`, `status`, `badges`, `meta`, `columns`, `menuItems`, `onOpen`, `actionLabel`, `filters` + `filter`, `layoutKey`, `loading`, `empty`): one toolbar (search with `/`, filter chips, "N of M", table/grid toggle), DataTable in list mode and `EntityCard`s in grid mode, skeletons and a "no matches" state built in | per-page search + LayoutToggle + DataTable + grid wiring |
-| Delete an entity with confirm + toast | `useDeleteEntity({ noun, remove, detail, onDeleted })` → `{ busyName, deleteEntity }` (from `lib/useDeleteEntity.ts`); pass `busyName` as `busyKey` | inline confirm/toast boilerplate |
 | Counts, sizes, dates | `plural`, `formatBytes`, `formatDateTime` from `lib/format.ts` | local copies per file |
 | Container | `Card` (`padding`, `interactive`, `selected`) + `CardHeader` (`icon`, `title`, `description`, `actions`) / `CardFooter` | `div` with border + rounded + bg |
-| Workspace / environment / service / resource in a grid | `EntityCard` (`kind`, `icon`, `badges`, `meta`, `actionLabel`, `onOpen`, `menuItems`, `index` for stagger, `busy`): hover hairline, tile scale, arrow nudge | hand-built entity Cards |
 | Settings form layout | `Section` + `SettingsRow` | — |
 | Labels, types, statuses | `Badge` with `tone` (`neutral` / `accent` / `success` / `warning` / `danger` / `info`), optional `dot`; providers: neutral tone + `<ProviderIcon>` inside | inline `<span>` pills, hex provider colors |
 | Live / connection / health state | `StatusDot` (`live` pings, `ok`, `warn`, `error`, `idle`) with a `label` | bare colored dot |
@@ -135,22 +131,32 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Destructive confirm | `const confirm = useConfirm(); if (!(await confirm({ title, description, confirmLabel: 'Delete', danger: true }))) return` | `window.confirm()` |
 | Success / error feedback after an action | `const toast = useToast(); toast.success('Saved')` / `toast.error(title, detail)` | `alert()`, silent `console.error` |
 | Inline error or notice | `Alert` (`tone`, `title`, `action` e.g. Retry button) | bare `text-red-*` div |
-| Row / card "⋯" actions | `ActionMenu` (`items`, `label`); stops clicks reaching the clickable row or card | hover-only icon buttons |
 | Contextual actions menu | `Dropdown` (`trigger`, `items` with `icon` / `danger` / `shortcut` / `disabled` / `{ separator: true }`, `align`, `header` slot for e.g. the user card; `checked` turns an item into a menuitemcheckbox that keeps the menu open); portal + arrow keys / type-ahead | `fixed inset-0` click-catcher menus |
 | Small form in a floating panel (filters, pickers) | `Popover` (`trigger={({ open, toggle }) => …}`, `children={close => …}`, `align`, `width`, `label`); portaled, flips above when needed, Esc / outside click closes | absolutely positioned panels clipped by `overflow-hidden` |
 | Hint on hover | `Tooltip` (`content`, `side`) | `title=` only |
 | Shortcut hint | `Kbd` | inline styled `<kbd>` |
 | Loading | `Skeleton` / `Skeleton.Line` / `.Card` / `.TableRows` shaped like the real content; `Spinner` (centered) or `SpinnerIcon` (inline) only for small waits | "Loading…" text |
 | Nothing to show | `EmptyState` (`icon`, `tone`, `title`, `description`, `action`, `compact` inside cards/tables) | blank areas, plain text |
-| Tree navigation row | `TreeItem` (`depth`, `expanded` + `onToggle`, `onSelect`, `selected`, `count`, `status`, `actions`) | copy-pasted row markup |
 | Resizable panes | `ResizeHandle` (`orientation`, `onResize(delta)`; arrow keys too) | mouse-only drag divs |
 | Facet / filter with count | `FilterChip` (`label`, `count`, `active`, `onToggle`, `tone` dot or `leading`) | — |
-| Entity / provider icons | `EntityIcon`, `ProviderIcon`, `SourceDot` | hand-built `w-8 h-8 bg-x/10` tiles |
-| Global search | `SearchDialog` (Ctrl+K). Results must deep-link to the exact tab or setting | — |
+| Provider / source icons | `ProviderIcon` (`provider` = connection or source kind), `SourceDot` (stable color per source name) | hand-built `w-8 h-8 bg-x/10` tiles |
+| Health of a service or source | `HealthBadge` (`status`, `size`): tone, label and "checked N ago" from a `Status` | ad-hoc ok/error badges |
+| Labels (`key=value`) | `LabelList` (`labels`, `max` with "+N", `hide`, `onSelect` to filter by a label) to show; `LabelEditor` (`value`, `onChange`, `known` keys) to edit | comma strings, hand-built chips |
+| Free-form list of values (groups, highlight terms) | `ChipInput` (`values`, `onChange`, `suggestions`) | comma-separated text fields |
+| Copyable value (ids, URLs, tokens, commands) | `CopyButton` (`value`, `label`, `size`) / `CopyField` (`label`, `block` for multi-line, `secret` for one-time secrets) | `navigator.clipboard` per page |
+| Details of one record beside a list | `Drawer` (`title`, `description`, `actions`, `footer`, `size`); portal, Esc, focus trap | full-page routes for small records |
+| Navigation or download that looks like a button | `ButtonLink` (`to` for routes, `href` + `download` for files; Button's variants and sizes; `disabled`) | `<a>` wrapping a `<button>` |
+| A query failed | `ErrorAlert` (`error`, `onRetry`, `title`) from `components/forms/QueryState.tsx`: shows the problem+json detail and hint | `Alert` with `String(error)` |
+| Connector config form | `SchemaForm` (renders a connector schema: `show_if`, `advanced`, secrets) and `TestSteps` (step-by-step connection test result) from `components/forms/` | hand-built per-kind forms |
+| Global search | `SearchDialog` (Ctrl/Cmd+K). Services and sources come from the API; pages, tabs, settings and actions come from `lib/searchIndex.ts` and must deep-link to the exact tab or setting | — |
+
+`Button` defaults to `type="button"`; pass `type="submit"` (or `form="<id>"` from a Modal footer) for form submits.
 
 All overlays (modals, menus, popovers, palettes) render with `createPortal(…, document.body)`.
 
-`useConfirm()` and `useToast()` come from `ui/Feedback.tsx`; `<FeedbackProvider>` is mounted once in `main.tsx`.
+`useConfirm()` and `useToast()` come from `ui/feedbackContext.ts`; `<FeedbackProvider>` (`ui/Feedback.tsx`) is mounted once in `main.tsx`.
+
+**Candidates to promote into `ui/`** once a second page needs them: `Disclosure` (admin), `Restricted` (fleet), `ChoiceCard` / radio cards (fleet kind picker, SSO OIDC/SAML), `Stepper` (add-sources wizard), `DropZone` (v1 import), `UserAvatar`, a virtualized / load-more variant of `DataTable`, and a sticky save bar (admin settings). `SettingsRow` needs an `error` slot and its own horizontal padding.
 
 ## 5. Page patterns
 
@@ -158,11 +164,11 @@ Every page follows the same skeleton:
 
 ```tsx
 <Page>
-  <PageHeader eyebrow="WORKSPACE" title="Services" description="…" actions={<Button>…</Button>} />
+  <PageHeader eyebrow="Fleet" title="Connections" description="…" actions={<Button>…</Button>} />
   {error ? <Alert tone="danger" action={retry}>…</Alert>
    : loading ? <Skeleton … />          // same shape as the loaded content; header always visible
    : items.length === 0 ? <EmptyState … action={<Button>Create…</Button>} />
-   : <DataTable … /> /* entity lists: EntityCollection instead; plain records (users, credentials, objects): DataTable */}
+   : <DataTable … /> /* 1000+ rows: virtualize with @tanstack/react-virtual, see catalog/ServiceList */}
 </Page>
 ```
 
@@ -176,20 +182,28 @@ Every page follows the same skeleton:
   - deletes go through `useConfirm()`.
 - **Settings and admin** use `Tabs`, with `Section` / `SettingsRow` inside. Search deep-links target these tabs.
 
-**Shared page building blocks** (`components/Views/`): `ServiceList` (services of an environment with live health checks; used by `ServicesView` and `StandaloneEnvServicesView`), `EnvironmentList` (used by `EnvironmentsView` and `ServiceEnvironmentsView`) and `ImportYAMLCard` (paste/upload workspace, environment or service YAML). Extend these instead of copying a view.
+- **All view state lives in the URL** (`?tab=`, filters, selected file, tail sources) so every view can be shared and deep-linked. Use `useTabParam` for tabs; write filters with `replace`.
+- **Long lists** page with cursors (`useInfiniteList`) and either a "Load more" button or auto-load near the end; never fetch everything.
+- **Access is explained, not hidden:** a 403 renders `ForbiddenPage` with a reason; actions the user's role can't do are shown disabled with a tooltip naming the role needed (`roleAtLeast(source.access, 'operator')`).
 
-**Log engine** (`components/LogConsole/`): `useLogSource` (stream / file / live data, status and notices), `useLogViewState` (search, level and source facets with counts, time filter, columns, font size, wrap, follow, export), `LogToolbar`, `LogFacets` (sidebar with "Showing N of M"), `LogLines` (virtualized table with sticky `#` / Time / Level / Source / Message header; follow turns off on scroll-up with an "N new lines" pill) and `LogView`, which ties them together. `LogConsole` (full page, with facets), `LogPanel` (split pane, `compact`) and `MergedLogPanel` are thin wrappers. Parse levels with `levelOf(entry)` from `lib/parseLevel.ts` (cached on the entry) and format times with `formatLogTime`. Never fork a viewer; add an option to `LogView`.
+**Full-height work views** (`/tail`, `/files`) skip `Page`: a `flex min-h-0 flex-1 flex-col` root, a compact header bar (`border-b bg-surface px-4 py-2.5`), and panes that scroll on their own.
+
+**Feature folders** (`components/<area>/`): `catalog` (toolbar, virtualized `ServiceList`, admin `GettingStarted`), `service` (Sources and About tabs), `tail` (`TailPane`, `LogView`, `SourcePicker`), `files` (`FileList`, `FileViewer`, `FileSearch`, `BrowsableSources`), `profile`, `fleet` and `admin`. Extend these instead of copying a view.
+
+**Log engine:** `lib/useStream.ts` (one shared WebSocket from `lib/stream.ts`, ~50k-row ring buffer, pause with pending count, per-source state) feeds `tail/LogView` (virtualized, follow mode, "N new lines" pill). Filtering and highlighting live in `lib/logFilter.ts`; tail URL state and preferences in `lib/tailParams.ts`. Parse levels with `lib/parseLevel.ts` and format times with `formatLogTime`. Never fork the viewer; add an option to `LogView`.
+
+**File paging:** file pages are addressed by byte offsets (`offset=-1` is the end). Use `lib/filePaging.ts` (`readBefore`, `readToLine`, `breadcrumbs`), never line arithmetic on offsets.
 
 **App shell** (`components/Layout/`):
 - `Header`: 56px, `bg-surface` with a bottom border, wordmark at 18px, breadcrumbs (the last one is `text-fg`), search trigger (`Ctrl K`), theme `SegmentedControl`, and a user `Dropdown`. It stays neutral, never brand-colored.
 - `AppSidebar`: 232px wide (56px collapsed), with "Observe" / "Manage" groups. The active item has `bg-selected`, an accent icon and a 2px accent bar. The footer holds `StatusIndicator` (a real `/api/health` poll) and the collapse button.
 - `AuthLayout`: the only screens with the `bg-premium` glow. The app shell itself sits on `bg-canvas`.
-- `SearchDialog`: the command palette. New pages and settings must be added to its list with a deep-link `data` value (e.g. `admin:settings:<key>`).
+- `SearchDialog`: the command palette. New pages, tabs and settings must be added to `lib/searchIndex.ts` with a deep link (e.g. `/admin?tab=settings&focus=<key>`, `/fleet?tab=agents&enroll=1`) and a `need` (admin / fleet / local) so users only see what they can open.
+- `ShortcutsDialog`: opened with `?` or the `avalok:shortcuts` window event. Add every new shortcut to it.
 
 **Log viewer conventions:**
-- a dense mono table: `#`, Time, Level badge, Source, Message;
-- a sticky header;
-- facet sidebar with counts;
+- dense mono rows on `log-surface`: Time, Level badge, Source/instance tag (color from `sourceColor`), Message;
+- stderr gets a danger left border; filter matches use `<mark>` with accent, highlight terms warning;
 - follow turns itself off on scroll-up, with a "N new lines ↓" pill;
 - the connection shown as `StatusDot` + label;
 - toolbar icons stay neutral, using accent only when the toggle is active.

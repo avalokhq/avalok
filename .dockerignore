@@ -1,0 +1,39 @@
+# Keep the build context small and free of secrets.
+.git
+.github
+.claude
+.vscode
+.idea
+**/.DS_Store
+
+# Secrets / local config
+.env
+.env.*
+**/.env
+configs
+scripts
+
+# Build output and local binaries
+bin
+avalok
+avalok.exe
+*.exe
+*.test
+*.out
+*.tgz
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+
+# Frontend artifacts (rebuilt inside the image)
+web/node_modules
+web/dist
+web/mock
+web/bin
+
+# Not needed to build the binaries
+docs
+deploy
+sample
+README.md
+install.sh
+Dockerfile*

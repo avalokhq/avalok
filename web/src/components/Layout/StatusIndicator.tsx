@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { Server } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { fetchHealth } from '../../lib/api'
+import { api } from '../../lib/api'
+import { useQuery } from '../../lib/query'
 import StatusDot from '../ui/StatusDot'
 import Tooltip from '../ui/Tooltip'
 import Modal from '../ui/Modal'
@@ -11,20 +12,24 @@ const POLL_MS = 30_000
 
 type State = 'checking' | 'ok' | 'down'
 
-/** Real server reachability (polls /api/health). Lives in the sidebar footer. */
+async function healthz(): Promise<boolean> {
+  try {
+    const res = await fetch('/healthz', { credentials: 'same-origin', cache: 'no-store' })
+    return res.ok
+  } catch {
+    return false
+  }
+}
+
+/** Server reachability (polls /healthz). Lives in the sidebar footer. */
 export default function StatusIndicator({ collapsed }: { collapsed?: boolean }) {
   const [state, setState] = useState<State>('checking')
   const [checkedAt, setCheckedAt] = useState<Date | null>(null)
   const [open, setOpen] = useState(false)
+  const version = useQuery(open ? ['version'] : null, api.version, { staleMs: 600_000 })
 
   async function check() {
-    try {
-      // Network errors and non-JSON (proxy error pages) both throw.
-      await fetchHealth()
-      setState('ok')
-    } catch {
-      setState('down')
-    }
+    setState((await healthz()) ? 'ok' : 'down')
     setCheckedAt(new Date())
   }
 
@@ -73,11 +78,20 @@ export default function StatusIndicator({ collapsed }: { collapsed?: boolean }) 
             <span className="flex-1 text-sm text-fg">Avalok server</span>
             <StatusDot status={dot} label={state === 'ok' ? 'Reachable' : state === 'down' ? 'Unreachable' : 'Checking'} />
           </div>
-          {checkedAt && (
-            <p className="mt-3 text-xs text-fg-muted">
-              Last checked {checkedAt.toLocaleTimeString()} · refreshes every 30s
-            </p>
-          )}
+          <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-xs">
+            {version.data && (
+              <>
+                <dt className="text-fg-muted">Version</dt>
+                <dd className="font-mono text-fg">{version.data.version}{version.data.commit && ` (${version.data.commit.slice(0, 7)})`}</dd>
+              </>
+            )}
+            {checkedAt && (
+              <>
+                <dt className="text-fg-muted">Last checked</dt>
+                <dd className="text-fg">{checkedAt.toLocaleTimeString()} · refreshes every 30s</dd>
+              </>
+            )}
+          </dl>
         </Modal>
       )}
     </>

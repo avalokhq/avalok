@@ -4,7 +4,8 @@
 sample/
 
 # Build output
-internal/server/frontend/
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
 
 # Go
 *.test
@@ -35,8 +36,8 @@ web/mock/
 # Binary
 bin/
 bin/*
-avalok
-avalok.exe
+/avalok
+/avalok.exe
 configs/*
 scripts/*
 

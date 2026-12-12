@@ -1,0 +1,120 @@
+# =============================================================================
+# Avalok agent (cluster mode)
+# =============================================================================
+#
+# Streams logs of the pods in THIS cluster to your Avalok server. The agent only makes an
+# outbound HTTPS/WebSocket connection to the server: no inbound ports, no kubeconfig to share.
+#
+#   1. In Avalok: Fleet > Agents > Enroll agents > Kubernetes. Copy the enrollment token.
+#   2. helm install avalok-agent oci://ghcr.io/avalokhq/charts/avalok-agent \
+#        -n avalok-agent --create-namespace \
+#        --set server=https://avalok.example.com --set name=prod-eks --set token=<token>
+#
+# The token is used once. After enrolling, the agent stores its own identity in the Secret
+# "<release>-state" and reconnects with it; the token can then be removed.
+
+# REQUIRED. The Avalok address, exactly as users open it (the server's public URL).
+server: ""
+
+# REQUIRED. Name of this cluster as shown in Avalok, e.g. prod-eks or aks-westeurope.
+# Must be unique per Avalok server.
+name: ""
+
+# One-time enrollment token from Avalok (Fleet > Agents > Enroll agents). Stored in a Secret by the chart.
+# Prefer existingSecret for GitOps. Not needed again once the agent is enrolled.
+token: ""
+
+# Use your own Secret holding the token instead of "token" above.
+#   kubectl -n avalok-agent create secret generic avalok-agent-token --from-literal=token=<token>
+existingSecret: ""
+existingSecretKey: token
+
+# Labels attached to this cluster's sources in Avalok. Team policies select sources by labels,
+# so this decides who can see these logs. Example:
+#   labels:
+#     env: prod
+#     team: payments
+labels: {}
+
+# Name of the Secret where the agent keeps its identity (agent id + secret) after enrolling.
+# Default: "<release>-state". Deleting it makes the agent enroll again (needs a new token).
+stateSecretName: ""
+
+# Proxy for the connection to the server: "" uses the HTTPS_PROXY/NO_PROXY env vars (see extraEnv),
+# "none" connects directly, or a URL like http://proxy.corp:3128.
+proxy: ""
+
+tls:
+  # Secret with a CA certificate (PEM) to trust, when the server uses a private CA.
+  caSecret: ""
+  caSecretKey: ca.crt
+  # Skip certificate verification. Only for testing; never in production.
+  insecureSkipVerify: false
+
+# debug | info | warn | error
+logLevel: info
+
+image:
+  repository: ghcr.io/avalokhq/avalok-agent
+  # Defaults to the chart's appVersion.
+  tag: ""
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+nameOverride: ""
+fullnameOverride: ""
+commonLabels: {}
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+rbac:
+  # Read-only access to namespaces, pods, pod logs and workloads, so the agent can list and
+  # tail them. Plus get/create/update on its own state Secret in the release namespace.
+  create: true
+  # true: a ClusterRole for every namespace. false: Roles only in "namespaces" below
+  # (default: the release namespace).
+  clusterWide: true
+  namespaces: []
+  extraRules: []
+
+# Extra environment variables, e.g. HTTPS_PROXY / NO_PROXY.
+extraEnv: []
+extraEnvFrom: []
+extraVolumes: []
+extraVolumeMounts: []
+
+# Memory grows with the number of pods being tailed at the same time.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    memory: 512Mi
+
+podAnnotations: {}
+podLabels: {}
+nodeSelector:
+  kubernetes.io/os: linux
+tolerations: []
+affinity: {}
+priorityClassName: ""
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 65532
+  runAsGroup: 65532
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  runAsNonRoot: true
+  capabilities:
+    drop: [ALL]
+
+terminationGracePeriodSeconds: 30

@@ -1,0 +1,74 @@
+# =============================================================================
+# Avalok: single-node install using YOUR OWN PostgreSQL (no bundled database)
+# =============================================================================
+#
+# Use this file INSTEAD of compose.yaml (not on top of it):
+#
+#   docker compose -f compose.external-db.yaml up -d
+#   podman compose -f compose.external-db.yaml up -d     (or podman-compose -f ...)
+#
+# Or set COMPOSE_FILE=compose.external-db.yaml in .env so plain `docker compose up -d` picks it.
+#
+# Why a separate, complete file instead of an override or profiles?
+#   - An override file can add things but cannot REMOVE the bundled postgres service or the
+#     `depends_on: postgres` entry; that needs the `!reset` tag, which only recent Docker
+#     Compose understands (podman-compose does not).
+#   - Putting postgres in a profile breaks `depends_on` when the profile is off on Docker
+#     Compose before 2.20 and on podman-compose, unless `required: false` is used, which again
+#     is not portable.
+#   A standalone file works the same on every Compose implementation.
+#
+# Requires PostgreSQL 14+ with an empty database and a user that owns it, e.g.:
+#   CREATE USER avalok WITH PASSWORD 'change-me';
+#   CREATE DATABASE avalok OWNER avalok;
+#
+# -----------------------------------------------------------------------------
+# Where is your database? Set AVALOK_DATABASE_URL (or _HOST etc.) in .env accordingly:
+#
+#   Managed / another machine:
+#     AVALOK_DATABASE_URL=postgres://avalok:PASSWORD@mydb.abc123.eu-west-1.rds.amazonaws.com:5432/avalok?sslmode=require
+#
+#   On THIS host (Postgres installed with apt/dnf, or another container publishing 5432):
+#     Do NOT use localhost or 127.0.0.1: inside the Avalok container that means the container
+#     itself, so you would get "connection refused". Use the special host name instead:
+#       Docker:  host.docker.internal     (made available by `extra_hosts` below)
+#       Podman:  host.containers.internal (Podman adds it automatically)
+#     AVALOK_DATABASE_URL=postgres://avalok:PASSWORD@host.docker.internal:5432/avalok?sslmode=disable
+#
+#     Postgres on the host must also accept connections from the container network:
+#       postgresql.conf:  listen_addresses = '*'          (or include the docker0 / podman bridge IP)
+#       pg_hba.conf:      host  avalok  avalok  172.16.0.0/12  scram-sha-256
+#     then restart Postgres. A firewall (ufw/firewalld) may also need to allow 5432 from
+#     the container subnet.
+# -----------------------------------------------------------------------------
+
+name: avalok
+
+services:
+  avalok:
+    image: ${AVALOK_IMAGE:-ghcr.io/avalokhq/avalok}:${AVALOK_VERSION:-latest}
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      AVALOK_ROLE: all
+      AVALOK_BROKER_MODE: memory
+    # >>> host-gateway (remove this block on Podman < 5.3, which does not understand
+    # "host-gateway"; Podman already provides host.containers.internal by itself)
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    # <<< host-gateway
+    ports:
+      - "${AVALOK_BIND_ADDRESS:-0.0.0.0}:${AVALOK_PORT:-8080}:8080"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    stop_grace_period: 30s
+    healthcheck:
+      test: ["CMD", "/avalok", "healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s

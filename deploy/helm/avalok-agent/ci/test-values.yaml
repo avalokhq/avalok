@@ -1,0 +1,7 @@
+# Used by CI (helm lint / helm template); server and name are required by the chart.
+server: https://avalok.example.com
+name: ci-cluster
+token: example-token
+labels:
+  env: ci
+  team: platform

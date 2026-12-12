@@ -1,0 +1,120 @@
+# avalok-agent configuration
+#
+# Location: /etc/avalok-agent/agent.yaml (Linux) or C:\ProgramData\Avalok\agent.yaml (Windows).
+# Override with --config. Every top-level setting can also come from the environment as
+# AVALOK_AGENT_<KEY> (AVALOK_AGENT_SERVER, AVALOK_AGENT_TOKEN, AVALOK_AGENT_LABELS="k=v,k2=v2",
+# AVALOK_AGENT_ALLOW_FILES="/var/log/**,/opt/app/logs/*.log", ...). Command-line flags win over
+# the environment, which wins over this file.
+#
+# Apply changes with `systemctl reload avalok-agent` (allow-list and sources take effect
+# immediately) or restart the service (needed for server, mode, tls, proxy and state changes).
+# On Windows, restart the "Avalok Agent" service.
+#
+# Check this file without starting anything: avalok-agent check-config
+
+# The Avalok URL users open in the browser. The agent connects OUT to it over HTTPS/WebSocket
+# (port 443), so this host needs no inbound ports.
+server: https://avalok.example.com
+
+# One-time enrollment token from Fleet > Agents > Enroll agents. Only used until the agent is
+# enrolled; after that the agent authenticates with the identity in its state directory and
+# the token can be removed. Prefer `avalok-agent enroll --token ...` over storing it here.
+# token: ""
+
+# Name shown in Avalok. Defaults to the hostname.
+# name: web-01
+
+# vm (default): read logs of this machine.
+# cluster: run inside Kubernetes and serve pod logs of the cluster (Helm chart sets this).
+# mode: vm
+
+# Labels on the agent. Access policies and service grouping in Avalok can match them.
+# Cloud facts (cloud, region, zone, instance_id, instance tags as tag:<Key>) are added
+# automatically and do not need to be repeated here.
+labels: {}
+#  env: prod
+#  team: payments
+
+# Where the agent keeps its identity (state.json, mode 0600).
+# Default: /var/lib/avalok-agent (Linux), C:\ProgramData\Avalok\state (Windows).
+# state_dir: /var/lib/avalok-agent
+
+# Cluster mode only: keep the identity in this Kubernetes Secret (in the pod's namespace)
+# instead of a file, so the agent survives pod rescheduling without a volume.
+# state_secret: avalok-agent-state
+
+# TLS settings for the connection to the server.
+# tls:
+#   ca_file: /etc/ssl/certs/corp-ca.pem   # extra CA bundle for a private CA
+#   insecure_skip_verify: false           # never use outside of tests
+
+# Proxy: empty uses HTTPS_PROXY / NO_PROXY from the environment, "none" connects directly,
+# or give a URL such as http://proxy.corp:3128. With systemd, environment variables come from
+# /etc/avalok-agent/agent.env.
+# proxy: ""
+
+# Probe the AWS / Azure / GCP metadata service at startup (500 ms timeout each) and report
+# instance facts and tags.
+# cloud_facts: true
+# cloud_tags: true
+
+# debug, info, warn or error.
+# log_level: info
+
+# The local allow-list. The agent refuses anything not listed here, whatever the server asks:
+# this is the machine owner's control over what Avalok users can read.
+allow:
+  # File globs. "*" matches within one path segment, "**" matches any number of directories.
+  # Paths are resolved (symlinks included) and checked again, so links cannot escape the list.
+  # Default when omitted: /var/log/** on Linux; C:\inetpub\logs\** and C:\ProgramData\**\*.log
+  # on Windows. An empty list allows no files.
+  files:
+    - /var/log/**
+  #   - /opt/myapp/logs/*.log
+  #   - /home/*/app/logs/**
+
+  # systemd journal: true (everything), false, or a list of units (globs allowed):
+  #   journald: [nginx, "app-*.service"]
+  # The service user needs the systemd-journal group (the installer adds it).
+  journald: false
+
+  # Docker container logs through /var/run/docker.sock (Linux). The service user needs the
+  # docker group, which gives root-equivalent access to Docker: enable deliberately, then run
+  # `avalok-agent install` again so the systemd unit grants the docker group.
+  docker: false
+
+  # containerd / CRI-O container logs from /var/log/pods (Kubernetes nodes, nerdctl).
+  containerd: false
+
+  # IIS site logs (Windows). Sites are resolved from applicationHost.config.
+  iis: false
+
+  # Windows Event Log channels, e.g. [Application, System]. "*" allows every channel.
+  eventlog: []
+
+  # Cluster mode only: namespace globs whose pods may be read. Empty means every namespace
+  # the agent's ServiceAccount can read.
+  # namespaces: [default, "team-*"]
+
+# Sources declared here appear in Avalok automatically (no UI setup needed). They still have
+# to pass the allow-list above.
+#
+# kind: file | journald | docker | containerd | iis | eventlog
+#   file:       config {path: file, directory (newest file is followed) or glob}
+#   journald:   config {unit, identifier, priority}
+#   docker:     config {container: name or id}
+#   containerd: config {container, pod, namespace}
+#   iis:        config {site: name or id}
+#   eventlog:   config {channel, provider, level}
+sources: []
+#  - name: nginx-access
+#    kind: file
+#    service: web            # optional service to group the source under
+#    config:
+#      path: /var/log/nginx/access.log
+#    labels:
+#      tier: frontend
+#  - name: app
+#    kind: journald
+#    config:
+#      unit: myapp.service

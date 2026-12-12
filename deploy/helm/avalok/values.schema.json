@@ -1,0 +1,386 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Avalok Helm chart values",
+  "type": "object",
+  "definitions": {
+    "resources": {
+      "type": "object",
+      "properties": {
+        "requests": { "type": "object" },
+        "limits": { "type": "object" }
+      }
+    },
+    "image": {
+      "type": "object",
+      "required": ["repository", "tag"],
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "scheduling": {
+      "type": "object",
+      "properties": {
+        "podAnnotations": { "type": "object" },
+        "podLabels": { "type": "object" },
+        "nodeSelector": { "type": "object" },
+        "tolerations": { "type": "array" },
+        "affinity": { "type": "object" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "pdb": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "minAvailable": { "type": ["integer", "string"] },
+        "maxUnavailable": { "type": ["integer", "string"] }
+      }
+    },
+    "secretRef": {
+      "type": "object",
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "key": { "type": "string" }
+      }
+    }
+  },
+  "properties": {
+    "global": { "type": "object" },
+    "mode": {
+      "description": "allInOne (one pod, in-memory broker) or distributed (api/hub/worker tiers + NATS).",
+      "enum": ["allInOne", "distributed"]
+    },
+    "image": {
+      "type": "object",
+      "properties": {
+        "repository": { "type": "string", "minLength": 1 },
+        "tag": { "type": "string" },
+        "digest": { "type": "string", "pattern": "^(|sha256:[a-f0-9]{64})$" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "imagePullSecrets": { "type": "array" },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "commonLabels": { "type": "object", "additionalProperties": { "type": "string" } },
+    "publicUrl": { "type": "string", "pattern": "^(|https?://[^/]+.*[^/])$" },
+    "config": {
+      "type": "object",
+      "properties": {
+        "logLevel": { "enum": ["debug", "info", "warn", "error"] },
+        "logFormat": { "enum": ["json", "text"] },
+        "trustedProxies": { "type": "array", "items": { "type": "string" } },
+        "settings": { "type": "object" }
+      }
+    },
+    "extraEnv": { "type": "array" },
+    "extraEnvFrom": { "type": "array" },
+    "extraVolumes": { "type": "array" },
+    "extraVolumeMounts": { "type": "array" },
+    "secrets": {
+      "type": "object",
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "kekKey": { "type": "string", "minLength": 1 },
+        "adminPasswordKey": { "type": "string", "minLength": 1 }
+      }
+    },
+    "auth": {
+      "type": "object",
+      "properties": {
+        "local": { "type": "boolean" },
+        "bootstrapPassword": { "type": "string" },
+        "adminGroups": { "type": "array", "items": { "type": "string" } },
+        "adminEmails": { "type": "array", "items": { "type": "string" } },
+        "autoCreateUsers": { "type": "boolean" },
+        "oidc": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "issuer", "clientId"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,30}$" },
+              "displayName": { "type": "string" },
+              "issuer": { "type": "string", "pattern": "^https?://" },
+              "clientId": { "type": "string", "minLength": 1 },
+              "clientSecret": { "$ref": "#/definitions/secretRef" },
+              "scopes": { "type": "array", "items": { "type": "string" } },
+              "groupsClaim": { "type": "string" },
+              "emailClaim": { "type": "string" }
+            }
+          }
+        },
+        "saml": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id"],
+            "additionalProperties": false,
+            "properties": {
+              "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,30}$" },
+              "displayName": { "type": "string" },
+              "metadataUrl": { "type": "string" },
+              "metadataXml": { "type": "string" },
+              "entityId": { "type": "string" },
+              "groupsAttribute": { "type": "string" },
+              "emailAttribute": { "type": "string" },
+              "nameAttribute": { "type": "string" },
+              "signRequests": { "type": "boolean" },
+              "spCertificate": {
+                "type": "object",
+                "properties": {
+                  "existingSecret": { "type": "string" },
+                  "certKey": { "type": "string" },
+                  "keyKey": { "type": "string" }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "postgresql": {
+      "type": "object",
+      "properties": {
+        "bundled": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "image": { "$ref": "#/definitions/image" },
+            "database": { "type": "string", "minLength": 1 },
+            "username": { "type": "string", "minLength": 1 },
+            "existingSecret": { "type": "string" },
+            "passwordKey": { "type": "string", "minLength": 1 },
+            "persistence": {
+              "type": "object",
+              "properties": {
+                "size": { "type": "string" },
+                "storageClass": { "type": "string" },
+                "accessModes": { "type": "array", "items": { "type": "string" } }
+              }
+            },
+            "resources": { "$ref": "#/definitions/resources" },
+            "nodeSelector": { "type": "object" },
+            "tolerations": { "type": "array" },
+            "affinity": { "type": "object" }
+          }
+        },
+        "external": {
+          "type": "object",
+          "properties": {
+            "host": { "type": "string" },
+            "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+            "database": { "type": "string" },
+            "username": { "type": "string" },
+            "password": { "type": "string" },
+            "existingSecret": { "type": "string" },
+            "passwordKey": { "type": "string" },
+            "urlKey": { "type": "string" },
+            "sslmode": { "enum": ["disable", "allow", "prefer", "require", "verify-ca", "verify-full"] },
+            "sslRootCert": {
+              "type": "object",
+              "properties": {
+                "secretName": { "type": "string" },
+                "key": { "type": "string" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "migrations": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "wait": { "type": "string", "pattern": "^[0-9]+(ms|s|m|h)([0-9]+(ms|s|m|h))*$" },
+        "resources": { "$ref": "#/definitions/resources" }
+      }
+    },
+    "nats": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "url": { "type": "string", "pattern": "^(|(nats|tls)://.+)$" },
+        "replicas": { "type": "integer", "minimum": 1 },
+        "image": { "$ref": "#/definitions/image" },
+        "resources": { "$ref": "#/definitions/resources" },
+        "nodeSelector": { "type": "object" },
+        "tolerations": { "type": "array" },
+        "affinity": { "type": "object" }
+      }
+    },
+    "allInOne": { "$ref": "#/definitions/scheduling" },
+    "api": {
+      "allOf": [
+        { "$ref": "#/definitions/scheduling" },
+        {
+          "type": "object",
+          "properties": {
+            "replicas": { "type": "integer", "minimum": 1 },
+            "autoscaling": {
+              "type": "object",
+              "properties": {
+                "enabled": { "type": "boolean" },
+                "minReplicas": { "type": "integer", "minimum": 1 },
+                "maxReplicas": { "type": "integer", "minimum": 1 },
+                "targetCPUUtilizationPercentage": { "type": "integer", "minimum": 1, "maximum": 100 }
+              }
+            },
+            "pdb": { "$ref": "#/definitions/pdb" }
+          }
+        }
+      ]
+    },
+    "hub": {
+      "allOf": [
+        { "$ref": "#/definitions/scheduling" },
+        {
+          "type": "object",
+          "properties": {
+            "replicas": { "type": "integer", "minimum": 1 },
+            "pdb": { "$ref": "#/definitions/pdb" }
+          }
+        }
+      ]
+    },
+    "worker": {
+      "allOf": [
+        { "$ref": "#/definitions/scheduling" },
+        {
+          "type": "object",
+          "properties": {
+            "replicas": { "type": "integer", "minimum": 1 },
+            "pdb": { "$ref": "#/definitions/pdb" }
+          }
+        }
+      ]
+    },
+    "podAnnotations": { "type": "object" },
+    "podLabels": { "type": "object" },
+    "nodeSelector": { "type": "object" },
+    "tolerations": { "type": "array" },
+    "affinity": { "type": "object" },
+    "priorityClassName": { "type": "string" },
+    "defaultTopologySpread": { "type": "boolean" },
+    "topologySpreadConstraints": { "type": "array" },
+    "podSecurityContext": { "type": "object" },
+    "securityContext": { "type": "object" },
+    "tmpSizeLimit": { "type": "string" },
+    "terminationGracePeriodSeconds": { "type": "integer", "minimum": 0 },
+    "preStopSleepSeconds": { "type": "integer", "minimum": 0 },
+    "probes": { "type": "object" },
+    "service": {
+      "type": "object",
+      "properties": {
+        "type": { "enum": ["ClusterIP", "NodePort", "LoadBalancer"] },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "annotations": { "type": "object" }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" },
+        "host": { "type": "string" },
+        "annotations": { "type": "object" },
+        "tls": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "secretName": { "type": "string" }
+          }
+        }
+      }
+    },
+    "gatewayAPI": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "parentRefs": { "type": "array" },
+        "hostnames": { "type": "array", "items": { "type": "string" } },
+        "annotations": { "type": "object" }
+      }
+    },
+    "serviceAccount": {
+      "type": "object",
+      "properties": {
+        "create": { "type": "boolean" },
+        "name": { "type": "string" },
+        "annotations": { "type": "object" }
+      }
+    },
+    "workloadIdentity": {
+      "type": "object",
+      "properties": {
+        "aws": {
+          "type": "object",
+          "properties": { "roleArn": { "type": "string", "pattern": "^(|arn:aws[a-z-]*:iam::[0-9]{12}:role/.+)$" } }
+        },
+        "azure": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "clientId": { "type": "string" },
+            "tenantId": { "type": "string" }
+          }
+        },
+        "gcp": {
+          "type": "object",
+          "properties": { "serviceAccount": { "type": "string" } }
+        }
+      }
+    },
+    "rbac": {
+      "type": "object",
+      "properties": {
+        "create": { "type": "boolean" },
+        "clusterWide": { "type": "boolean" },
+        "namespaces": { "type": "array", "items": { "type": "string" } },
+        "extraRules": { "type": "array" }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "ingressFrom": { "type": "array" },
+        "metricsFrom": { "type": "array" }
+      }
+    },
+    "monitoring": {
+      "type": "object",
+      "properties": {
+        "serviceMonitor": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval": { "type": "string" },
+            "labels": { "type": "object" }
+          }
+        },
+        "prometheusRule": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "labels": { "type": "object" },
+            "upstreamErrorsPerSecond": { "type": "number", "minimum": 0 },
+            "wsDroppedLinesPerSecond": { "type": "number", "minimum": 0 }
+          }
+        },
+        "grafanaDashboard": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "namespace": { "type": "string" },
+            "labels": { "type": "object" },
+            "annotations": { "type": "object" }
+          }
+        }
+      }
+    }
+  }
+}

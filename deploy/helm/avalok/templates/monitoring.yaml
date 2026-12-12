@@ -1,0 +1,91 @@
+{{- $m := .Values.monitoring -}}
+{{- if $m.serviceMonitor.enabled }}
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ include "avalok.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.baseLabels" . | nindent 4 }}
+    {{- with $m.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- include "avalok.selectorLabels" (dict "root" . "component" "metrics") | nindent 6 }}
+  endpoints:
+    - port: internal
+      path: /metrics
+      interval: {{ $m.serviceMonitor.interval }}
+{{- end }}
+{{- if $m.prometheusRule.enabled }}
+{{- $job := printf "%s-metrics" (include "avalok.fullname" .) }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: {{ include "avalok.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.baseLabels" . | nindent 4 }}
+    {{- with $m.prometheusRule.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  groups:
+    - name: avalok
+      rules:
+        - alert: AvalokDown
+          expr: absent(up{job="{{ $job }}",namespace="{{ .Release.Namespace }}"} == 1)
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: No Avalok pod is up in {{ .Release.Namespace }}
+            description: Prometheus cannot scrape any Avalok pod. Check `kubectl -n {{ .Release.Namespace }} get pods`.
+        - alert: AvalokDatabaseDown
+          expr: max by (pod) (avalok_db_up{namespace="{{ .Release.Namespace }}"}) == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: Avalok pod {{`{{ $labels.pod }}`}} cannot reach PostgreSQL
+            description: Run `kubectl -n {{ .Release.Namespace }} exec {{`{{ $labels.pod }}`}} -- /avalok doctor` for a diagnosis.
+        - alert: AvalokHubUpstreamErrors
+          expr: sum by (pod) (rate(avalok_hub_upstream_errors_total{namespace="{{ .Release.Namespace }}"}[5m])) > {{ $m.prometheusRule.upstreamErrorsPerSecond }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Hub {{`{{ $labels.pod }}`}} has many upstream errors
+            description: Log sources keep failing to connect ({{`{{ $value | humanize }}`}}/s). Check the Health page for failing sources and credentials.
+        - alert: AvalokWebSocketDrops
+          expr: sum by (pod) (rate(avalok_ws_dropped_lines_total{namespace="{{ .Release.Namespace }}"}[5m])) > {{ $m.prometheusRule.wsDroppedLinesPerSecond }}
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: Pod {{`{{ $labels.pod }}`}} drops many lines for slow WebSocket clients
+            description: Clients cannot keep up ({{`{{ $value | humanize }}`}} lines/s dropped). Usually slow networks or overloaded api pods; consider more api replicas.
+{{- end }}
+{{- if $m.grafanaDashboard.enabled }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "avalok.fullname" . }}-dashboard
+  namespace: {{ default .Release.Namespace $m.grafanaDashboard.namespace }}
+  labels:
+    {{- include "avalok.baseLabels" . | nindent 4 }}
+    {{- with $m.grafanaDashboard.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $m.grafanaDashboard.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+data:
+  avalok.json: |-
+    {{- .Files.Get "dashboards/avalok.json" | nindent 4 }}
+{{- end }}

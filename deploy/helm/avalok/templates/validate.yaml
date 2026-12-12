@@ -1,0 +1,59 @@
+{{- /* Fails early with a clear message instead of creating a broken install. Renders nothing. */ -}}
+{{- $v := .Values -}}
+{{- if not (has $v.mode (list "allInOne" "distributed")) -}}
+{{- fail (printf "\n\nmode must be \"allInOne\" or \"distributed\" (got %q)." $v.mode) -}}
+{{- end -}}
+{{- if not $v.postgresql.bundled.enabled -}}
+{{- $ext := $v.postgresql.external -}}
+{{- $hasUrl := and $ext.existingSecret $ext.urlKey -}}
+{{- if and (not $hasUrl) (not $ext.host) -}}
+{{- fail "\n\npostgresql.bundled.enabled is false, so set postgresql.external.host (or postgresql.external.existingSecret + urlKey).\nExample: --set postgresql.external.host=mydb.abc.eu-west-1.rds.amazonaws.com --set postgresql.external.existingSecret=avalok-db" -}}
+{{- end -}}
+{{- if and (not $hasUrl) (not $ext.existingSecret) (not $ext.password) -}}
+{{- fail "\n\nThe external database needs a password: set postgresql.external.existingSecret (recommended) or postgresql.external.password." -}}
+{{- end -}}
+{{- if not (has $ext.sslmode (list "disable" "allow" "prefer" "require" "verify-ca" "verify-full")) -}}
+{{- fail (printf "\n\npostgresql.external.sslmode %q is invalid; use disable, require, verify-ca or verify-full." $ext.sslmode) -}}
+{{- end -}}
+{{- end -}}
+{{- if and $v.ingress.enabled (not $v.ingress.host) -}}
+{{- fail "\n\ningress.enabled is true but ingress.host is empty. Example: --set ingress.host=avalok.example.com" -}}
+{{- end -}}
+{{- if and $v.gatewayAPI.enabled (not $v.gatewayAPI.parentRefs) -}}
+{{- fail "\n\ngatewayAPI.enabled is true but gatewayAPI.parentRefs is empty. Example: --set gatewayAPI.parentRefs[0].name=my-gateway" -}}
+{{- end -}}
+{{- with $v.publicUrl -}}
+{{- if not (regexMatch "^https?://[^/]+" .) -}}
+{{- fail (printf "\n\npublicUrl must start with http:// or https:// (got %q)." .) -}}
+{{- end -}}
+{{- end -}}
+{{- $ids := list -}}
+{{- range $v.auth.oidc -}}
+{{- if or (not .id) (not .issuer) (not .clientId) -}}
+{{- fail "\n\nEvery auth.oidc entry needs id, issuer and clientId." -}}
+{{- end -}}
+{{- $ids = append $ids .id -}}
+{{- end -}}
+{{- range $v.auth.saml -}}
+{{- if not .id -}}
+{{- fail "\n\nEvery auth.saml entry needs an id." -}}
+{{- end -}}
+{{- if and (not .metadataUrl) (not .metadataXml) -}}
+{{- fail (printf "\n\nauth.saml entry %q needs metadataUrl or metadataXml." .id) -}}
+{{- end -}}
+{{- if and .signRequests (not (and .spCertificate .spCertificate.existingSecret)) -}}
+{{- fail (printf "\n\nauth.saml entry %q has signRequests: true but no spCertificate.existingSecret." .id) -}}
+{{- end -}}
+{{- $ids = append $ids .id -}}
+{{- end -}}
+{{- range $ids -}}
+{{- if not (regexMatch "^[a-z0-9][a-z0-9-]{0,30}$" .) -}}
+{{- fail (printf "\n\nSign-in provider id %q must be lowercase letters, digits and dashes (max 31 chars)." .) -}}
+{{- end -}}
+{{- end -}}
+{{- if ne (len $ids) (len (uniq $ids)) -}}
+{{- fail "\n\nauth.oidc and auth.saml ids must be unique." -}}
+{{- end -}}
+{{- if and (not $v.auth.local) (not $ids) -}}
+{{- fail "\n\nauth.local is false and no SSO provider is configured: nobody could sign in. Add auth.oidc or auth.saml, or keep auth.local: true." -}}
+{{- end -}}

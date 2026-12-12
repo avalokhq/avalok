@@ -1,0 +1,51 @@
+{{- if eq .Values.mode "allInOne" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "avalok.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" (dict "root" . "component" "server") | nindent 4 }}
+spec:
+  # All-in-one keeps live state in memory: exactly one pod. During a rollout the new pod
+  # starts before the old one stops (no downtime); clients reconnect and resume.
+  replicas: 1
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "avalok.selectorLabels" (dict "root" . "component" "server") | nindent 6 }}
+  template:
+    {{- include "avalok.podTemplate" (dict "root" . "component" "server" "role" "all" "tier" .Values.allInOne) | nindent 4 }}
+{{- else }}
+{{- range $tierName := list "api" "hub" "worker" }}
+{{- $tier := index $.Values $tierName }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "avalok.fullname" $ }}-{{ $tierName }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    {{- include "avalok.labels" (dict "root" $ "component" $tierName) | nindent 4 }}
+spec:
+  {{- if not (and (eq $tierName "api") $tier.autoscaling.enabled) }}
+  replicas: {{ $tier.replicas }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      {{- include "avalok.selectorLabels" (dict "root" $ "component" $tierName) | nindent 6 }}
+  template:
+    {{- include "avalok.podTemplate" (dict "root" $ "component" $tierName "role" $tierName "tier" $tier) | nindent 4 }}
+{{- end }}
+{{- end }}

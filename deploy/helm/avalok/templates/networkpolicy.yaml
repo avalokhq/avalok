@@ -1,0 +1,95 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- $np := .Values.networkPolicy -}}
+{{- $instance := dict "app.kubernetes.io/name" (include "avalok.name" .) "app.kubernetes.io/instance" .Release.Name -}}
+# Avalok pods: web port from the allowed sources, internal port only from Avalok pods and
+# Prometheus. Egress stays open (Avalok connects to clouds, SSH hosts, Kubernetes APIs...).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "avalok.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.baseLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $instance | nindent 6 }}
+      avalok.io/server: "true"
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 8080
+          protocol: TCP
+      {{- with $np.ingressFrom }}
+      from:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    - ports:
+        - port: 9090
+          protocol: TCP
+      from:
+        - podSelector:
+            matchLabels:
+              {{- toYaml $instance | nindent 14 }}
+              avalok.io/server: "true"
+        {{- with $np.metricsFrom }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+{{- if .Values.postgresql.bundled.enabled }}
+---
+# Bundled PostgreSQL: only Avalok pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "avalok.postgresql.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.baseLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "avalok.selectorLabels" (dict "root" . "component" "postgresql") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 5432
+          protocol: TCP
+      from:
+        - podSelector:
+            matchLabels:
+              {{- toYaml $instance | nindent 14 }}
+              avalok.io/server: "true"
+{{- end }}
+{{- if include "avalok.natsBundled" . }}
+---
+# Bundled NATS: Avalok pods (4222) and other NATS pods (6222 cluster routes).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "avalok.fullname" . }}-nats
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "avalok.baseLabels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "avalok.selectorLabels" (dict "root" . "component" "nats") | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - ports:
+        - port: 4222
+          protocol: TCP
+      from:
+        - podSelector:
+            matchLabels:
+              {{- toYaml $instance | nindent 14 }}
+              avalok.io/server: "true"
+    - ports:
+        - port: 6222
+          protocol: TCP
+      from:
+        - podSelector:
+            matchLabels:
+              {{- include "avalok.selectorLabels" (dict "root" . "component" "nats") | nindent 14 }}
+{{- end }}
+{{- end }}
