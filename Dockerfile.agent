@@ -7,7 +7,7 @@
 # Used by the avalok-agent Helm chart (cluster mode, for remote EKS/AKS/GKE clusters).
 # VM installs use the release binaries instead of this image.
 
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev

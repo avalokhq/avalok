@@ -16,7 +16,7 @@
 # -----------------------------------------------------------------------------
 # 1. Frontend
 # -----------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM docker.io/library/node:25-alpine AS web
+FROM --platform=$BUILDPLATFORM docker.io/library/node:26-alpine AS web
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund --loglevel=error
@@ -26,7 +26,7 @@ RUN npm run build
 # -----------------------------------------------------------------------------
 # 2. Go binary
 # -----------------------------------------------------------------------------
-FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.26-alpine AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/golang:1.27-alpine AS build
 ARG TARGETOS
 ARG TARGETARCH
 ARG VERSION=dev
