@@ -4,6 +4,7 @@ import { Check, ChevronDown, MoreHorizontal } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import Kbd from './Kbd'
 import IconButton from './IconButton'
+import { insideFloating } from './fieldStyles'
 
 export type MenuItem =
   | {
@@ -53,7 +54,7 @@ export default function Dropdown({ trigger, items, header, align = 'end', width 
     menuRef.current?.querySelector<HTMLElement>('[role^="menuitem"]:not([disabled])')?.focus()
     function onDown(e: MouseEvent) {
       const t = e.target as Node
-      if (!menuRef.current?.contains(t) && !triggerRef.current?.contains(t)) setOpen(false)
+      if (!menuRef.current?.contains(t) && !triggerRef.current?.contains(t) && !insideFloating(t)) setOpen(false)
     }
     function onScroll(e: Event) {
       if (!menuRef.current?.contains(e.target as Node)) setOpen(false)
@@ -80,7 +81,12 @@ export default function Dropdown({ trigger, items, header, align = 'end', width 
     else if (e.key === 'ArrowUp') { e.preventDefault(); els[(i - 1 + els.length) % els.length]?.focus() }
     else if (e.key === 'Home') { e.preventDefault(); els[0]?.focus() }
     else if (e.key === 'End') { e.preventDefault(); els[els.length - 1]?.focus() }
-    else if (e.key === 'Escape' || e.key === 'Tab') { e.preventDefault(); close() }
+    else if (e.key === 'Escape' || e.key === 'Tab') {
+      e.preventDefault()
+      // Only close the menu, not a Modal or Drawer around it.
+      e.stopPropagation()
+      close()
+    }
     else if (e.key.length === 1) {
       const k = e.key.toLowerCase()
       const next = els.slice(i + 1).concat(els.slice(0, i + 1)).find(el => el.textContent?.trim().toLowerCase().startsWith(k))
@@ -103,14 +109,15 @@ export default function Dropdown({ trigger, items, header, align = 'end', width 
         <div
           ref={menuRef}
           role="menu"
+          data-floating
           onKeyDown={onMenuKey}
           style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width }}
-          className="fixed z-[90] rounded-card border border-line bg-surface-raised p-1 shadow-lg animate-scale-in"
+          className="fixed z-[90] rounded-overlay border border-line bg-surface-raised p-1.5 shadow-lg animate-scale-in"
         >
-          {header && <div className="mb-1 border-b border-line px-2 pt-1.5 pb-2.5">{header}</div>}
+          {header && <div className="mb-1.5 border-b border-line px-2.5 pt-1.5 pb-3">{header}</div>}
           {items.map((item, idx) =>
             item.separator ? (
-              <div key={`sep-${idx}`} role="separator" className="my-1 h-px bg-line" />
+              <div key={`sep-${idx}`} role="separator" className="mx-1 my-1.5 h-px bg-line" />
             ) : (
               <button
                 key={item.label}
@@ -119,12 +126,14 @@ export default function Dropdown({ trigger, items, header, align = 'end', width 
                 aria-checked={item.checked}
                 disabled={item.disabled}
                 onClick={() => { if (item.checked === undefined) close(false); item.onClick() }}
+                // Mouse and keyboard share one highlight: hovering moves focus to the item.
+                onMouseEnter={e => e.currentTarget.focus({ preventScroll: true })}
                 className={cn(
-                  'flex h-8 w-full items-center gap-2.5 rounded-control px-2 text-left text-sm outline-none transition-colors',
+                  'flex h-9 w-full cursor-pointer items-center gap-3 rounded-control px-2.5 text-left text-sm outline-none transition-colors',
                   'disabled:pointer-events-none disabled:opacity-40 [&_svg]:size-4 [&_svg]:shrink-0',
                   item.danger
-                    ? 'text-danger hover:bg-danger-soft focus-visible:bg-danger-soft'
-                    : 'text-fg hover:bg-hover focus-visible:bg-hover [&_svg]:text-fg-muted',
+                    ? 'text-danger focus:bg-danger-soft'
+                    : 'text-fg focus:bg-hover [&_svg]:text-fg-muted focus:[&_svg]:text-fg',
                 )}
               >
                 {item.icon}

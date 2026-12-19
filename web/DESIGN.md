@@ -115,7 +115,7 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Any clickable action | `Button`: variants `primary` / `secondary` / `subtle` / `ghost` / `danger` (soft) / `destructive` (solid, final confirm only) / `link`; sizes `sm` 28 / `md` 32 / `lg` 36; `leftIcon`, `rightIcon`, `loading`, `iconOnly` | raw `<button>` with custom classes |
 | Icon-only action | `IconButton` with `label` (tooltip + `aria-label`); `active` for toggles; sizes `xs` / `sm` / `md` | an unlabeled icon |
 | Text, number or password field | `Input` (`size` `md` 32px default, `lg` 36px for auth) / `InputGroup` (`leading`, `trailing`) / `PasswordInput` (show/hide toggle) / `SearchInput` (clear button, `shortcut` hint), inside `FormField` (`help`, `error`); `invalid` prop for errors | raw `<input>` |
-| Choice from a list | `Select`; for 2–4 options use `SegmentedControl` | native `<select>` with custom styling |
+| Choice from a list | `Select` (`ui/Select.tsx`, also exported from `Input`): the native `<select>` API (`value`, `onChange(e)` with `e.target.value`, `<option>` children, `id`, `disabled`, `name`) rendered as a portaled listbox: rounded-overlay panel, selected option in `bg-accent-soft` with a check, arrows / Home / End / type-ahead, flips above near the bottom. For 2–4 options use `SegmentedControl` | a raw `<select>`: its open list is drawn by the OS and ignores the theme |
 | On/off setting | `Toggle` (`role=switch`); multi-select uses `Checkbox`; single choice with descriptions uses `Radio` (both in `Checkbox.tsx`) | unstyled native checkbox |
 | Page title area | `PageHeader` (`eyebrow`, `title`, `description`, `actions`, `tabs`) | ad-hoc `<h1>` blocks |
 | Page-level sections | `Tabs` (default `underline`; `pill` for compact in-card switching; optional `count`) | hand-built tab rows |
@@ -131,7 +131,7 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Destructive confirm | `const confirm = useConfirm(); if (!(await confirm({ title, description, confirmLabel: 'Delete', danger: true }))) return` | `window.confirm()` |
 | Success / error feedback after an action | `const toast = useToast(); toast.success('Saved')` / `toast.error(title, detail)` | `alert()`, silent `console.error` |
 | Inline error or notice | `Alert` (`tone`, `title`, `action` e.g. Retry button) | bare `text-red-*` div |
-| Contextual actions menu | `Dropdown` (`trigger`, `items` with `icon` / `danger` / `shortcut` / `disabled` / `{ separator: true }`, `align`, `header` slot for e.g. the user card; `checked` turns an item into a menuitemcheckbox that keeps the menu open); portal + arrow keys / type-ahead | `fixed inset-0` click-catcher menus |
+| Contextual actions menu | `Dropdown` (`trigger`, `items` with `icon` / `danger` / `shortcut` / `disabled` / `{ separator: true }`, `align`, `header` slot for e.g. the user card; `checked` turns an item into a menuitemcheckbox that keeps the menu open); portal + arrow keys / type-ahead; 36px rows with rounded hover, and hover moves focus so mouse and keyboard share one highlight | `fixed inset-0` click-catcher menus |
 | Small form in a floating panel (filters, pickers) | `Popover` (`trigger={({ open, toggle }) => …}`, `children={close => …}`, `align`, `width`, `label`); portaled, flips above when needed, Esc / outside click closes | absolutely positioned panels clipped by `overflow-hidden` |
 | Hint on hover | `Tooltip` (`content`, `side`) | `title=` only |
 | Shortcut hint | `Kbd` | inline styled `<kbd>` |
@@ -152,7 +152,7 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 
 `Button` defaults to `type="button"`; pass `type="submit"` (or `form="<id>"` from a Modal footer) for form submits.
 
-All overlays (modals, menus, popovers, palettes) render with `createPortal(…, document.body)`.
+All overlays (modals, menus, popovers, palettes) render with `createPortal(…, document.body)`. Floating layers (select lists, menus, popovers) carry `data-floating`; outside-click handlers ignore clicks inside any of them (`insideFloating` in `ui/fieldStyles.ts`), and Esc inside one closes only that layer.
 
 `useConfirm()` and `useToast()` come from `ui/feedbackContext.ts`; `<FeedbackProvider>` (`ui/Feedback.tsx`) is mounted once in `main.tsx`.
 

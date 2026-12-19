@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../../lib/cn'
+import { insideFloating } from './fieldStyles'
 
 interface PopoverProps {
   /** Render prop so the trigger can reflect the open state. */
@@ -36,7 +37,7 @@ export default function Popover({ trigger, children, align = 'start', width = 28
     if (!open) return
     function onDown(e: MouseEvent) {
       const t = e.target as Node
-      if (!panelRef.current?.contains(t) && !anchorRef.current?.contains(t)) setOpen(false)
+      if (!panelRef.current?.contains(t) && !anchorRef.current?.contains(t) && !insideFloating(t)) setOpen(false)
     }
     function onKey(e: KeyboardEvent) {
       if (e.key === 'Escape') {
@@ -63,6 +64,7 @@ export default function Popover({ trigger, children, align = 'start', width = 28
           role="dialog"
           aria-label={label}
           style={{ top: pos?.top ?? -9999, left: pos?.left ?? -9999, width }}
+          data-floating
           className="fixed z-[90] overflow-hidden rounded-card border border-line bg-surface-raised shadow-lg animate-scale-in"
         >
           {children(close)}

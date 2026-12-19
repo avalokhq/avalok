@@ -2,13 +2,10 @@ import { forwardRef, useState } from 'react'
 import { Eye, EyeOff, Search, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import Kbd from './Kbd'
+import { fieldBase } from './fieldStyles'
 
-// Shared field look: same height as Button md, sunken fill, accent border + soft ring on focus.
-export const fieldBase =
-  'w-full rounded-control border border-line bg-surface-sunken text-sm text-fg placeholder:text-fg-faint ' +
-  'transition-[border-color,box-shadow] duration-150 hover:border-line-strong ' +
-  'focus:border-accent focus:outline-none focus:ring-3 focus:ring-accent-soft focus-visible:outline-none ' +
-  'disabled:cursor-not-allowed disabled:opacity-50 aria-[invalid=true]:border-danger'
+// Styled listbox with the native <select> API; see Select.tsx.
+export { Select } from './Select'
 
 interface InputProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'size'> {
   invalid?: boolean
@@ -34,18 +31,6 @@ interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement
 
 export function Textarea({ className, invalid, ...props }: TextareaProps) {
   return <textarea aria-invalid={invalid || undefined} className={cn(fieldBase, 'min-h-20 resize-y px-3 py-2', className)} {...props} />
-}
-
-interface SelectProps extends React.SelectHTMLAttributes<HTMLSelectElement> {
-  invalid?: boolean
-}
-
-export function Select({ className, invalid, children, ...props }: SelectProps) {
-  return (
-    <select aria-invalid={invalid || undefined} className={cn(fieldBase, 'select-chevron h-8 cursor-pointer appearance-none pl-3 pr-8', className)} {...props}>
-      {children}
-    </select>
-  )
 }
 
 interface InputGroupProps extends InputProps {
