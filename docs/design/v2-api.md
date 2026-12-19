@@ -70,7 +70,8 @@ The `Permissions` object:
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/services` | `?q=` (fuzzy name or label search), `?label=k=v` (repeatable, ANDed), `?health=ok\|degraded\|down\|unknown`, `?origin=`, `?sort=name\|health\|updated`. Returns `Page<Service>`, with only services that have at least one visible source (all services for admins). |
+| GET | `/api/v1/services` | `?q=` (fuzzy name or label search), `?label=k=v` (repeatable, ANDed), `?health=ok\|degraded\|down\|unknown`, `?origin=`, `?sort=name\|health\|updated`, `?group=k=v` (repeatable; services with a visible source labelled `k=v`, or `k=` for sources without `k`). Returns `Page<Service>`, with only services that have at least one visible source (all services for admins). |
+| GET | `/api/v1/services/groups` | `?by=<label key>` (required), `?then=<label key>`, plus the list filters above. Counts services per value of `by` (and of `then` inside each), using the labels of their visible sources: `{ "by", "then", "groups": [{ "value", "count", "children"?: [{ "value", "count" }] }] }`. A service with sources in several values is counted in each; `""` is the "no value" group. At most 500 groups and 200 children each. |
 | POST | `/api/v1/services` | `{ name, display_name?, description?, labels? }`. Requires admin or an editor policy whose selector matches the labels. |
 | GET | `/api/v1/services/{id}` | Service |
 | PATCH | `/api/v1/services/{id}` | Partial update |
@@ -112,7 +113,8 @@ The `Permissions` object:
 | GET | `/api/v1/agents` | `Page<Agent>`. Filters: `?q=`, `?connected=true\|false`, `?label=`. Needs admin, or any policy match on the agent's sources. |
 | GET/PATCH/DELETE | `/api/v1/agents/{id}` | PATCH `{ name?, labels? }` |
 | POST | `/api/v1/agents/{id}/revoke` | Revokes the agent and disconnects it immediately |
-| GET | `/api/v1/agents/{id}/explore?path=` | Cluster-mode agents only |
+| GET | `/api/v1/agents/{id}/explore?path=` | `[connector.ExploreItem]`. The agent answers from its local allow-list. Cluster mode: namespaces, then workloads. VM mode: `""` lists categories (`files`, `journald`, `docker`, `containerd`, `iis`, `eventlog`, whichever are allowed on that OS), then `files:<dir>`, `containerd:<namespace>` and so on. Returns 503 while the agent is offline. |
+| POST | `/api/v1/agents/{id}/import` | Same body and response as the connection import; the sources read through this agent. |
 | GET | `/api/v1/enrollment-tokens` | Admin |
 | POST | `/api/v1/enrollment-tokens` | `{ name, labels?, max_uses?, expires_in_hours? }` → `{ "token": EnrollmentToken, "plaintext": "ave_...", "install": { "linux": "curl ... \| sudo sh -s -- --token ave_...", "windows": "powershell one-liner", "helm": "helm install ... --set token=...", "docker": "docker run ..." } }` |
 | DELETE | `/api/v1/enrollment-tokens/{id}` | 204 |

@@ -196,6 +196,96 @@ type ServiceFilter struct {
 	Origin string
 	Sort   string // name (default) | health | updated
 	Vis    Visibility
+	// Groups keeps services that have a visible source with each label key=value (the catalog's
+	// grouped view). An empty value means the "no value" group: a visible source without the
+	// key, or no visible sources at all.
+	Groups []model.GroupFilter
+}
+
+// groupFilter adds Groups to b; vis is the rendered visibility predicate over alias s.
+func groupFilter(b *sqlBuilder, vis string, groups []model.GroupFilter) {
+	for _, g := range groups {
+		key := b.arg(g.Key)
+		if g.Value == "" {
+			b.add("(EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + " AND NOT (s.effective_labels ? " + key + "))" +
+				" OR NOT EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + "))")
+			continue
+		}
+		b.add("EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + " AND s.effective_labels ->> " + key + " = " + b.arg(g.Value) + ")")
+	}
+}
+
+// Limits on the grouped catalog view.
+const (
+	maxGroups    = 500
+	maxSubgroups = 200
+)
+
+// ServiceGroups counts the services in each value of label key by (and of then, inside each,
+// when set), using the labels of their visible sources. A service with sources in several
+// environments is counted in each. Filters other than Groups apply as in ListServices.
+func (s *Store) ServiceGroups(ctx context.Context, f ServiceFilter, by, then string) ([]model.ServiceGroup, error) {
+	b := &sqlBuilder{}
+	vis := f.Vis.predicate(b, "s.effective_labels")
+	g1 := "coalesce(s.effective_labels ->> " + b.arg(by) + ", '')"
+	g2 := "''"
+	if then != "" {
+		g2 = "coalesce(s.effective_labels ->> " + b.arg(then) + ", '')"
+	}
+	if !f.Vis.All {
+		b.add("s.id IS NOT NULL")
+	}
+	searchFilter(b, "(lower(sv.name) || ' ' || lower(sv.display_name))", f.Q)
+	labelFilter(b, "sv.labels", f.Labels)
+	if f.Health != "" {
+		b.add("sv.status->>'health' = " + b.arg(f.Health))
+	}
+	if f.Origin != "" {
+		b.add("sv.origin = " + b.arg(f.Origin))
+	}
+	groupFilter(b, vis, f.Groups)
+	query := `SELECT g1, coalesce(g2, ''), GROUPING(g2), count(DISTINCT id) FROM (
+		SELECT sv.id, ` + g1 + ` AS g1, ` + g2 + ` AS g2
+		FROM services sv LEFT JOIN sources s ON s.service_id = sv.id AND ` + vis + b.clause() + `
+	) t GROUP BY GROUPING SETS ((g1), (g1, g2)) ORDER BY g1 = '', g1, g2 = '', g2`
+	rows, err := s.pool.Query(ctx, query, b.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.ServiceGroup{}
+	index := map[string]int{}
+	type child struct {
+		parent string
+		g      model.ServiceGroup
+	}
+	var children []child
+	for rows.Next() {
+		var v1, v2 string
+		var sub, n int
+		if err := rows.Scan(&v1, &v2, &sub, &n); err != nil {
+			return nil, err
+		}
+		if sub == 1 { // the (g1) set: totals per first-level value
+			if len(out) < maxGroups {
+				index[v1] = len(out)
+				out = append(out, model.ServiceGroup{Value: v1, Count: n})
+			}
+			continue
+		}
+		if then != "" {
+			children = append(children, child{v1, model.ServiceGroup{Value: v2, Count: n}})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, c := range children {
+		if i, ok := index[c.parent]; ok && len(out[i].Children) < maxSubgroups {
+			out[i].Children = append(out[i].Children, c.g)
+		}
+	}
+	return out, nil
 }
 
 // ListServices lists services that have at least one visible source (all for admins).
@@ -215,6 +305,7 @@ func (s *Store) ListServices(ctx context.Context, f ServiceFilter, p PageReq) (*
 	if f.Origin != "" {
 		b.add("sv.origin = " + b.arg(f.Origin))
 	}
+	groupFilter(b, vis, f.Groups)
 	total, err := s.count(ctx, "services sv", b)
 	if err != nil {
 		return nil, err

@@ -149,7 +149,7 @@ export default function ConnectionsTab() {
         />
       )}
       {dialog?.type === 'test' && <ConnectionTestDialog connection={dialog.connection} onClose={() => setDialog(null)} />}
-      {dialog?.type === 'wizard' && <AddSourcesWizard connection={dialog.connection} onClose={() => setDialog(null)} />}
+      {dialog?.type === 'wizard' && <AddSourcesWizard origin={{ type: 'connection', connection: dialog.connection }} onClose={() => setDialog(null)} />}
     </div>
   )
 }

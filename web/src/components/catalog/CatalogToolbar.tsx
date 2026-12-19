@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, Tag, X } from 'lucide-react'
+import { ChevronDown, FolderTree, Tag, X } from 'lucide-react'
 import { SearchInput, Select } from '../ui/Input'
 import Popover from '../ui/Popover'
 import FilterChip from '../ui/FilterChip'
@@ -29,7 +29,7 @@ interface Props {
   onLayoutChange: (l: 'list' | 'grid') => void
 }
 
-/** Search, label facets, health, sort and layout for the catalog. */
+/** Search, label facets, grouping, health, sort and layout for the catalog. */
 export default function CatalogToolbar({ filters, onChange, layout, onLayoutChange }: Props) {
   const [q, setQ] = useState(filters.q)
   const [syncedQ, setSyncedQ] = useState(filters.q)
@@ -55,6 +55,7 @@ export default function CatalogToolbar({ filters, onChange, layout, onLayoutChan
           data-search-focus
         />
         <LabelPicker selected={filters.labels} onChange={labels => onChange({ labels })} />
+        <GroupPicker group={filters.group} then={filters.then} onChange={(group, then) => onChange({ group, then })} />
         <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Health">
           {HEALTH_FILTERS.map(h => (
             <FilterChip
@@ -163,6 +164,74 @@ function LabelPickerPanel({ selected, onChange }: { selected: string[]; onChange
             ))}
           </div>
           <p className="mt-3 text-2xs text-fg-muted">Several labels narrow the list: a service must have all of them.</p>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** Keys offered first when they exist: the usual product / team / environment labels. */
+const PREFERRED_GROUP_KEYS = ['product', 'app.kubernetes.io/part-of', 'team', 'owner', 'env', 'environment', 'region', 'cloud']
+
+/** Sorts label keys with the usual grouping keys first and Avalok's own keys last. */
+function groupKeys(keys: string[]): string[] {
+  const rank = (k: string) => {
+    const i = PREFERRED_GROUP_KEYS.indexOf(k)
+    if (i >= 0) return i
+    return k.startsWith('avalok.io/') ? 1000 : 100
+  }
+  return keys.slice().sort((a, b) => rank(a) - rank(b) || a.localeCompare(b))
+}
+
+function GroupPicker({ group, then, onChange }: { group: string; then: string; onChange: (group: string, then: string) => void }) {
+  return (
+    <Popover
+      label="Group services"
+      width={320}
+      trigger={({ open, toggle }) => (
+        <Button
+          variant="secondary"
+          onClick={toggle}
+          aria-expanded={open}
+          leftIcon={<FolderTree />}
+          rightIcon={<ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />}
+        >
+          {group ? <span className="max-w-48 truncate">Group: {group}{then && ` › ${then}`}</span> : 'Group'}
+        </Button>
+      )}
+    >
+      {() => <GroupPickerPanel group={group} then={then} onChange={onChange} />}
+    </Popover>
+  )
+}
+
+function GroupPickerPanel({ group, then, onChange }: { group: string; then: string; onChange: (group: string, then: string) => void }) {
+  const { data, error, loading, refetch } = useQuery(['labels'], api.labels, { staleMs: 60_000 })
+  const keys = groupKeys([...new Set([...Object.keys(data?.keys ?? {}), ...(group ? [group] : []), ...(then ? [then] : [])])])
+
+  return (
+    <div className="flex flex-col gap-3 p-3">
+      <div className="text-xs font-medium text-fg-secondary">Group services by label, e.g. product, then environment</div>
+      {loading && <div className="space-y-2"><Skeleton.Line /><Skeleton.Line width="w-2/3" /></div>}
+      {error != null && !data && (
+        <div className="text-xs text-danger">
+          Couldn't load labels. <Button variant="link" size="sm" onClick={refetch}>Retry</Button>
+        </div>
+      )}
+      {data && keys.length === 0 && <p className="text-xs text-fg-muted">No labels yet. Add labels such as product and env to services, connections or agents to group by them.</p>}
+      {data && keys.length > 0 && (
+        <>
+          <Select aria-label="Group by" value={group} onChange={e => onChange(e.target.value, e.target.value === then ? '' : then)} className="h-8">
+            <option value="">No grouping</option>
+            {keys.map(k => <option key={k} value={k}>{k}</option>)}
+          </Select>
+          <Select aria-label="Then by" value={then} disabled={!group} onChange={e => onChange(group, e.target.value)} className="h-8">
+            <option value="">Then: nothing</option>
+            {keys.filter(k => k !== group).map(k => <option key={k} value={k}>Then: {k}</option>)}
+          </Select>
+          <p className="text-2xs text-fg-muted">
+            Groups use the labels of each service's sources, so a service running in several environments shows up under each one.
+          </p>
         </>
       )}
     </div>

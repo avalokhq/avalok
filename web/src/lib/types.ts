@@ -59,6 +59,13 @@ export interface Service {
   updated_at: string
 }
 
+/** One value of a label in the catalog's grouped view, with how many services carry it. "" is "no value". */
+export interface ServiceGroup {
+  value: string
+  count: number
+  children?: ServiceGroup[]
+}
+
 export interface Source {
   id: string
   name: string

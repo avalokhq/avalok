@@ -106,7 +106,8 @@ The **Who** column shows the minimum access. "Viewer", "Operator" and "Editor" m
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `GET /api/v1/services` | Viewer | List services. Filters: `q`, `label=key=value` (repeatable). |
+| `GET /api/v1/services` | Viewer | List services. Filters: `q`, `label=key=value` (repeatable), `group=key=value` (services with a source labelled `key=value`; `key=` for sources without the key). |
+| `GET /api/v1/services/groups` | Viewer | Count services per label value for the grouped catalog: `by=product`, optional `then=env`, plus the list filters. |
 | `POST /api/v1/services` | Editor | Create a service. |
 | `GET`, `PATCH`, `DELETE /api/v1/services/{id}` | Viewer / Editor / Editor | Read, change or delete a service. |
 | `GET /api/v1/labels` | Signed in | Known label keys, for filters. |
@@ -143,7 +144,8 @@ Only for sources with files (`object-prefix`, `file`, `iis`).
 | `GET /api/v1/agents`, `GET /api/v1/agents/{id}` | Signed in | List and read agents. |
 | `PATCH`, `DELETE /api/v1/agents/{id}` | Admin | Rename or relabel, or delete. |
 | `POST /api/v1/agents/{id}/revoke` | Admin | Revoke the agent's secret. It disconnects and can't reconnect. |
-| `GET /api/v1/agents/{id}/explore` | Signed in | Browse what the agent's allow-list permits. |
+| `GET /api/v1/agents/{id}/explore` | Signed in | Browse what the agent's allow-list permits: files, journald units, containers, IIS sites and Event Log channels, or namespaces and workloads in cluster mode. |
+| `POST /api/v1/agents/{id}/import` | Signed in, Editor on the target service | Create sources from explored items, read through this agent. |
 | `GET`, `POST /api/v1/enrollment-tokens` | Admin | List or create enrollment tokens (`ave_...`). |
 | `DELETE /api/v1/enrollment-tokens/{id}` | Admin | Delete a token. Agents already enrolled are not affected. |
 

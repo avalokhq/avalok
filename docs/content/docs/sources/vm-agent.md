@@ -257,7 +257,18 @@ Sources listed under `sources:` appear in the catalog automatically when the age
 | `config` | Yes | Kind-specific settings (next table). |
 | `labels` | No | Labels on this source, added to the agent's. |
 
-You can also add sources from the UI: **Add sources** browses the agent and lists what the allow-list permits (files, units, containers, sites, channels).
+You can also add sources from the UI, without editing the config file: **Fleet → Agents**, open the agent, and click **Browse & add logs**. The agent lists only what its allow-list permits, grouped by kind:
+
+| Category | What you can pick |
+|---|---|
+| Log files | Folders under each `allow.files` pattern, then single files, or **Newest file in** a folder (for apps that start a new file per day or run). Rotated copies such as `syslog.1` or `app.log-20261219.gz` are hidden; reading the current file covers them. |
+| systemd journal | Units that have entries in the journal, and **Whole journal** with `journald: true`. Linux only. |
+| Docker containers | All containers, running or not. Linux only. |
+| Kubernetes containers | Namespaces, then one item per workload and container, matching all of its pods (`checkout-*`), so the source keeps working after restarts. |
+| IIS sites | Sites in `applicationHost.config`. Windows only. |
+| Windows Event Log | The allowed channels (`*` offers Application, System and Setup). |
+
+Pick the logs, choose how to group them into services, and click **Add**. The agent must be online to browse; an agent older than this release can browse only in cluster mode.
 
 ## Source kinds
 

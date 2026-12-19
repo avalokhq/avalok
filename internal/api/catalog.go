@@ -162,20 +162,73 @@ func labelFilters(r *http.Request) ([]string, error) {
 	return out, nil
 }
 
-// ---- services ----
+// groupKey checks a label key used to group the catalog.
+func groupKey(param, k string) error {
+	if k == "" || len(k) > 317 || strings.ContainsAny(k, "=, ") {
+		return errInvalid(param, "Group by a label key, e.g. product or env.")
+	}
+	return nil
+}
 
-func (s *Server) listServices(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+// serviceFilter reads the catalog filters shared by the list and grouped views.
+func serviceFilter(r *http.Request, rc *reqCtx) (store.ServiceFilter, error) {
 	q := r.URL.Query()
 	labels, err := labelFilters(r)
 	if err != nil {
+		return store.ServiceFilter{}, err
+	}
+	f := store.ServiceFilter{Q: q.Get("q"), Labels: labels, Health: q.Get("health"), Origin: q.Get("origin"),
+		Sort: q.Get("sort"), Vis: store.VisibleTo(rc.Sub, model.RoleViewer)}
+	// group=key=value narrows to one group of the grouped view; group=key= is "no value".
+	for _, g := range q["group"] {
+		k, v, found := strings.Cut(g, "=")
+		if !found {
+			return f, errBadRequest("Group filters look like key=value, e.g. group=env=prod.")
+		}
+		if err := groupKey("group", k); err != nil {
+			return f, err
+		}
+		f.Groups = append(f.Groups, model.GroupFilter{Key: k, Value: v})
+	}
+	return f, nil
+}
+
+func (s *Server) listServices(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	f, err := serviceFilter(r, rc)
+	if err != nil {
 		return err
 	}
-	page, err := s.Store.ListServices(r.Context(), store.ServiceFilter{Q: q.Get("q"), Labels: labels, Health: q.Get("health"),
-		Origin: q.Get("origin"), Sort: q.Get("sort"), Vis: store.VisibleTo(rc.Sub, model.RoleViewer)}, pageReq(r))
+	page, err := s.Store.ListServices(r.Context(), f, pageReq(r))
 	if err != nil {
 		return err
 	}
 	return ok(w, page)
+}
+
+// serviceGroups is the catalog's grouped view: GET /services/groups?by=product&then=env counts
+// services per label value (and per second value inside each), from their visible sources.
+func (s *Server) serviceGroups(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	f, err := serviceFilter(r, rc)
+	if err != nil {
+		return err
+	}
+	by, then := r.URL.Query().Get("by"), r.URL.Query().Get("then")
+	if err := groupKey("by", by); err != nil {
+		return err
+	}
+	if then != "" {
+		if err := groupKey("then", then); err != nil {
+			return err
+		}
+		if then == by {
+			return errInvalid("then", "Choose a different label for the second level.")
+		}
+	}
+	groups, err := s.Store.ServiceGroups(r.Context(), f, by, then)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"by": by, "then": then, "groups": groups})
 }
 
 type serviceBody struct {

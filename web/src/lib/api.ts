@@ -4,7 +4,7 @@
 import type {
   AccessPreview, Agent, APIToken, AuditEvent, AuthOptions, AuthProvider, Connection, Diagnostics,
   EnrollmentToken, EnrollmentTokenCreated, ExploreItem, FileList, FilePage, ImportReport, KindSchema,
-  Me, Page, SearchRequest, SearchResult, Selector, Service, Session, Settings, Source, Status, Team,
+  Me, Page, SearchRequest, SearchResult, Selector, Service, ServiceGroup, Session, Settings, Source, Status, Team,
   TestStep, User, UserAccess, VersionInfo,
 } from './types'
 
@@ -167,6 +167,8 @@ export interface ServiceListParams extends ListParams {
   health?: string
   origin?: string
   sort?: 'name' | 'health' | 'updated'
+  /** Narrow to one group of the grouped view: key=value, or key= for "no value". */
+  group?: string[]
 }
 
 export interface SourceListParams extends ListParams {
@@ -235,6 +237,8 @@ export const api = {
 
   // Catalog
   listServices: (p: ServiceListParams = {}, signal?: AbortSignal) => get<Page<Service>>(`${V1}/services`, { ...p }, signal),
+  serviceGroups: (p: Omit<ServiceListParams, keyof ListParams | 'sort'> & { by: string; then?: string }) =>
+    get<{ by: string; then: string; groups: ServiceGroup[] }>(`${V1}/services/groups`, { ...p }),
   getService: (id: string) => get<Service>(`${V1}/services/${enc(id)}`),
   createService: (body: Partial<Service>) => post<Service>(`${V1}/services`, body),
   updateService: (id: string, body: Partial<Service>) => patch<Service>(`${V1}/services/${enc(id)}`, body),
@@ -277,6 +281,8 @@ export const api = {
   deleteAgent: (id: string) => del(`${V1}/agents/${enc(id)}`),
   revokeAgent: (id: string) => post<void>(`${V1}/agents/${enc(id)}/revoke`),
   exploreAgent: (id: string, path = '') => get<ExploreItem[]>(`${V1}/agents/${enc(id)}/explore`, { path }),
+  importFromAgent: (id: string, body: { items: Partial<Source>[]; service_id?: string; create_services?: boolean }) =>
+    post<{ created: number; skipped: number }>(`${V1}/agents/${enc(id)}/import`, body),
 
   listEnrollmentTokens: () => get<EnrollmentToken[] | Page<EnrollmentToken>>(`${V1}/enrollment-tokens`),
   createEnrollmentToken: (body: { name: string; labels?: Record<string, string>; max_uses?: number; expires_in_hours?: number }) =>

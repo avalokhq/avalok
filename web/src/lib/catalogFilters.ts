@@ -1,4 +1,4 @@
-// Catalog filters live in the URL (?q=&label=k=v&health=&sort=) so views are shareable.
+// Catalog filters live in the URL (?q=&label=k=v&health=&sort=&group=&then=) so views are shareable.
 import { useCallback, useMemo } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { Health } from './types'
@@ -10,6 +10,9 @@ export interface CatalogFilters {
   labels: string[]
   health: Health | ''
   sort: CatalogSort
+  /** Label key to group services by (e.g. product), and an optional second key (e.g. env). */
+  group: string
+  then: string
 }
 
 const SORTS: CatalogSort[] = ['name', 'health', 'updated']
@@ -25,6 +28,8 @@ export function useCatalogFilters() {
       labels: params.getAll('label').filter(l => l.includes('=')),
       health: health && HEALTHS.includes(health) ? health : '',
       sort: sort && SORTS.includes(sort) ? sort : 'name',
+      group: params.get('group') ?? '',
+      then: params.get('group') && params.get('then') !== params.get('group') ? params.get('then') ?? '' : '',
     }
   }, [params])
 
@@ -36,6 +41,8 @@ export function useCatalogFilters() {
       for (const l of next.labels) p.append('label', l)
       if (next.health) p.set('health', next.health)
       if (next.sort !== 'name') p.set('sort', next.sort)
+      if (next.group) p.set('group', next.group)
+      if (next.group && next.then && next.then !== next.group) p.set('then', next.then)
       return p
     }, { replace: true })
   }, [setParams])
@@ -50,6 +57,8 @@ function readFilters(p: URLSearchParams): CatalogFilters {
     labels: p.getAll('label'),
     health: (p.get('health') as Health | null) ?? '',
     sort: (p.get('sort') as CatalogSort | null) ?? 'name',
+    group: p.get('group') ?? '',
+    then: p.get('then') ?? '',
   }
 }
 

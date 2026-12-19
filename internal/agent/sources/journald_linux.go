@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -205,3 +206,27 @@ func (s *journaldSource) Check(ctx context.Context) model.Status {
 }
 
 func (s *journaldSource) Browser() connector.Browser { return nil }
+
+// journalUnits lists the systemd units that have entries in the journal.
+func journalUnits(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "journalctl", "--no-pager", "-F", "_SYSTEMD_UNIT")
+	cmd.WaitDelay = 2 * time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && len(ee.Stderr) > 0 {
+			return nil, fmt.Errorf("journalctl: %s", strings.TrimSpace(string(ee.Stderr)))
+		}
+		return nil, fmt.Errorf("journalctl: %w", err)
+	}
+	var units []string
+	for _, u := range strings.Split(string(out), "\n") {
+		if u = strings.TrimSpace(u); u != "" && validJournalArg(u) {
+			units = append(units, u)
+		}
+	}
+	sort.Strings(units)
+	return units, nil
+}

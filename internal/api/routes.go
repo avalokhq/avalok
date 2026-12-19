@@ -37,6 +37,7 @@ func (s *Server) Handler() http.Handler {
 
 	// catalog
 	mux.HandleFunc("GET /api/v1/services", s.authed(s.listServices))
+	mux.HandleFunc("GET /api/v1/services/groups", s.authed(s.serviceGroups))
 	mux.HandleFunc("POST /api/v1/services", s.authed(s.createService))
 	mux.HandleFunc("GET /api/v1/services/{id}", s.authed(s.getService))
 	mux.HandleFunc("PATCH /api/v1/services/{id}", s.authed(s.patchService))
@@ -70,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/agents/{id}", s.adminOnly(s.deleteAgent))
 	mux.HandleFunc("POST /api/v1/agents/{id}/revoke", s.adminOnly(s.revokeAgent))
 	mux.HandleFunc("GET /api/v1/agents/{id}/explore", s.authed(s.exploreAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/import", s.authed(s.importAgentSources))
 	mux.HandleFunc("GET /api/v1/enrollment-tokens", s.adminOnly(s.listEnrollmentTokens))
 	mux.HandleFunc("POST /api/v1/enrollment-tokens", s.adminOnly(s.createEnrollmentToken))
 	mux.HandleFunc("DELETE /api/v1/enrollment-tokens/{id}", s.adminOnly(s.deleteEnrollmentToken))

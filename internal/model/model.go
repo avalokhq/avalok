@@ -114,6 +114,19 @@ type Service struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
+// ServiceGroup is one value of a label in the catalog's grouped view (e.g. product=payments),
+// with how many services have a visible source carrying it. Value "" is the "no value" group.
+type ServiceGroup struct {
+	Value    string         `json:"value"`
+	Count    int            `json:"count"`
+	Children []ServiceGroup `json:"children,omitempty"`
+}
+
+// GroupFilter narrows a service list to one group of the grouped view.
+type GroupFilter struct {
+	Key, Value string
+}
+
 // SourceKind says what a source reads and therefore which config keys apply.
 type SourceKind string
 
