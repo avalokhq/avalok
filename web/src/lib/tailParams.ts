@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { StreamMode } from './types'
+import { isTimeZone, type LogTimeFormat } from './format'
 
 export const MAX_PANES = 4
 export const HISTORY_CHOICES = [100, 500, 1000, 5000] as const
@@ -89,6 +90,13 @@ export const LOG_COLUMN_DEFAULTS: Record<LogColumn, { width: number; min: number
   source: { width: 24, min: 6, max: 80 },
 }
 
+/** Time formats, with the time column width (ch) that fits each. */
+export const LOG_TIME_FORMATS: Record<LogTimeFormat, { label: string; width: number }> = {
+  time: { label: 'Time', width: 13 },
+  datetime: { label: 'Date and time', width: 24 },
+  iso: { label: 'ISO 8601', width: 30 },
+}
+
 export interface TailPrefs {
   wrap: boolean
   /** Line number column. */
@@ -103,14 +111,19 @@ export interface TailPrefs {
   textSize: LogTextSize
   /** Alternate row shading. */
   zebra: boolean
+  /** "local", "UTC" or an IANA zone such as "Europe/Berlin". */
+  timeZone: string
+  timeFormat: LogTimeFormat
 }
 
 const PREFS_KEY = 'avalok-tail-prefs'
 const DEFAULT_PREFS: TailPrefs = {
   wrap: false, lineNumbers: true, timestamps: true, levels: true, instances: true, columns: {}, layout: 'columns', textSize: 'xs', zebra: false,
+  timeZone: 'local', timeFormat: 'time',
 }
 
 export function columnWidth(prefs: TailPrefs, col: LogColumn) {
+  if (col === 'time' && prefs.columns.time == null) return LOG_TIME_FORMATS[prefs.timeFormat]?.width ?? LOG_COLUMN_DEFAULTS.time.width
   return prefs.columns[col] ?? LOG_COLUMN_DEFAULTS[col].width
 }
 
@@ -121,6 +134,8 @@ export function useTailPrefs() {
       const saved = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }
       if (!(saved.textSize in LOG_TEXT_SIZES)) saved.textSize = DEFAULT_PREFS.textSize
       if (!saved.columns || typeof saved.columns !== 'object') saved.columns = {}
+      if (!(saved.timeFormat in LOG_TIME_FORMATS)) saved.timeFormat = DEFAULT_PREFS.timeFormat
+      if (typeof saved.timeZone !== 'string' || !isTimeZone(saved.timeZone)) saved.timeZone = DEFAULT_PREFS.timeZone
       return saved
     } catch {
       return DEFAULT_PREFS

@@ -17,13 +17,69 @@ export function formatDateTime(iso: string): string {
     + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })
 }
 
-/** Log row time: "14:05:09.123" (24h, millisecond precision). */
-export function formatLogTime(ts: string): string {
+/** How log times are shown. */
+export type LogTimeFormat = 'time' | 'datetime' | 'iso'
+
+const partsFormatters = new Map<string, Intl.DateTimeFormat>()
+function partsFormatter(zone: string): Intl.DateTimeFormat {
+  let f = partsFormatters.get(zone)
+  if (!f) {
+    f = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone === 'local' ? undefined : zone,
+      hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+    })
+    partsFormatters.set(zone, f)
+  }
+  return f
+}
+
+/** True if the browser knows this IANA time zone (or it is "local"). */
+export function isTimeZone(zone: string): boolean {
+  if (zone === 'local') return true
+  try {
+    partsFormatter(zone)
+    return true
+  } catch {
+    return false
+  }
+}
+
+
+/** Short zone name for headers: "UTC", "Berlin"; empty for local. */
+export function zoneShortName(zone: string): string {
+  if (zone === 'local') return ''
+  if (zone === 'UTC') return 'UTC'
+  return zone.split('/').pop()!.replace(/_/g, ' ')
+}
+
+/** The browser's own time zone, e.g. "Asia/Kolkata". */
+export function localTimeZone(): string {
+  return Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'
+}
+
+/**
+ * Log row time in a zone ("local", "UTC" or an IANA name), 24h with milliseconds:
+ * time "14:05:09.123", datetime "2026-12-19 14:05:09.123", iso "2026-12-19T14:05:09.123+05:30".
+ */
+export function formatLogTime(ts: string, format: LogTimeFormat = 'time', zone = 'local'): string {
   if (!ts) return ''
   const d = new Date(ts)
-  if (isNaN(d.getTime())) return ts.substring(11, 23)
-  return d.toLocaleTimeString('en-US', { hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit' })
-    + '.' + String(d.getMilliseconds()).padStart(3, '0')
+  const t = d.getTime()
+  if (isNaN(t)) return ts
+  const p: Record<string, string> = {}
+  for (const part of partsFormatter(zone).formatToParts(d)) p[part.type] = part.value
+  const ms = String(((t % 1000) + 1000) % 1000).padStart(3, '0')
+  const time = `${p.hour}:${p.minute}:${p.second}.${ms}`
+  if (format === 'time') return time
+  const date = `${p.year}-${p.month}-${p.day}`
+  if (format === 'datetime') return `${date} ${time}`
+  // Offset = wall clock in the zone minus UTC.
+  const wall = Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second)
+  const off = Math.round((wall - (t - (t % 1000))) / 60000)
+  const sign = off < 0 ? '-' : '+'
+  const abs = Math.abs(off)
+  const offset = off === 0 ? 'Z' : `${sign}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`
+  return `${date}T${time}${offset}`
 }
 
 const RTF = typeof Intl !== 'undefined' && 'RelativeTimeFormat' in Intl ? new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' }) : null

@@ -2,9 +2,56 @@ import { SlidersHorizontal } from 'lucide-react'
 import Popover from '../ui/Popover'
 import IconButton from '../ui/IconButton'
 import SegmentedControl from '../ui/SegmentedControl'
-import Checkbox from '../ui/Checkbox'
+import Checkbox, { Radio } from '../ui/Checkbox'
 import Button from '../ui/Button'
-import { LOG_TEXT_SIZES, type LogTextSize, type TailPrefs } from '../../lib/tailParams'
+import { Select } from '../ui/Input'
+import { LOG_TEXT_SIZES, LOG_TIME_FORMATS, type LogTextSize, type TailPrefs } from '../../lib/tailParams'
+import { formatLogTime, localTimeZone, type LogTimeFormat } from '../../lib/format'
+
+let zoneList: string[] | undefined
+/** Every IANA zone the browser knows, UTC excluded (it has its own entry). */
+function allZones(): string[] {
+  if (!zoneList) {
+    try {
+      zoneList = (Intl as unknown as { supportedValuesOf(k: string): string[] }).supportedValuesOf('timeZone').filter(z => z !== 'UTC')
+    } catch {
+      zoneList = []
+    }
+  }
+  return zoneList
+}
+
+/** Time zone and format for log times. Changing the format resets a custom time column width so it fits. */
+export function TimeSettings({ prefs, onChange }: { prefs: TailPrefs; onChange: (p: Partial<TailPrefs>) => void }) {
+  const now = new Date().toISOString()
+  const setFormat = (timeFormat: LogTimeFormat) => {
+    const columns = { ...prefs.columns }
+    delete columns.time
+    onChange({ timeFormat, columns })
+  }
+  return (
+    <div className="space-y-3">
+      <Select value={prefs.timeZone} onChange={e => onChange({ timeZone: e.target.value })} aria-label="Time zone">
+        <option value="local">Local ({localTimeZone()})</option>
+        <option value="UTC">UTC</option>
+        {allZones().map(z => <option key={z} value={z}>{z.replace(/_/g, ' ')}</option>)}
+      </Select>
+      <div className="flex flex-col gap-2" role="radiogroup" aria-label="Time format">
+        {(Object.keys(LOG_TIME_FORMATS) as LogTimeFormat[]).map(f => (
+          <Radio
+            key={f}
+            name="time-format"
+            value={f}
+            checked={prefs.timeFormat === f}
+            onChange={() => setFormat(f)}
+            label={LOG_TIME_FORMATS[f].label}
+            description={<span className="font-mono">{formatLogTime(now, f, prefs.timeZone)}</span>}
+          />
+        ))}
+      </div>
+    </div>
+  )
+}
 
 /** S / M / L / XL switch for log text. */
 export function TextSizeControl({ value, onChange }: { value: LogTextSize; onChange: (v: LogTextSize) => void }) {
@@ -38,7 +85,7 @@ export function LogViewOptions({ prefs, onChange, multiSource }: {
   return (
     <Popover
       label="View options"
-      width={260}
+      width={280}
       align="end"
       trigger={({ open, toggle }) => (
         <IconButton label="View options" active={open} onClick={toggle}>
@@ -47,7 +94,7 @@ export function LogViewOptions({ prefs, onChange, multiSource }: {
       )}
     >
       {() => (
-        <div className="space-y-4 p-3">
+        <div className="max-h-[75vh] space-y-4 overflow-y-auto p-3">
           <Group title="Text size">
             <TextSizeControl value={prefs.textSize} onChange={textSize => onChange({ textSize })} />
           </Group>
@@ -66,6 +113,9 @@ export function LogViewOptions({ prefs, onChange, multiSource }: {
             {customWidths && (
               <Button size="sm" variant="ghost" onClick={() => onChange({ columns: {} })}>Reset column widths</Button>
             )}
+          </Group>
+          <Group title="Time">
+            <TimeSettings prefs={prefs} onChange={onChange} />
           </Group>
           <Group title="Lines">
             <div className="flex flex-col gap-2 text-sm">

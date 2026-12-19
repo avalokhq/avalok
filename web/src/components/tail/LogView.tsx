@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowDown } from 'lucide-react'
+import { ArrowDown, ChevronDown } from 'lucide-react'
+import Popover from '../ui/Popover'
+import { TimeSettings } from './ViewOptions'
 import { SpinnerIcon } from '../ui/Spinner'
 import Button from '../ui/Button'
 import ResizeHandle from '../ui/ResizeHandle'
-import { formatLogTime } from '../../lib/format'
+import { formatLogTime, zoneShortName } from '../../lib/format'
 import { highlight, rowLevel } from '../../lib/logFilter'
 import type { LineRow, MarkerRow, StreamRow } from '../../lib/useStream'
 import { LOG_COLUMN_DEFAULTS, columnWidth, logTextSize, type LogColumn, type TailPrefs } from '../../lib/tailParams'
@@ -199,7 +201,7 @@ export default function LogView({
           {cols.numW > 0 && <HeaderCell width={cols.numW} align="right">#</HeaderCell>}
           {cols.timeW > 0 && (
             <HeaderCell width={cols.timeW} handle={resizable && <ColumnHandle label="Resize time column" onResize={px => resizeBy('time', px)} onEnd={() => commit('time')} onReset={() => reset('time')} />}>
-              Time
+              {onPrefsChange ? <TimeHeaderMenu prefs={prefs} onChange={onPrefsChange} /> : 'Time'}
             </HeaderCell>
           )}
           {cols.levelW > 0 && (
@@ -307,6 +309,41 @@ function HeaderCell({ width, align, handle, children }: { width: number; align?:
 }
 
 /** Column titles use the UI font; the cell around them is sized in log-font ch so it lines up with the rows. */
+/** The Time column title doubles as a menu to change the time zone and format, right where you read the times. */
+function TimeHeaderMenu({ prefs, onChange }: { prefs: TailPrefs; onChange: (p: Partial<TailPrefs>) => void }) {
+  const zone = zoneShortName(prefs.timeZone)
+  return (
+    <Popover
+      label="Time zone and format"
+      width={280}
+      align="start"
+      trigger={({ open, toggle }) => (
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          title="Change time zone and format"
+          className={cn(
+            '-mx-1 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-control px-1 hover:bg-hover hover:text-fg',
+            'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
+            open && 'bg-hover text-fg',
+          )}
+        >
+          <span className="truncate">Time{zone && <span className="text-fg-faint"> · {zone}</span>}</span>
+          <ChevronDown className="size-3 shrink-0" />
+        </button>
+      )}
+    >
+      {() => (
+        <div className="space-y-2 p-3">
+          <div className="text-xs font-medium text-fg-secondary">Show times in</div>
+          <TimeSettings prefs={prefs} onChange={onChange} />
+        </div>
+      )}
+    </Popover>
+  )
+}
+
 function HeaderLabel({ children }: { children: React.ReactNode }) {
   return <span className="font-sans text-2xs font-medium text-fg-muted">{children}</span>
 }
@@ -342,10 +379,10 @@ function Line({ row, prefs, cols, rowH, alt, selected, onSelect, multiSource, so
       style={{ lineHeight: `${rowH}px`, height: prefs.wrap ? undefined : rowH, minHeight: rowH }}
     >
       {cols.numW > 0 && (
-        <span className="shrink-0 select-none text-right text-fg-faint tabular-nums" style={{ width: `${cols.numW}ch` }}>{row.n ?? ''}</span>
+        <span className="shrink-0 select-none text-right text-fg-muted tabular-nums" style={{ width: `${cols.numW}ch` }}>{row.n ?? ''}</span>
       )}
       {cols.timeW > 0 && (
-        <span className="shrink-0 select-none overflow-hidden whitespace-nowrap text-fg-faint" style={{ width: `${cols.timeW}ch` }} title={row.t}>{row.t ? formatLogTime(row.t) : ''}</span>
+        <span className="shrink-0 select-none overflow-hidden whitespace-nowrap text-fg-muted" style={{ width: `${cols.timeW}ch` }} title={row.t}>{row.t ? formatLogTime(row.t, prefs.timeFormat, prefs.timeZone) : ''}</span>
       )}
       {cols.levelW > 0 && (
         <span className="flex shrink-0 select-none overflow-hidden" style={{ width: `${cols.levelW}ch`, height: rowH }}>

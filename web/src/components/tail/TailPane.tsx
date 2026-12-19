@@ -19,6 +19,7 @@ import DownloadDialog from './DownloadDialog'
 import { LogViewOptions } from './ViewOptions'
 import { useStream, type SourceStreamState } from '../../lib/useStream'
 import { buildHighlighter, buildMatcher, filterRows, rowsToText, type LineFilter } from '../../lib/logFilter'
+import { lineCount } from '../../lib/logExport'
 import { LOG_LEVELS, type LogLevel } from '../../lib/parseLevel'
 import type { StreamMode } from '../../lib/types'
 import type { TailPrefs } from '../../lib/tailParams'
@@ -76,6 +77,8 @@ export default function TailPane(p: Props) {
   const matcher = useMemo(() => buildMatcher(filter), [filter])
   const termRe = useMemo(() => buildHighlighter(terms), [terms])
   const visible = useMemo(() => filterRows(stream.rows, matcher, hidden), [stream.rows, matcher, hidden])
+  const matchCount = useMemo(() => lineCount(visible), [visible])
+  const totalCount = useMemo(() => lineCount(stream.rows), [stream.rows])
 
   const name = (id: string) => stream.sources[id]?.name ?? knownSourceName(id) ?? id.slice(0, 8)
 
@@ -210,61 +213,11 @@ export default function TailPane(p: Props) {
           </Button>
         </Tooltip>
 
-        <InputGroup
-          ref={filterInput}
-          value={filter.text}
-          onChange={e => setFilter(f => ({ ...f, text: e.target.value }))}
-          onKeyDown={e => { if (e.key === 'Escape') { setFilter(f => ({ ...f, text: '' })); (e.target as HTMLInputElement).blur() } }}
-          placeholder={filter.regex ? 'Filter (regex)…' : 'Filter lines…'}
-          aria-label="Filter lines"
-          aria-keyshortcuts="/ Control+F"
-          invalid={!!matcher.error}
-          wrapperClassName="w-56 grow sm:grow-0"
-          className="h-7 font-mono text-xs"
-          leading={<Filter className="size-3.5" />}
-          trailing={
-            <span className="flex items-center gap-0.5">
-              {!filter.text && <Kbd className="mr-1">/</Kbd>}
-              <IconButton size="xs" label="Use regular expression" active={filter.regex} onClick={() => setFilter(f => ({ ...f, regex: !f.regex }))}>
-                <Regex className="size-3.5" />
-              </IconButton>
-              <IconButton
-                size="xs"
-                label={filter.invert ? 'Showing lines that do NOT match' : 'Invert: hide matching lines'}
-                active={filter.invert}
-                onClick={() => setFilter(f => ({ ...f, invert: !f.invert }))}
-              >
-                <span className="font-mono text-xs font-semibold">!</span>
-              </IconButton>
-            </span>
-          }
-        />
-        {matcher.error && <span className="text-xs text-danger" role="alert">{matcher.error}</span>}
-
         <div className="flex items-center gap-1" role="group" aria-label="Levels">
           {LOG_LEVELS.map(l => (
             <FilterChip key={l} label={LEVEL_SHORT[l]} tone={levelTone(l)} active={!hidden.has(l)} onToggle={() => toggleLevel(l)} />
           ))}
         </div>
-
-        <Popover
-          label="Highlight terms"
-          width={300}
-          align="end"
-          trigger={({ open, toggle }) => (
-            <IconButton label="Highlight terms" active={open || terms.length > 0} onClick={toggle}>
-              <Highlighter className="size-4" />
-            </IconButton>
-          )}
-        >
-          {() => (
-            <div className="space-y-2 p-3">
-              <div className="text-xs font-medium text-fg-secondary">Highlight terms</div>
-              <ChipInput values={terms} onChange={setTerms} placeholder="e.g. timeout, 502" aria-label="Highlight terms" />
-              <p className="text-2xs text-fg-muted">Marks these words in every line without hiding anything.</p>
-            </div>
-          )}
-        </Popover>
 
         <div className="ml-auto flex items-center gap-0.5">
           <IconButton label="Jump to latest (End)" onClick={() => view.current?.jumpToBottom()}>
@@ -284,6 +237,71 @@ export default function TailPane(p: Props) {
             ]}
           />
         </div>
+      </div>
+
+      {/* Filter: its own full-width row, since it is how people find things in a busy stream. */}
+      <div className="border-b border-line bg-surface px-2 py-2">
+        <div className="flex items-center gap-2">
+          <InputGroup
+            ref={filterInput}
+            value={filter.text}
+            onChange={e => setFilter(f => ({ ...f, text: e.target.value }))}
+            onKeyDown={e => { if (e.key === 'Escape') { setFilter(f => ({ ...f, text: '' })); (e.target as HTMLInputElement).blur() } }}
+            placeholder={filter.regex ? 'Filter with a regular expression, e.g. status=5\\d\\d' : 'Filter lines, e.g. timeout, trace_id or a pod name'}
+            aria-label="Filter lines"
+            aria-keyshortcuts="/ Control+F"
+            invalid={!!matcher.error}
+            wrapperClassName="min-w-0 flex-1"
+            className="h-9 font-mono text-sm"
+            leading={<Filter className="size-4" />}
+            trailing={
+              <span className="flex items-center gap-1">
+                {filter.text && !matcher.error && (
+                  <span className="mr-1 whitespace-nowrap font-sans text-xs text-fg-muted tabular-nums" aria-live="polite">
+                    {matchCount.toLocaleString()} of {totalCount.toLocaleString()}
+                  </span>
+                )}
+                {!filter.text && <Kbd className="mr-1">/</Kbd>}
+                <IconButton size="sm" label="Use regular expression" active={filter.regex} onClick={() => setFilter(f => ({ ...f, regex: !f.regex }))}>
+                  <Regex className="size-4" />
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  label={filter.invert ? 'Showing lines that do NOT match' : 'Invert: hide matching lines'}
+                  active={filter.invert}
+                  onClick={() => setFilter(f => ({ ...f, invert: !f.invert }))}
+                >
+                  <span className="font-mono text-sm font-semibold">!</span>
+                </IconButton>
+              </span>
+            }
+          />
+          <Popover
+            label="Highlight terms"
+            width={300}
+            align="end"
+            trigger={({ open, toggle }) => (
+              <Button
+                variant={open || terms.length > 0 ? 'secondary' : 'ghost'}
+                leftIcon={<Highlighter />}
+                onClick={toggle}
+                aria-expanded={open}
+                className="h-9"
+              >
+                Highlight{terms.length > 0 && <span className="tabular-nums text-fg-muted"> {terms.length}</span>}
+              </Button>
+            )}
+          >
+            {() => (
+              <div className="space-y-2 p-3">
+                <div className="text-xs font-medium text-fg-secondary">Highlight terms</div>
+                <ChipInput values={terms} onChange={setTerms} placeholder="e.g. timeout, 502" aria-label="Highlight terms" />
+                <p className="text-2xs text-fg-muted">Marks these words in every line without hiding anything.</p>
+              </div>
+            )}
+          </Popover>
+        </div>
+        {matcher.error && <p className="mt-1.5 px-1 text-xs text-danger" role="alert">{matcher.error}</p>}
       </div>
 
       {stream.connection === 'reconnecting' && (
