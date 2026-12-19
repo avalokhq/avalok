@@ -62,28 +62,60 @@ function readParams(p: URLSearchParams): TailParams {
 }
 
 export type PaneLayout = 'columns' | 'rows' | 'grid'
-export type LogTextSize = 'xs' | 'sm'
+export type LogTextSize = '2xs' | 'xs' | 'sm' | 'base'
+
+/** Text size steps for log views: the class and the matching fixed row height (px). */
+export const LOG_TEXT_SIZES: Record<LogTextSize, { label: string; title: string; className: string; rowH: number }> = {
+  '2xs': { label: 'S', title: 'Small (11px)', className: 'text-2xs', rowH: 18 },
+  xs: { label: 'M', title: 'Medium (12px)', className: 'text-xs', rowH: 20 },
+  sm: { label: 'L', title: 'Large (13px)', className: 'text-sm', rowH: 20 },
+  base: { label: 'XL', title: 'Extra large (14px)', className: 'text-base', rowH: 22 },
+}
+
+export function logTextSize(size: string | undefined) {
+  return LOG_TEXT_SIZES[size as LogTextSize] ?? LOG_TEXT_SIZES.xs
+}
+
+/** Resizable log columns; widths are in ch so they follow the text size. */
+export type LogColumn = 'time' | 'source'
+export const LOG_COLUMN_DEFAULTS: Record<LogColumn, { width: number; min: number; max: number }> = {
+  time: { width: 13, min: 6, max: 40 },
+  source: { width: 24, min: 6, max: 80 },
+}
 
 export interface TailPrefs {
   wrap: boolean
+  /** Line number column. */
+  lineNumbers: boolean
   timestamps: boolean
+  levels: boolean
   instances: boolean
+  /** Column widths in ch; missing = default. */
+  columns: Partial<Record<LogColumn, number>>
   /** How several panes are arranged. */
   layout: PaneLayout
-  /** Log text: small (12px) or medium (13px); rows stay 20px. */
   textSize: LogTextSize
   /** Alternate row shading. */
   zebra: boolean
 }
 
 const PREFS_KEY = 'avalok-tail-prefs'
-const DEFAULT_PREFS: TailPrefs = { wrap: false, timestamps: true, instances: true, layout: 'columns', textSize: 'xs', zebra: false }
+const DEFAULT_PREFS: TailPrefs = {
+  wrap: false, lineNumbers: true, timestamps: true, levels: true, instances: true, columns: {}, layout: 'columns', textSize: 'xs', zebra: false,
+}
+
+export function columnWidth(prefs: TailPrefs, col: LogColumn) {
+  return prefs.columns[col] ?? LOG_COLUMN_DEFAULTS[col].width
+}
 
 /** Display preferences shared by every pane, remembered per browser. */
 export function useTailPrefs() {
   const [prefs, setPrefs] = useState<TailPrefs>(() => {
     try {
-      return { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }
+      const saved = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }
+      if (!(saved.textSize in LOG_TEXT_SIZES)) saved.textSize = DEFAULT_PREFS.textSize
+      if (!saved.columns || typeof saved.columns !== 'object') saved.columns = {}
+      return saved
     } catch {
       return DEFAULT_PREFS
     }

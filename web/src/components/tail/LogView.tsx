@@ -3,10 +3,11 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { ArrowDown, Pause, Play } from 'lucide-react'
 import { SpinnerIcon } from '../ui/Spinner'
 import Button from '../ui/Button'
+import ResizeHandle from '../ui/ResizeHandle'
 import { formatLogTime } from '../../lib/format'
 import { highlight, rowLevel } from '../../lib/logFilter'
 import type { LineRow, MarkerRow, StreamRow } from '../../lib/useStream'
-import type { TailPrefs } from '../../lib/tailParams'
+import { LOG_COLUMN_DEFAULTS, columnWidth, logTextSize, type LogColumn, type TailPrefs } from '../../lib/tailParams'
 import { SOURCE_TEXT, sourceColorIndex } from '../../lib/sourceColor'
 import { toneSoft, toneText, levelTone } from '../../lib/statusTone'
 import { cn } from '../../lib/cn'
@@ -20,6 +21,8 @@ interface Props {
   /** Unfiltered row count, to tell "no lines" from "nothing matches". */
   totalRows: number
   prefs: TailPrefs
+  /** Persists column widths after a resize. */
+  onPrefsChange?: (p: Partial<TailPrefs>) => void
   /** Show the source name column (pane merges several sources). */
   multiSource: boolean
   sourceName: (id: string) => string
@@ -33,19 +36,26 @@ interface Props {
   handleRef?: React.Ref<LogViewHandle>
 }
 
-const ROW_H = 20
 const USER_SCROLL_WINDOW_MS = 600
 const LEVEL_LABEL: Record<string, string> = { error: 'ERR', warn: 'WRN', info: 'INF', debug: 'DBG' }
 
 /** Virtualized, follow-the-tail log list with an "N new lines" pill when you scroll away. */
 export default function LogView({
-  rows, totalRows, prefs, multiSource, sourceName, filterRe, termRe, paused, pendingCount, onResume, waiting, onClearFilter, handleRef,
+  rows, totalRows, prefs, onPrefsChange, multiSource, sourceName, filterRe, termRe, paused, pendingCount, onResume, waiting, onClearFilter, handleRef,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
   const [following, setFollowing] = useState(true)
   const userScrollAt = useRef(0)
   const lastSeenId = useRef(0)
   const widest = useRef(0)
+  const headerRef = useRef<HTMLDivElement>(null)
+  const chRef = useRef<HTMLSpanElement>(null)
+  // Column widths while dragging; committed to prefs on release.
+  const [draft, setDraftState] = useState<Partial<Record<LogColumn, number>>>({})
+  const draftRef = useRef(draft)
+  const setDraft = (d: Partial<Record<LogColumn, number>>) => { draftRef.current = d; setDraftState(d) }
+  const size = logTextSize(prefs.textSize)
+  const ROW_H = size.rowH
 
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -73,12 +83,16 @@ export default function LogView({
     if (following) lastSeenId.current = lastId
   }, [following, lastId])
 
-  useEffect(() => { virtualizer.measure() }, [prefs.wrap, prefs.timestamps, prefs.instances, prefs.textSize, virtualizer])
+  const showSource = multiSource || prefs.instances
+  const timeW = draft.time ?? columnWidth(prefs, 'time')
+  const sourceW = draft.source ?? columnWidth(prefs, 'source')
+  useEffect(() => { virtualizer.measure() }, [prefs.wrap, prefs.timestamps, prefs.levels, prefs.lineNumbers, showSource, timeW, sourceW, prefs.textSize, virtualizer])
   if (rows.length === 0) widest.current = 0
 
   function onScroll() {
     const el = scrollRef.current
     if (!el) return
+    if (headerRef.current) headerRef.current.style.transform = `translateX(${-el.scrollLeft}px)`
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < ROW_H * 1.5
     if (atBottom) {
       if (!following) setFollowing(true)
@@ -100,10 +114,57 @@ export default function LogView({
       if (r?.kind === 'line' && r.m.length > widest.current) widest.current = Math.min(r.m.length, 4000)
     }
   }
-  const prefixCh = (prefs.timestamps ? 14 : 0) + 5 + (multiSource || prefs.instances ? 25 : 0)
+  // Line number gutter fits the widest number in view (e.g. -4999 or 12345).
+  let numW = 0
+  if (prefs.lineNumbers) {
+    numW = 2
+    for (const r of [rows[0], rows[rows.length - 1]]) if (r?.kind === 'line' && r.n != null) numW = Math.max(numW, String(r.n).length)
+  }
+  const GAP = 2
+  const prefixCh = (numW ? numW + GAP : 0) + (prefs.timestamps ? timeW + GAP : 0) + (prefs.levels ? 4 + GAP : 0) + (showSource ? sourceW + GAP : 0)
+  const cols: Cols = { numW, timeW: prefs.timestamps ? timeW : 0, levels: prefs.levels, sourceW: showSource ? sourceW : 0 }
+
+  function resizeBy(col: LogColumn, px: number) {
+    const ch = (chRef.current?.offsetWidth ?? 70) / 10 || 7
+    const lim = LOG_COLUMN_DEFAULTS[col]
+    const d = draftRef.current
+    const cur = d[col] ?? columnWidth(prefs, col)
+    setDraft({ ...d, [col]: Math.min(lim.max, Math.max(lim.min, cur + px / ch)) })
+  }
+  function commit(col: LogColumn) {
+    const w = draftRef.current[col]
+    const rest = { ...draftRef.current }
+    delete rest[col]
+    setDraft(rest)
+    if (w != null) onPrefsChange?.({ columns: { ...prefs.columns, [col]: Math.round(w * 2) / 2 } })
+  }
+  function reset(col: LogColumn) {
+    const rest = { ...prefs.columns }
+    delete rest[col]
+    onPrefsChange?.({ columns: rest })
+  }
+  const resizable = !!onPrefsChange
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
+      <div className={cn('log-surface shrink-0 overflow-hidden border-b border-line font-mono', size.className)}>
+        <span ref={chRef} aria-hidden className="invisible absolute">0000000000</span>
+        <div ref={headerRef} className="flex h-7 items-center gap-3 border-l-2 border-l-transparent px-3" role="presentation">
+          {cols.numW > 0 && <HeaderCell width={cols.numW} align="right">#</HeaderCell>}
+          {cols.timeW > 0 && (
+            <HeaderCell width={cols.timeW} handle={resizable && <ColumnHandle label="Resize time column" onResize={px => resizeBy('time', px)} onEnd={() => commit('time')} onReset={() => reset('time')} />}>
+              Time
+            </HeaderCell>
+          )}
+          {cols.levels && <HeaderCell width={4} align="center">Level</HeaderCell>}
+          {cols.sourceW > 0 && (
+            <HeaderCell width={cols.sourceW} handle={resizable && <ColumnHandle label={`Resize ${multiSource ? 'source' : 'instance'} column`} onResize={px => resizeBy('source', px)} onEnd={() => commit('source')} onReset={() => reset('source')} />}>
+              {multiSource ? 'Source' : 'Instance'}
+            </HeaderCell>
+          )}
+          <span className="min-w-0 flex-1"><HeaderLabel>Message</HeaderLabel></span>
+        </div>
+      </div>
       <div
         ref={scrollRef}
         onScroll={onScroll}
@@ -123,7 +184,7 @@ export default function LogView({
             position: 'relative',
             minWidth: prefs.wrap ? undefined : `calc(${prefixCh + widest.current}ch + 3rem)`,
           }}
-          className={cn('font-mono', prefs.textSize === 'sm' ? 'text-sm' : 'text-xs')}
+          className={cn('font-mono', size.className)}
         >
           {items.map(it => {
             const r = rows[it.index]
@@ -136,8 +197,8 @@ export default function LogView({
                 style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${it.start}px)`, height: prefs.wrap ? undefined : ROW_H }}
               >
                 {r.kind === 'marker'
-                  ? <MarkerLine row={r} name={multiSource ? sourceName(r.src) : undefined} />
-                  : <Line row={r} prefs={prefs} alt={prefs.zebra && it.index % 2 === 1} multiSource={multiSource} sourceName={sourceName} filterRe={filterRe} termRe={termRe} />}
+                  ? <MarkerLine row={r} rowH={ROW_H} name={multiSource ? sourceName(r.src) : undefined} />
+                  : <Line row={r} prefs={prefs} cols={cols} rowH={ROW_H} alt={prefs.zebra && it.index % 2 === 1} multiSource={multiSource} sourceName={sourceName} filterRe={filterRe} termRe={termRe} />}
               </div>
             )
           })}
@@ -187,8 +248,45 @@ export default function LogView({
   )
 }
 
-function Line({ row, prefs, alt, multiSource, sourceName, filterRe, termRe }: {
-  row: LineRow; prefs: TailPrefs; alt?: boolean; multiSource: boolean; sourceName: (id: string) => string; filterRe?: RegExp; termRe?: RegExp
+interface Cols {
+  /** Widths in ch; 0 = hidden. */
+  numW: number
+  timeW: number
+  levels: boolean
+  sourceW: number
+}
+
+function HeaderCell({ width, align, handle, children }: { width: number; align?: 'right' | 'center'; handle?: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <span className="relative flex h-full shrink-0 items-center" style={{ width: `${width}ch` }}>
+      <span className={cn('min-w-0 flex-1 truncate', align === 'right' && 'text-right', align === 'center' && 'text-center')}>
+        <HeaderLabel>{children}</HeaderLabel>
+      </span>
+      {handle}
+    </span>
+  )
+}
+
+/** Column titles use the UI font; the cell around them is sized in log-font ch so it lines up with the rows. */
+function HeaderLabel({ children }: { children: React.ReactNode }) {
+  return <span className="font-sans text-2xs font-medium text-fg-muted">{children}</span>
+}
+
+function ColumnHandle({ label, onResize, onEnd, onReset }: { label: string; onResize: (px: number) => void; onEnd: () => void; onReset: () => void }) {
+  return (
+    <ResizeHandle
+      label={`${label} (double-click to reset)`}
+      onResize={onResize}
+      onResizeEnd={onEnd}
+      onReset={onReset}
+      step={8}
+      className="absolute inset-y-0 -right-3 mx-0 w-3"
+    />
+  )
+}
+
+function Line({ row, prefs, cols, rowH, alt, multiSource, sourceName, filterRe, termRe }: {
+  row: LineRow; prefs: TailPrefs; cols: Cols; rowH: number; alt?: boolean; multiSource: boolean; sourceName: (id: string) => string; filterRe?: RegExp; termRe?: RegExp
 }) {
   const level = rowLevel(row)
   const tone = levelTone(level)
@@ -197,22 +295,28 @@ function Line({ row, prefs, alt, multiSource, sourceName, filterRe, termRe }: {
   return (
     <div
       className={cn(
-        'log-row flex items-start gap-3 border-l-2 px-3 leading-5 hover:bg-hover',
+        'log-row flex items-start gap-3 border-l-2 px-3 hover:bg-hover',
         alt && 'log-row-alt',
         row.s === 'stderr' ? 'border-l-danger-line' : 'border-l-transparent',
-        prefs.wrap ? 'min-h-5' : 'h-5',
       )}
+      style={{ lineHeight: `${rowH}px`, height: prefs.wrap ? undefined : rowH, minHeight: rowH }}
     >
-      {prefs.timestamps && (
-        <span className="w-[13ch] shrink-0 select-none text-fg-faint" title={row.t}>{row.t ? formatLogTime(row.t) : ''}</span>
+      {cols.numW > 0 && (
+        <span className="shrink-0 select-none text-right text-fg-faint tabular-nums" style={{ width: `${cols.numW}ch` }}>{row.n ?? ''}</span>
       )}
-      <span
-        className={cn('mt-0.5 flex h-4 w-[4ch] shrink-0 select-none items-center justify-center rounded-sm text-2xs font-semibold', level === 'info' ? 'text-fg-faint' : cn(toneSoft[tone], toneText[tone]))}
-      >
-        {LEVEL_LABEL[level] ?? 'INF'}
-      </span>
-      {(multiSource || prefs.instances) && (
-        <span className={cn('w-[24ch] shrink-0 truncate', tag ? SOURCE_TEXT[sourceColorIndex(colorKey)] : '')} title={tag}>
+      {cols.timeW > 0 && (
+        <span className="shrink-0 select-none overflow-hidden whitespace-nowrap text-fg-faint" style={{ width: `${cols.timeW}ch` }} title={row.t}>{row.t ? formatLogTime(row.t) : ''}</span>
+      )}
+      {cols.levels && (
+        <span
+          className={cn('flex h-4 w-[4ch] shrink-0 select-none items-center justify-center rounded-sm text-2xs font-semibold', level === 'info' ? 'text-fg-faint' : cn(toneSoft[tone], toneText[tone]))}
+          style={{ marginTop: (rowH - 16) / 2 }}
+        >
+          {LEVEL_LABEL[level] ?? 'INF'}
+        </span>
+      )}
+      {cols.sourceW > 0 && (
+        <span className={cn('shrink-0 truncate', tag ? SOURCE_TEXT[sourceColorIndex(colorKey)] : '')} style={{ width: `${cols.sourceW}ch` }} title={tag}>
           {tag}
         </span>
       )}
@@ -229,9 +333,9 @@ function Line({ row, prefs, alt, multiSource, sourceName, filterRe, termRe }: {
   )
 }
 
-function MarkerLine({ row, name }: { row: MarkerRow; name?: string }) {
+function MarkerLine({ row, rowH, name }: { row: MarkerRow; rowH: number; name?: string }) {
   return (
-    <div className={cn('flex h-5 items-center gap-2 px-3 font-sans text-xs', toneText[row.tone === 'info' ? 'info' : row.tone])}>
+    <div className={cn('flex items-center gap-2 px-3 font-sans text-xs', toneText[row.tone === 'info' ? 'info' : row.tone])} style={{ height: rowH }}>
       <span className="h-px flex-1 bg-line" aria-hidden />
       <span className={cn('truncate rounded-full px-2', toneSoft[row.tone])}>
         {name && <span className="font-medium">{name}: </span>}

@@ -137,7 +137,7 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Shortcut hint | `Kbd` | inline styled `<kbd>` |
 | Loading | `Skeleton` / `Skeleton.Line` / `.Card` / `.TableRows` shaped like the real content; `Spinner` (centered) or `SpinnerIcon` (inline) only for small waits | "Loading…" text |
 | Nothing to show | `EmptyState` (`icon`, `tone`, `title`, `description`, `action`, `compact` inside cards/tables) | blank areas, plain text |
-| Resizable panes | `ResizeHandle` (`orientation`, `onResize(delta)`; arrow keys too) | mouse-only drag divs |
+| Resizable panes or columns | `ResizeHandle` (`orientation`, `onResize(delta)`, `onReset` on double-click / Home; arrow keys too) | mouse-only drag divs |
 | Facet / filter with count | `FilterChip` (`label`, `count`, `active`, `onToggle`, `tone` dot or `leading`) | — |
 | Provider / source icons | `ProviderIcon` (`provider` = connection or source kind), `SourceDot` (stable color per source name) | hand-built `w-8 h-8 bg-x/10` tiles |
 | Health of a service or source | `HealthBadge` (`status`, `size`): tone, label and "checked N ago" from a `Status` | ad-hoc ok/error badges |
@@ -204,8 +204,9 @@ Every page follows the same skeleton:
 - `ShortcutsDialog`: opened with `?` or the `avalok:shortcuts` window event. Add every new shortcut to it.
 
 **Log viewer conventions:**
-- view options are shared prefs (`useTailPrefs`): wrap, timestamps, instance tags, **text size** (`xs`/`sm`, rows stay 20px), **striped rows** (`log-row-alt`), and the tail **pane layout** (columns / rows / grid, plus maximize one pane). The file viewer uses the same text size and stripes;
-- dense mono rows on `log-surface`: Time, Level badge, Source/instance tag (color from `sourceColor`), Message;
+- view options are shared prefs (`useTailPrefs`), edited in the pane's `LogViewOptions` popover: wrap, line numbers, time, level, instance tags, **column widths** (`columns`, in ch so they follow the text size), **text size** (`LOG_TEXT_SIZES`: `2xs`/`xs`/`sm`/`base` with row heights 18/20/20/22; always read it through `logTextSize()`), **striped rows** (`log-row-alt`), and the tail **pane layout** (columns / rows / grid, plus maximize one pane). The file viewer uses the same `TextSizeControl`, line-number switch and stripes;
+- dense mono rows on `log-surface` under a column header: #, Time, Level badge, Source/instance tag (color from `sourceColor`), Message. Time and Source are resizable with `ResizeHandle` in the header (double-click or Home resets). Header cells are sized in the log font's ch so they line up with the rows;
+- tail line numbers are kubetail-style and assigned in `useStream` (`LineRow.n`): history counts up to 0, live lines are 1, 2, 3…; they are stored on the row, never derived from its index;
 - stderr gets a danger left border; filter matches use `<mark>` with accent, highlight terms warning;
 - follow turns itself off on scroll-up, with a "N new lines ↓" pill;
 - the connection shown as `StatusDot` + label;

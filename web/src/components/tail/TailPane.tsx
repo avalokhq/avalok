@@ -15,6 +15,7 @@ import Kbd from '../ui/Kbd'
 import { InputGroup } from '../ui/Input'
 import { useToast } from '../ui/feedbackContext'
 import LogView, { type LogViewHandle } from './LogView'
+import { LogViewOptions } from './ViewOptions'
 import { useStream, type SourceStreamState } from '../../lib/useStream'
 import { buildHighlighter, buildMatcher, downloadText, exportFileName, filterRows, rowsToText, type LineFilter } from '../../lib/logFilter'
 import { LOG_LEVELS, type LogLevel } from '../../lib/parseLevel'
@@ -269,16 +270,11 @@ export default function TailPane(p: Props) {
           <IconButton label="Jump to latest (End)" onClick={() => { setPaused(false); view.current?.jumpToBottom() }}>
             <ArrowDownToLine className="size-4" />
           </IconButton>
+          <LogViewOptions prefs={prefs} onChange={p.onPrefsChange} multiSource={multi} />
           <Dropdown
             width={230}
             trigger={<IconButton label="More"><MoreHorizontal className="size-4" /></IconButton>}
             items={[
-              { label: 'Wrap long lines', checked: prefs.wrap, onClick: () => p.onPrefsChange({ wrap: !prefs.wrap }) },
-              { label: 'Show timestamps', checked: prefs.timestamps, onClick: () => p.onPrefsChange({ timestamps: !prefs.timestamps }) },
-              { label: 'Show instance tags', checked: prefs.instances, onClick: () => p.onPrefsChange({ instances: !prefs.instances }) },
-              { label: 'Larger text', checked: prefs.textSize === 'sm', onClick: () => p.onPrefsChange({ textSize: prefs.textSize === 'sm' ? 'xs' : 'sm' }) },
-              { label: 'Striped rows', checked: prefs.zebra, onClick: () => p.onPrefsChange({ zebra: !prefs.zebra }) },
-              { separator: true },
               { label: 'Copy visible lines', icon: <Copy />, onClick: () => void copyVisible(), disabled: visible.length === 0 },
               { label: 'Download as .log', icon: <Download />, onClick: download, disabled: visible.length === 0 },
               { label: 'Clear', icon: <Eraser />, onClick: stream.clear },
@@ -298,6 +294,7 @@ export default function TailPane(p: Props) {
         rows={visible}
         totalRows={stream.rows.length}
         prefs={prefs}
+        onPrefsChange={p.onPrefsChange}
         multiSource={multi}
         sourceName={name}
         filterRe={matcher.re}

@@ -11,6 +11,13 @@ export interface LineRow {
   id: number
   /** Source id the line came from. */
   src: string
+  /**
+   * Line number, kubetail style: history counts up to 0 (the last history line), live lines are 1, 2, 3…
+   * Undefined while history is still arriving. Stays with the line through filtering and buffer trims.
+   */
+  n?: number
+  /** Arrived before its source finished sending history. */
+  h?: boolean
   t?: string
   i?: string
   s?: string
@@ -80,6 +87,8 @@ export function useStream(sourceIds: string[], opts: UseStreamOptions = {}): Use
   const pendingRef = useRef<StreamRow[]>([])
   const droppedRef = useRef(0)
   const nextId = useRef(1)
+  /** Next live line number. */
+  const liveNo = useRef(1)
   const pausedRef = useRef(paused)
   const [, setVersion] = useState(0)
   const [sources, setSources] = useState<Record<string, SourceStreamState>>({})
@@ -124,6 +133,7 @@ export function useStream(sourceIds: string[], opts: UseStreamOptions = {}): Use
     rowsRef.current = []
     pendingRef.current = []
     droppedRef.current = 0
+    liveNo.current = 1
     const ids = key ? key.split(',') : []
     const initial: Record<string, SourceStreamState> = {}
     for (const id of ids) initial[id] = { state: 'pending', historyDone: false }
@@ -131,7 +141,18 @@ export function useStream(sourceIds: string[], opts: UseStreamOptions = {}): Use
     setVersion(v => v + 1)
     if (ids.length === 0) return
 
-    let historyLeft = ids.length
+    // In live mode nothing is history; otherwise a source's lines are history until its history_end.
+    const done = new Set<string>(mode === 'live' ? ids : [])
+    // Called once per source when its history ends (or it fails before that).
+    const finishHistory = (id: string) => {
+      if (done.has(id)) return
+      done.add(id)
+      if (done.size < ids.length) return
+      // Merge history from several sources into time order once all of it arrived.
+      if (ids.length > 1) sortByTime(rowsRef.current)
+      numberHistory(rowsRef.current, pendingRef.current)
+      bump()
+    }
     const patch = (id: string, p: Partial<SourceStreamState>) =>
       setSources(s => ({ ...s, [id]: { ...(s[id] ?? { state: 'pending', historyDone: false }), ...p } }))
 
@@ -150,19 +171,16 @@ export function useStream(sourceIds: string[], opts: UseStreamOptions = {}): Use
           const out: LineRow[] = new Array(ev.lines.length)
           for (let j = 0; j < ev.lines.length; j++) {
             const l = ev.lines[j]
-            out[j] = { kind: 'line', id: nextId.current++, src: id, t: l.t, i: l.i, s: l.s, m: l.m }
+            out[j] = done.has(id)
+              ? { kind: 'line', id: nextId.current++, src: id, n: liveNo.current++, t: l.t, i: l.i, s: l.s, m: l.m }
+              : { kind: 'line', id: nextId.current++, src: id, h: true, t: l.t, i: l.i, s: l.s, m: l.m }
           }
           push(out)
           break
         }
         case 'history_end':
           patch(id, { historyDone: true })
-          historyLeft--
-          // Merge history from several sources into time order once all of it arrived.
-          if (historyLeft === 0 && ids.length > 1) {
-            sortByTime(rowsRef.current)
-            bump()
-          }
+          finishHistory(id)
           break
         case 'skipped':
           push([marker(id, 'skipped', `${ev.count.toLocaleString()} lines skipped because ${SKIP_REASONS[ev.reason] ?? ev.reason}`, 'warning')])
@@ -175,10 +193,12 @@ export function useStream(sourceIds: string[], opts: UseStreamOptions = {}): Use
           break
         case 'error':
           patch(id, { state: 'error', message: ev.message ?? ev.code })
+          finishHistory(id)
           push([marker(id, 'error', ev.message ?? errorText(ev.code), 'danger')])
           break
         case 'closed':
           patch(id, { state: 'closed', message: CLOSE_REASONS[ev.reason] ?? ev.reason })
+          finishHistory(id)
           push([marker(id, 'closed', CLOSE_REASONS[ev.reason] ?? `Stream closed: ${ev.reason}`, ev.reason === 'unsubscribed' ? 'info' : 'danger')])
           break
       }
@@ -206,6 +226,14 @@ export function useStream(sourceIds: string[], opts: UseStreamOptions = {}): Use
     dropped: droppedRef.current,
     clear,
   }
+}
+
+/** Numbers history lines so the last one is 0 and earlier ones count down (-1, -2, …). */
+function numberHistory(...bufs: StreamRow[][]) {
+  let count = 0
+  for (const buf of bufs) for (const r of buf) if (r.kind === 'line' && r.h) count++
+  let n = 1 - count
+  for (const buf of bufs) for (const r of buf) if (r.kind === 'line' && r.h) r.n = n++
 }
 
 function sortByTime(rows: StreamRow[]) {

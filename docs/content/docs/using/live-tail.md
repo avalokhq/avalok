@@ -49,12 +49,23 @@ History comes from the source itself (the last lines of each pod, file or journa
 | **Split** / **New pane** | Opens another pane, up to **4**, each with its own sources and filters. |
 | **Pane layout** (header) | With several panes: **side by side**, **stacked**, or a **2×2 grid**. |
 | **Maximize** (pane) | Shows one pane on its own; click again to bring the others back. |
-| **More → Wrap long lines / Show timestamps / Show instance tags** | Display options. Instance tags show which pod, container or file each line came from. |
-| **More → Larger text / Striped rows** | Text size and alternate row shading. These, and the options above, are remembered in your browser and also apply to [Files]({{< relref "/docs/using/files" >}}). |
+| **Column header** | Drag the edge of **Time** or **Source / Instance** to resize it (or focus the edge and use the arrow keys). Double-click an edge to reset it. |
+| **View options** (sliders icon) | **Text size** (S, M, L, XL); show or hide the **Line numbers**, **Time**, **Level** and **Instance** columns; **Wrap long lines**; **Striped rows**; **Reset column widths**. Instances show which pod, container or file each line came from. These are remembered in your browser and shared by every pane; text size and line numbers also apply to [Files]({{< relref "/docs/using/files" >}}). |
 | **More → Copy visible lines / Download as .log** | Copies or downloads what's currently shown (after filters). |
 | **More → Clear** | Empties the view; the tail continues. |
 
 Filters run in your browser, so changing them is instant and doesn't affect anyone else.
+
+## Line numbers
+
+Line numbers work like kubetail's: they show where a line sits relative to the moment you started tailing.
+
+- The recent lines loaded when the pane opens are numbered up to **0**: the last of them is `0`, the one before it `-1`, and so on.
+- Lines that arrive after that are numbered **1, 2, 3…**
+- A pane that merges several sources has one sequence for all of them.
+- In **Live only** mode there is no history, so numbering starts at 1.
+
+A line keeps its number when you filter and when older lines are dropped from the browser, so "line 42" stays the same line while you work.
 
 ## Keyboard shortcuts
 
