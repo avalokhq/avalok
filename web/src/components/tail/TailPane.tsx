@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDownToLine, Copy, Download, Eraser, Filter, Highlighter, MoreHorizontal, Pause, Play, Plus, Regex, SplitSquareHorizontal, X,
+  ArrowDownToLine, Copy, Download, Eraser, Filter, Highlighter, Maximize2, Minimize2, MoreHorizontal, Pause, Play, Plus, Regex,
+  SplitSquareHorizontal, X,
 } from 'lucide-react'
 import IconButton from '../ui/IconButton'
 import Button from '../ui/Button'
@@ -14,12 +15,15 @@ import Kbd from '../ui/Kbd'
 import { InputGroup } from '../ui/Input'
 import { useToast } from '../ui/feedbackContext'
 import LogView, { type LogViewHandle } from './LogView'
+import DownloadDialog from './DownloadDialog'
+import { LogViewOptions } from './ViewOptions'
 import { useStream, type SourceStreamState } from '../../lib/useStream'
-import { buildHighlighter, buildMatcher, downloadText, exportFileName, filterRows, rowsToText, type LineFilter } from '../../lib/logFilter'
+import { buildHighlighter, buildMatcher, filterRows, rowsToText, type LineFilter } from '../../lib/logFilter'
+import { lineCount } from '../../lib/logExport'
 import { LOG_LEVELS, type LogLevel } from '../../lib/parseLevel'
 import type { StreamMode } from '../../lib/types'
 import type { TailPrefs } from '../../lib/tailParams'
-import { knownSourceName } from '../../lib/sourceNames'
+import { knownSourceName, rememberSourceName } from '../../lib/sourceNames'
 import { levelTone, statusTone, toneText } from '../../lib/statusTone'
 import { cn } from '../../lib/cn'
 
@@ -37,6 +41,12 @@ interface Props {
   onAddSource: () => void
   onRemoveSource: (id: string) => void
   onClose?: () => void
+  /** Shown alone, filling the page. */
+  maximized?: boolean
+  /** Omitted when there is only one pane. */
+  onToggleMaximize?: () => void
+  /** Called once the stream knows every source's name. */
+  onNamesKnown?: (names: Record<string, string>) => void
 }
 
 const LEVEL_SHORT: Record<LogLevel, string> = { error: 'Errors', warn: 'Warnings', info: 'Info', debug: 'Debug' }
@@ -53,19 +63,38 @@ const STATE_TEXT: Record<SourceStreamState['state'], string> = {
 export default function TailPane(p: Props) {
   const { sourceIds, prefs, active } = p
   const toast = useToast()
-  const [paused, setPaused] = useState(false)
+  // Pause = stop following: the view holds still and new lines keep landing below it (kubetail style).
+  const [following, setFollowing] = useState(true)
+  const paused = !following
   const [filter, setFilter] = useState<LineFilter>({ text: '', regex: false, invert: false })
   const [hidden, setHidden] = useState<Set<LogLevel>>(new Set())
   const [terms, setTerms] = useState<string[]>([])
   const filterInput = useRef<HTMLInputElement>(null)
   const view = useRef<LogViewHandle>(null)
+  const togglePause = useCallback(() => { if (following) setFollowing(false); else view.current?.jumpToBottom() }, [following])
 
-  const stream = useStream(sourceIds, { mode: p.mode, history: p.history, path: p.path, paused })
+  const stream = useStream(sourceIds, { mode: p.mode, history: p.history, path: p.path })
   const matcher = useMemo(() => buildMatcher(filter), [filter])
   const termRe = useMemo(() => buildHighlighter(terms), [terms])
   const visible = useMemo(() => filterRows(stream.rows, matcher, hidden), [stream.rows, matcher, hidden])
+  const matchCount = useMemo(() => lineCount(visible), [visible])
+  const totalCount = useMemo(() => lineCount(stream.rows), [stream.rows])
 
   const name = (id: string) => stream.sources[id]?.name ?? knownSourceName(id) ?? id.slice(0, 8)
+
+  const allNamed = sourceIds.every(id => !!stream.sources[id]?.name)
+  const onNamesKnown = useRef(p.onNamesKnown)
+  useEffect(() => { onNamesKnown.current = p.onNamesKnown })
+  useEffect(() => {
+    if (!allNamed) return
+    const names: Record<string, string> = {}
+    for (const id of sourceIds) {
+      names[id] = stream.sources[id]!.name!
+      rememberSourceName(id, names[id])
+    }
+    onNamesKnown.current?.(names)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per set of sources
+  }, [allNamed, sourceIds.join(',')])
   const multi = sourceIds.length > 1
 
   // Shortcuts for the focused pane.
@@ -88,16 +117,15 @@ export default function TailPane(p: Props) {
       } else if (e.key === ' ') {
         if (t?.tagName === 'BUTTON') return
         e.preventDefault()
-        setPaused(v => !v)
+        togglePause()
       } else if (e.key === 'End') {
         e.preventDefault()
-        setPaused(false)
         view.current?.jumpToBottom()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active])
+  }, [active, togglePause])
 
   async function copyVisible() {
     const text = rowsToText(visible, name)
@@ -109,10 +137,7 @@ export default function TailPane(p: Props) {
     }
   }
 
-  function download() {
-    const label = sourceIds.length === 1 ? name(sourceIds[0]) : `${sourceIds.length}-sources`
-    downloadText(exportFileName(label), rowsToText(visible, name) + '\n')
-  }
+  const [downloading, setDownloading] = useState(false)
 
   const filtering = !!filter.text || hidden.size > 0
   const toggleLevel = (l: LogLevel) => setHidden(h => {
@@ -156,6 +181,11 @@ export default function TailPane(p: Props) {
         })}
         <Button size="sm" variant="ghost" leftIcon={<Plus />} onClick={p.onAddSource}>Add source</Button>
         <div className="ml-auto flex items-center gap-0.5">
+          {p.onToggleMaximize && (
+            <IconButton label={p.maximized ? 'Show all panes' : 'Maximize this pane'} active={p.maximized} onClick={p.onToggleMaximize}>
+              {p.maximized ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            </IconButton>
+          )}
           {p.canSplit && (
             <IconButton label="Split: open another pane" onClick={p.onSplit}>
               <SplitSquareHorizontal className="size-4" />
@@ -176,43 +206,12 @@ export default function TailPane(p: Props) {
             size="sm"
             variant={paused ? 'primary' : 'secondary'}
             leftIcon={paused ? <Play /> : <Pause />}
-            onClick={() => setPaused(v => !v)}
+            onClick={togglePause}
             aria-keyshortcuts="Space"
           >
             {paused ? 'Resume' : 'Pause'}
           </Button>
         </Tooltip>
-
-        <InputGroup
-          ref={filterInput}
-          value={filter.text}
-          onChange={e => setFilter(f => ({ ...f, text: e.target.value }))}
-          onKeyDown={e => { if (e.key === 'Escape') { setFilter(f => ({ ...f, text: '' })); (e.target as HTMLInputElement).blur() } }}
-          placeholder={filter.regex ? 'Filter (regex)…' : 'Filter lines…'}
-          aria-label="Filter lines"
-          aria-keyshortcuts="/ Control+F"
-          invalid={!!matcher.error}
-          wrapperClassName="w-56 grow sm:grow-0"
-          className="h-7 font-mono text-xs"
-          leading={<Filter className="size-3.5" />}
-          trailing={
-            <span className="flex items-center gap-0.5">
-              {!filter.text && <Kbd className="mr-1">/</Kbd>}
-              <IconButton size="xs" label="Use regular expression" active={filter.regex} onClick={() => setFilter(f => ({ ...f, regex: !f.regex }))}>
-                <Regex className="size-3.5" />
-              </IconButton>
-              <IconButton
-                size="xs"
-                label={filter.invert ? 'Showing lines that do NOT match' : 'Invert: hide matching lines'}
-                active={filter.invert}
-                onClick={() => setFilter(f => ({ ...f, invert: !f.invert }))}
-              >
-                <span className="font-mono text-xs font-semibold">!</span>
-              </IconButton>
-            </span>
-          }
-        />
-        {matcher.error && <span className="text-xs text-danger" role="alert">{matcher.error}</span>}
 
         <div className="flex items-center gap-1" role="group" aria-label="Levels">
           {LOG_LEVELS.map(l => (
@@ -220,43 +219,89 @@ export default function TailPane(p: Props) {
           ))}
         </div>
 
-        <Popover
-          label="Highlight terms"
-          width={300}
-          align="end"
-          trigger={({ open, toggle }) => (
-            <IconButton label="Highlight terms" active={open || terms.length > 0} onClick={toggle}>
-              <Highlighter className="size-4" />
-            </IconButton>
-          )}
-        >
-          {() => (
-            <div className="space-y-2 p-3">
-              <div className="text-xs font-medium text-fg-secondary">Highlight terms</div>
-              <ChipInput values={terms} onChange={setTerms} placeholder="e.g. timeout, 502" aria-label="Highlight terms" />
-              <p className="text-2xs text-fg-muted">Marks these words in every line without hiding anything.</p>
-            </div>
-          )}
-        </Popover>
-
         <div className="ml-auto flex items-center gap-0.5">
-          <IconButton label="Jump to latest (End)" onClick={() => { setPaused(false); view.current?.jumpToBottom() }}>
+          <IconButton label="Jump to latest (End)" onClick={() => view.current?.jumpToBottom()}>
             <ArrowDownToLine className="size-4" />
           </IconButton>
+          <IconButton label="Download logs" onClick={() => setDownloading(true)} disabled={stream.rows.length === 0}>
+            <Download className="size-4" />
+          </IconButton>
+          <LogViewOptions prefs={prefs} onChange={p.onPrefsChange} multiSource={multi} />
           <Dropdown
             width={230}
             trigger={<IconButton label="More"><MoreHorizontal className="size-4" /></IconButton>}
             items={[
-              { label: 'Wrap long lines', checked: prefs.wrap, onClick: () => p.onPrefsChange({ wrap: !prefs.wrap }) },
-              { label: 'Show timestamps', checked: prefs.timestamps, onClick: () => p.onPrefsChange({ timestamps: !prefs.timestamps }) },
-              { label: 'Show instance tags', checked: prefs.instances, onClick: () => p.onPrefsChange({ instances: !prefs.instances }) },
-              { separator: true },
               { label: 'Copy visible lines', icon: <Copy />, onClick: () => void copyVisible(), disabled: visible.length === 0 },
-              { label: 'Download as .log', icon: <Download />, onClick: download, disabled: visible.length === 0 },
+              { label: 'Download…', icon: <Download />, onClick: () => setDownloading(true), disabled: stream.rows.length === 0 },
               { label: 'Clear', icon: <Eraser />, onClick: stream.clear },
             ]}
           />
         </div>
+      </div>
+
+      {/* Filter: its own full-width row, since it is how people find things in a busy stream. */}
+      <div className="border-b border-line bg-surface px-2 py-2">
+        <div className="flex items-center gap-2">
+          <InputGroup
+            ref={filterInput}
+            value={filter.text}
+            onChange={e => setFilter(f => ({ ...f, text: e.target.value }))}
+            onKeyDown={e => { if (e.key === 'Escape') { setFilter(f => ({ ...f, text: '' })); (e.target as HTMLInputElement).blur() } }}
+            placeholder={filter.regex ? 'Filter with a regular expression, e.g. status=5\\d\\d' : 'Filter lines, e.g. timeout, trace_id or a pod name'}
+            aria-label="Filter lines"
+            aria-keyshortcuts="/ Control+F"
+            invalid={!!matcher.error}
+            wrapperClassName="min-w-0 flex-1"
+            className="h-9 font-mono text-sm"
+            leading={<Filter className="size-4" />}
+            trailing={
+              <span className="flex items-center gap-1">
+                {filter.text && !matcher.error && (
+                  <span className="mr-1 whitespace-nowrap font-sans text-xs text-fg-muted tabular-nums" aria-live="polite">
+                    {matchCount.toLocaleString()} of {totalCount.toLocaleString()}
+                  </span>
+                )}
+                {!filter.text && <Kbd className="mr-1">/</Kbd>}
+                <IconButton size="sm" label="Use regular expression" active={filter.regex} onClick={() => setFilter(f => ({ ...f, regex: !f.regex }))}>
+                  <Regex className="size-4" />
+                </IconButton>
+                <IconButton
+                  size="sm"
+                  label={filter.invert ? 'Showing lines that do NOT match' : 'Invert: hide matching lines'}
+                  active={filter.invert}
+                  onClick={() => setFilter(f => ({ ...f, invert: !f.invert }))}
+                >
+                  <span className="font-mono text-sm font-semibold">!</span>
+                </IconButton>
+              </span>
+            }
+          />
+          <Popover
+            label="Highlight terms"
+            width={300}
+            align="end"
+            trigger={({ open, toggle }) => (
+              <Button
+                variant={open || terms.length > 0 ? 'secondary' : 'ghost'}
+                leftIcon={<Highlighter />}
+                onClick={toggle}
+                aria-expanded={open}
+                className="h-9"
+              >
+                Highlight{terms.length > 0 && <span className="tabular-nums text-fg-muted"> {terms.length}</span>}
+              </Button>
+            )}
+          >
+            {() => (
+              <div className="space-y-2 p-3">
+                <div className="text-xs font-medium text-fg-secondary">Highlight terms</div>
+                <ChipInput values={terms} onChange={setTerms} placeholder="e.g. timeout, 502" aria-label="Highlight terms" />
+                <p className="text-2xs text-fg-muted">Marks these words in every line without hiding anything.</p>
+              </div>
+            )}
+          </Popover>
+        </div>
+        {matcher.error && <p className="mt-1.5 px-1 text-xs text-danger" role="alert">{matcher.error}</p>}
       </div>
 
       {stream.connection === 'reconnecting' && (
@@ -270,13 +315,13 @@ export default function TailPane(p: Props) {
         rows={visible}
         totalRows={stream.rows.length}
         prefs={prefs}
+        onPrefsChange={p.onPrefsChange}
         multiSource={multi}
         sourceName={name}
         filterRe={matcher.re}
         termRe={termRe}
-        paused={paused}
-        pendingCount={stream.pendingCount}
-        onResume={() => setPaused(false)}
+        following={following}
+        onFollowingChange={setFollowing}
         waiting={!stream.historyDone && p.mode === 'tail'}
         onClearFilter={filtering ? () => { setFilter(f => ({ ...f, text: '' })); setHidden(new Set()) } : undefined}
       />
@@ -294,6 +339,17 @@ export default function TailPane(p: Props) {
         )}
         <span className="ml-auto">{p.mode === 'live' ? 'New lines only' : `Last ${p.history.toLocaleString()} lines, then live`}</span>
       </div>
+
+      {downloading && (
+        <DownloadDialog
+          rows={stream.rows}
+          visible={visible}
+          filtering={filtering}
+          label={sourceIds.length === 1 ? name(sourceIds[0]) : `${sourceIds.length}-sources`}
+          sourceName={name}
+          onClose={() => setDownloading(false)}
+        />
+      )}
     </section>
   )
 }

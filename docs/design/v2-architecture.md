@@ -1,6 +1,6 @@
 # Avalok v2: Enterprise Architecture
 
-Status: **Proposal**, awaiting sign-off. This is a clean v2; a one-time importer brings over old workspace YAML and credentials.
+Status: **Proposal**, awaiting sign-off.
 
 ## 1. Goals and non-goals
 
@@ -287,7 +287,7 @@ web/                   SPA (existing design system kept)
 | **M1 Kubernetes at scale** | Kubernetes connector (informers, pod follow), hub with ring buffer and fan-out, NATS, seq/resume, backpressure, discovery by annotation, catalog UI, teams, policies, audit (core), metrics, dashboards | 100 simulated viewers on 1,000 workloads within the SLOs in §13; rolling upgrade with no lost streams |
 | **M2 Object storage + SAML** | S3, Azure Blob/Files and GCS browse, read, tail and download with workload identity; **SAML 2.0**; envelope encryption with KMS | Read and tail across all four stores; SAML login with Entra ID and Okta |
 | **M3 VMs** | Agent (vm mode) with all VM source types, gateway and enrollment, EC2/Azure tag discovery, agent packaging (SSM, Azure extension, deb/rpm/msi); agentless SSH/WinRM fallback | Linux and Windows VMs tail and read through the agent with no inbound ports |
-| **M4 Enterprise hardening** | Remote-cluster agent mode, SCIM, audit export, quotas, redaction rules, break-glass, API tokens, Gateway API, CloudNativePG guide, v1 importer, load tests and docs | Security review checklist passed; install guides for EKS, AKS and Docker/Podman |
+| **M4 Enterprise hardening** | Remote-cluster agent mode, SCIM, audit export, quotas, redaction rules, break-glass, API tokens, Gateway API, CloudNativePG guide, load tests and docs | Security review checklist passed; install guides for EKS, AKS and Docker/Podman |
 
 ## 13. SLOs and load-test targets (validated with k6 in CI against kind and a staging EKS)
 - **Catalog:** the list and search page responds in under 300 ms at p95 with 1,000 services and 10,000 sources.
@@ -307,7 +307,7 @@ web/                   SPA (existing design system kept)
 These notes record decisions made during implementation that refine or settle points left open above.
 
 **Process and roles**
-- `cmd/avalok` is a single binary with the commands `run` (default), `migrate --wait`, `doctor`, `healthcheck`, `admin reset-password|rotate-kek|generate-key`, `import-v1` and `version`.
+- `cmd/avalok` is a single binary with the commands `run` (default), `migrate --wait`, `doctor`, `healthcheck`, `admin reset-password|rotate-kek|generate-key` and `version`.
 - The role comes from `AVALOK_ROLE` (`all`, `api`, `hub` or `worker`). `internal/app.Run` wires the components for each role.
 - Role `all` migrates on start when `database.auto_migrate` is on. Every other role waits up to 2 minutes for the Helm `migrate` init container. Migrations take an advisory lock, so concurrent runs are safe.
 - Shutdown order:
@@ -333,13 +333,10 @@ These notes record decisions made during implementation that refine or settle po
 - Paths outside the allow-list fail with the `not_allowed` code, which the server shows as a permission message rather than a generic error.
 
 **Streaming**
-- A slow client is never allowed to stall the hub. Each WebSocket has a 1024-frame queue. On overflow, lines are dropped and a `skipped{reason:"slow_client"}` frame is sent; the drops are counted in `avalok_ws_dropped_lines_total`.
+- A slow client never stalls the hub, and is never dropped from either. Each local viewer reads the upstream's ring buffer from its own cursor (`hub/follower.go`), so nothing is queued per viewer: a slow WebSocket just makes that viewer's delivery wait (backpressure) while the hub keeps appending. Only if a viewer falls further behind than the ring holds (`hub.buffer_lines` / `buffer_bytes`) does it get one `skipped{reason:"too_far_behind"}` with the exact count, counted in `avalok_ws_dropped_lines_total`.
+- api replicas in distributed mode get lines over the broker; if their small queue overflows or the broker loses a message, the gap in `seq` is detected and the missing range is fetched again from the owner hub's ring (`attachment.catchUp`).
+- Agents never drop lines for a slow link either: when 20,000 lines are queued for the hub, tails wait (the data stays in the file, journal or container log) instead of discarding the oldest.
 - Access is re-checked every 30 s and on policy, user or agent-revoke events. A revoked subscription is closed with `access_revoked` or `source_deleted`.
-
-**v1 importer** (`internal/importv1`)
-- Reads a v1 `avalok.yaml` or a v1 server export and maps providers to connections and sources.
-- Each input problem the importer cannot map produces a plain-language warning that points to where to fix it (for example "Upload the private key for connection X in Fleet > Connections"). v1 users, tokens and scopes are not imported; recreate access as teams and policies.
-- Dry run is the default. Re-running is idempotent: existing names are skipped.
 
 **Follow-ups**
 - Add a server-side `line=` parameter to `/files/read`. Today the UI scans forward from a search hit's line number in 5000-line pages, up to 300k lines.

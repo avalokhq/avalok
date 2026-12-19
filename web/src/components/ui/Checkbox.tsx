@@ -9,14 +9,16 @@ interface CheckboxProps {
   disabled?: boolean
   label?: React.ReactNode
   description?: React.ReactNode
+  /** `start` (default) pins the box to the first text line; `center` centers it on a taller label (e.g. a two-line list row). */
+  align?: 'start' | 'center'
   className?: string
 }
 
-export default function Checkbox({ checked, onChange, indeterminate, disabled, label, description, className }: CheckboxProps) {
+export default function Checkbox({ checked, onChange, indeterminate, disabled, label, description, align = 'start', className }: CheckboxProps) {
   const on = checked || indeterminate
   return (
-    <label className={cn('inline-flex items-start gap-2.5 select-none', disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer', className)}>
-      <span className="relative mt-0.5 inline-flex">
+    <label className={cn('inline-flex gap-2.5 select-none', align === 'center' ? 'items-center' : 'items-start', disabled ? 'cursor-not-allowed opacity-50' : 'cursor-pointer', className)}>
+      <span className={cn('relative inline-flex shrink-0', align === 'start' && 'mt-0.5')}>
         <input
           type="checkbox"
           checked={checked}
@@ -37,7 +39,7 @@ export default function Checkbox({ checked, onChange, indeterminate, disabled, l
         </span>
       </span>
       {(label || description) && (
-        <span className="min-w-0">
+        <span className={cn('min-w-0', align === 'center' && 'flex-1')}>
           {label && <span className="block text-sm text-fg">{label}</span>}
           {description && <span className="block text-xs text-fg-muted">{description}</span>}
         </span>

@@ -1,5 +1,5 @@
 import { useId, useState } from 'react'
-import { ScrollText, ShieldOff, Trash2 } from 'lucide-react'
+import { ListPlus, ScrollText, ShieldOff, Trash2 } from 'lucide-react'
 import { api, ApiError, errorMessage } from '../../lib/api'
 import { invalidate } from '../../lib/query'
 import { formatDateTime, formatRelative } from '../../lib/format'
@@ -17,6 +17,7 @@ import StatusDot from '../ui/StatusDot'
 import HealthBadge from '../ui/HealthBadge'
 import { useConfirm, useToast } from '../ui/feedbackContext'
 import { agentDot, compareVersions, platformOf } from './fleetData'
+import AddSourcesWizard from './AddSourcesWizard'
 
 interface AgentDrawerProps {
   agent: Agent
@@ -33,7 +34,7 @@ function sameLabels(a: Record<string, string>, b: Record<string, string>) {
   return ka.length === Object.keys(b).length && ka.every(k => a[k] === b[k])
 }
 
-/** Agent details: facts, rename, labels, revoke and delete. */
+/** Agent details: facts, browse and add its logs, rename, labels, revoke and delete. */
 export default function AgentDrawer({ agent, newest, canManage, onClose, onChanged, onRemoved }: AgentDrawerProps) {
   const confirm = useConfirm()
   const toast = useToast()
@@ -43,6 +44,7 @@ export default function AgentDrawer({ agent, newest, canManage, onClose, onChang
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<unknown>(null)
   const [busy, setBusy] = useState<'revoke' | 'delete' | null>(null)
+  const [adding, setAdding] = useState(false)
   const dot = agentDot(agent)
   const outdated = !!newest && !!agent.version && compareVersions(agent.version, newest) < 0
   const dirty = name.trim() !== agent.name || !sameLabels(labels, agent.labels ?? {})
@@ -149,6 +151,20 @@ export default function AgentDrawer({ agent, newest, canManage, onClose, onChang
           <Alert tone={agent.status.health === 'down' ? 'danger' : 'warning'}>{agent.status.message}</Alert>
         )}
 
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" leftIcon={<ListPlus />} disabled={!agent.connected || agent.revoked} onClick={() => setAdding(true)}>
+              Browse &amp; add logs
+            </Button>
+            <ButtonLink to={`/fleet?tab=sources&agent_id=${encodeURIComponent(agent.id)}`} variant="secondary" size="sm" leftIcon={<ScrollText />} onClick={onClose}>
+              View this agent's sources
+            </ButtonLink>
+          </div>
+          {!agent.connected && !agent.revoked && (
+            <p className="text-xs text-fg-muted">The agent must be online to browse its logs.</p>
+          )}
+        </div>
+
         <section aria-labelledby={`${nameId}-overview`}>
           <h3 id={`${nameId}-overview`} className="mb-2 text-2xs font-semibold uppercase tracking-wider text-fg-muted">Overview</h3>
           <KeyValues rows={overview} />
@@ -195,13 +211,8 @@ export default function AgentDrawer({ agent, newest, canManage, onClose, onChang
             </div>
           )}
         </section>
-
-        <div>
-          <ButtonLink to={`/fleet?tab=sources&agent_id=${encodeURIComponent(agent.id)}`} variant="secondary" size="sm" leftIcon={<ScrollText />} onClick={onClose}>
-            View this agent's sources
-          </ButtonLink>
-        </div>
       </div>
+      {adding && <AddSourcesWizard origin={{ type: 'agent', agent }} onClose={() => setAdding(false)} />}
     </Drawer>
   )
 }

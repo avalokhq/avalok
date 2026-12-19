@@ -19,7 +19,7 @@ Avalok ships as one container image (`ghcr.io/avalokhq/avalok`) and runs the sam
 | **Docker, one command** | Evaluation, small teams, a single VM. | No | Bundled PostgreSQL container, or external | [Docker]({{< relref "/docs/install/docker" >}}) |
 | **Podman** (compose or Quadlet) | RHEL, Fedora and other Podman hosts, rootless or with systemd. | No | Bundled PostgreSQL container, or external | [Podman]({{< relref "/docs/install/podman" >}}) |
 
-Not sure? Start with the [Quick start]({{< relref "/docs/getting-started/quickstart" >}}) on a laptop or a VM, then move to Kubernetes for production. The [v1 importer]({{< relref "/docs/install/upgrading" >}}) and the catalog export make moving between installs easy.
+Not sure? Start with the [Quick start]({{< relref "/docs/getting-started/quickstart" >}}) on a laptop or a VM, then move to Kubernetes for production. The catalog export makes moving between installs easy.
 
 ## Requirements at a glance
 

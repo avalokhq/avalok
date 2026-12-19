@@ -60,17 +60,20 @@ A **source** is one thing you can tail or read. Each source belongs to exactly o
 | `iis` | An IIS site's W3C log directory on a Windows VM. | Yes | Yes |
 | `eventlog` | A Windows Event Log channel, for example `Application`. | Yes | No |
 
-Sources are created in three ways:
+Sources are created in two ways:
 
 - **Discovered:** Kubernetes workloads annotated `avalok.io/enabled: "true"`, and sources declared in an agent's local config. Avalok keeps these in sync automatically.
 - **Manual:** added in the UI with **Add sources**, or through the API.
-- **Imported:** brought over from Avalok v1.
 
 ## Service
 
 A **service** is a logical application, such as `payments-api` or `checkout-web`. It groups sources from anywhere: the prod deployment on EKS, the staging deployment on AKS, and the archived logs in S3 can all belong to one service. The **Catalog** page lists services, so people can find logs by application name without knowing where they physically live.
 
 Discovered Kubernetes workloads are grouped into services automatically: by the `avalok.io/service` annotation, then the `app.kubernetes.io/name` label, then the workload name.
+
+## Product
+
+A **product** is a named container for everything one product runs on: namespaces from any cluster, whole servers or storage accounts, services, or single sources. You fill it with rules rather than by tagging each source, so new workloads in a namespace join automatically, and a shared piece (an auth gateway, say) can be in several products at once. See [Products]({{< relref "/docs/using/products" >}}).
 
 ## Labels
 
@@ -89,6 +92,7 @@ Discovered Kubernetes workloads are grouped into services automatically: by the 
 | `avalok.io/agent` | The agent's name, for agent sources |
 | `avalok.io/namespace` | The Kubernetes namespace, for Kubernetes sources |
 | `avalok.io/cluster` | The cluster (connection or agent) name, for Kubernetes sources |
+| `avalok.io/source-id`, `avalok.io/connection-id`, `avalok.io/agent-id`, `avalok.io/service-id` | Stable IDs, used by product rules so renames don't break them. Not offered in label pickers. |
 
 Labels come from Kubernetes annotations, EC2 and Azure instance tags reported by agents, enrollment tokens, agent config, and manual edits. Use them for filtering in the catalog and, most importantly, for access policies.
 

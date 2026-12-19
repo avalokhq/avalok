@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { NavLink, useLocation } from 'react-router-dom'
-import { FolderOpen, LayoutGrid, PanelLeft, PanelLeftClose, Radio, Server, Shield } from 'lucide-react'
+import { FolderOpen, LayoutGrid, Package, PanelLeft, PanelLeftClose, Radio, Server, Shield } from 'lucide-react'
 import Tooltip from '../ui/Tooltip'
 import StatusIndicator from './StatusIndicator'
 import { cn } from '../../lib/cn'
@@ -24,6 +24,7 @@ export default function AppSidebar() {
   const { pathname } = useLocation()
 
   const observe: NavItem[] = [
+    { to: '/products', label: 'Products', icon: Package },
     { to: '/', label: 'Catalog', icon: LayoutGrid, match: ['/services'] },
     { to: '/tail', label: 'Live Tail', icon: Radio },
     { to: '/files', label: 'Files', icon: FolderOpen },

@@ -7,6 +7,8 @@ interface ResizeHandleProps {
   /** Called with the pointer delta in px since the last call. */
   onResize: (delta: number) => void
   onResizeEnd?: () => void
+  /** Double-click (or Home key) restores the default size. */
+  onReset?: () => void
   /** Keyboard step in px. */
   step?: number
   label?: string
@@ -18,6 +20,7 @@ export default function ResizeHandle({
   orientation = 'vertical',
   onResize,
   onResizeEnd,
+  onReset,
   step = 16,
   label = 'Resize',
   className,
@@ -59,10 +62,14 @@ export default function ResizeHandle({
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
       onPointerCancel={onPointerUp}
+      onDoubleClick={onReset}
       onKeyDown={e => {
         const dec = vertical ? 'ArrowLeft' : 'ArrowUp'
         const inc = vertical ? 'ArrowRight' : 'ArrowDown'
-        if (e.key === dec || e.key === inc) {
+        if (e.key === 'Home' && onReset) {
+          e.preventDefault()
+          onReset()
+        } else if (e.key === dec || e.key === inc) {
           e.preventDefault()
           onResize(e.key === inc ? step : -step)
           onResizeEnd?.()

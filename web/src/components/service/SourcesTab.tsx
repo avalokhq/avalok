@@ -22,12 +22,17 @@ import { formatRelative } from '../../lib/format'
 import type { Service, Source } from '../../lib/types'
 
 interface Props {
-  service: Service
+  /** The service or product the sources belong to (for the empty state). */
+  owner: Pick<Service, 'name' | 'display_name'>
   list: InfiniteListResult<Source>
+  /** Replaces the default empty-state text. */
+  emptyDescription?: string
+  /** Shows the service each source belongs to (product pages). */
+  showService?: boolean
 }
 
-/** The service's log sources: what you can do with each, its health, and a manual re-check. */
-export default function SourcesTab({ service, list }: Props) {
+/** A service's or product's log sources: what you can do with each, its health, and a manual re-check. */
+export default function SourcesTab({ owner, list, emptyDescription, showService }: Props) {
   const caps = useCapabilities()
   const toast = useToast()
   const [selected, setSelected] = useState<Set<string>>(new Set())
@@ -69,7 +74,7 @@ export default function SourcesTab({ service, list }: Props) {
       <EmptyState
         icon={<Layers />}
         title="No log sources yet"
-        description={`${service.display_name || service.name} doesn't have any sources you can see. Sources come from connections and agents, or can be added by hand.`}
+        description={emptyDescription ?? `${owner.display_name || owner.name} doesn't have any sources you can see. Sources come from connections and agents, or can be added by hand.`}
         action={caps.canCreateSources ? <ButtonLink to="/fleet?tab=sources">Add a source</ButtonLink> : undefined}
       />
     )
@@ -119,6 +124,8 @@ export default function SourcesTab({ service, list }: Props) {
                 </div>
                 <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-fg-muted">
                   <span>{sourceKindName(src.kind)}</span>
+                  {where(src) && <><span aria-hidden>·</span><span>{where(src)}</span></>}
+                  {showService && src.effective_labels['avalok.io/service'] && <><span aria-hidden>·</span><span>service {src.effective_labels['avalok.io/service']}</span></>}
                   <span aria-hidden>·</span>
                   <span>{src.origin}</span>
                   {src.status.checked_at && <><span aria-hidden>·</span><span>checked {formatRelative(src.status.checked_at)}</span></>}
@@ -165,4 +172,11 @@ export default function SourcesTab({ service, list }: Props) {
       )}
     </div>
   )
+}
+
+/** Where a source lives: its cluster or server connection or agent, plus the namespace. */
+function where(src: Source): string {
+  const place = src.effective_labels['avalok.io/connection'] ?? src.effective_labels['avalok.io/agent'] ?? ''
+  const ns = src.effective_labels['avalok.io/namespace']
+  return ns ? `${place} › ${ns}` : place
 }

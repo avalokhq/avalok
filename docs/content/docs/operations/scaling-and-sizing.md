@@ -50,7 +50,7 @@ Treat these as starting points and adjust them using the [metrics]({{< relref "/
 | Organisation, HA required | up to ~300 | `distributed` | api 2–10 (default HPA), 3 hubs with a 2Gi limit, 2 workers | Managed (RDS, Flexible Server, Cloud SQL) or CloudNativePG |
 | Large | 300+ | `distributed` | Add hubs: roughly one per 150–200 watched sources at the default buffers | Managed, 4 vCPU |
 
-The v2 design load test runs 100 concurrent users and 300 active sources at 50,000 lines per second in total. It uses 3 api and 3 hub pods of about 1 vCPU / 1 GB each.
+The design load test runs 100 concurrent users and 300 active sources at 50,000 lines per second in total. It uses 3 api and 3 hub pods of about 1 vCPU / 1 GB each.
 
 To change the `allInOne` resources:
 

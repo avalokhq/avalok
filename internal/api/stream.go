@@ -29,7 +29,6 @@ const (
 	wsWriteTimeout = 10 * time.Second
 	wsOutBuffer    = 1024
 	wsMaxHistory   = 5000
-	wsPendingMax   = 20000 // lines buffered per subscription while its snapshot is loading
 )
 
 // ---- registry ----
@@ -194,22 +193,24 @@ type wsConn struct {
 	closed   atomic.Bool
 }
 
+// wsSub is one subscription. Its hub attachment delivers events on a goroutine of its own, so
+// a slow browser is handled by waiting (backpressure) rather than dropping lines: the hub keeps
+// this viewer's place in its ring buffer and only reports a gap if the viewer falls further
+// behind than the ring holds.
 type wsSub struct {
 	id       string
 	source   *model.Source
 	path     string
+	ctx      context.Context
 	cancel   context.CancelFunc
 	detach   func()
 	released atomic.Bool
+	// ready is closed once the snapshot is sent; live events wait for it.
+	ready chan struct{}
 
-	mu          sync.Mutex
-	ready       bool
-	pending     []hub.Event
-	pendingLn   int
-	pendingDrop uint64
-	nextSeq     uint64
-	sentEnd     bool
-	dropped     uint64 // lines not delivered because the client was slow
+	mu      sync.Mutex
+	nextSeq uint64 // next expected seq; 0 = accept whatever comes next
+	sentEnd bool
 }
 
 func (s *Server) stream(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -252,6 +253,21 @@ func (c *wsConn) close(code websocket.StatusCode, reason string) {
 	c.cancel()
 	if c.ws != nil {
 		_ = c.ws.Close(code, reason)
+	}
+}
+
+// sendWait queues a frame, waiting as long as it takes for room (the writer closes the socket
+// if the browser stops reading, which ends ctx). Used for everything a subscription delivers.
+func (c *wsConn) sendWait(ctx context.Context, f frame) bool {
+	b, err := json.Marshal(f)
+	if err != nil || c.closed.Load() {
+		return false
+	}
+	select {
+	case c.out <- b:
+		return true
+	case <-ctx.Done():
+		return false
 	}
 }
 
@@ -423,7 +439,7 @@ func (c *wsConn) subscribe(m clientMsg) {
 		history = max(0, min(history, wsMaxHistory))
 	}
 	subCtx, subCancel := context.WithCancel(c.ctx)
-	sub := &wsSub{id: m.Sub, source: src, path: strings.TrimSpace(m.Path), cancel: subCancel}
+	sub := &wsSub{id: m.Sub, source: src, path: strings.TrimSpace(m.Path), ctx: subCtx, cancel: subCancel, ready: make(chan struct{})}
 	c.mu.Lock()
 	c.subs[m.Sub] = sub
 	c.mu.Unlock()
@@ -466,51 +482,44 @@ func (c *wsConn) subscribe(m clientMsg) {
 	}()
 }
 
-// deliverSnapshot sends the attach snapshot, then flushes events buffered meanwhile.
+// deliverSnapshot sends the attach snapshot, then lets live events through.
 func (c *wsConn) deliverSnapshot(sub *wsSub, res *hub.AttachResult, live bool) {
+	ctx := sub.ctx
 	if res.Gap > 0 {
-		c.sendFrame(frame{Type: "skipped", Sub: sub.id, Count: res.Gap, Reason: "resume_gap"}, true)
+		c.sendWait(ctx, frame{Type: "skipped", Sub: sub.id, Count: res.Gap, Reason: "resume_gap"})
 	}
 	if len(res.Lines) > 0 {
-		c.sendFrame(frame{Type: "lines", Sub: sub.id, Seq: res.Seq, Lines: res.Lines}, true)
+		c.sendWait(ctx, frame{Type: "lines", Sub: sub.id, Seq: res.Seq, Lines: res.Lines})
 	}
 	if res.State != "" {
-		c.sendFrame(frame{Type: "status", Sub: sub.id, State: res.State, Message: res.Message}, true)
+		c.sendWait(ctx, frame{Type: "status", Sub: sub.id, State: res.State, Message: res.Message})
 	}
 	sub.mu.Lock()
-	defer sub.mu.Unlock()
 	sub.nextSeq = res.NextSeq
 	if live || res.Warm {
 		sub.sentEnd = true
-		c.sendFrame(frame{Type: "history_end", Sub: sub.id}, true)
+		c.sendWait(ctx, frame{Type: "history_end", Sub: sub.id})
 	}
-	if sub.pendingDrop > 0 {
-		c.sendFrame(frame{Type: "skipped", Sub: sub.id, Count: sub.pendingDrop, Reason: "slow_client"}, true)
-	}
-	for _, ev := range sub.pending {
-		c.forward(sub, ev)
-	}
-	sub.pending, sub.pendingLn, sub.pendingDrop, sub.ready = nil, 0, 0, true
+	sub.mu.Unlock()
+	close(sub.ready)
 }
 
+// onEvent runs on the attachment's delivery goroutine. Blocking here only holds up this
+// subscription; the hub keeps its place.
 func (c *wsConn) onEvent(sub *wsSub, ev hub.Event) {
-	sub.mu.Lock()
-	defer sub.mu.Unlock()
-	if !sub.ready {
-		if ev.Type == hub.EvLines && sub.pendingLn+len(ev.Lines) > wsPendingMax {
-			sub.pendingDrop += uint64(len(ev.Lines))
-			telemetry.WSDroppedLines.Add(float64(len(ev.Lines)))
-			return
-		}
-		sub.pendingLn += len(ev.Lines)
-		sub.pending = append(sub.pending, ev)
+	select {
+	case <-sub.ready:
+	case <-sub.ctx.Done():
 		return
 	}
+	sub.mu.Lock()
+	defer sub.mu.Unlock()
 	c.forward(sub, ev)
 }
 
 // forward converts a hub event to frames. Called with sub.mu held.
 func (c *wsConn) forward(sub *wsSub, ev hub.Event) {
+	ctx := sub.ctx
 	switch ev.Type {
 	case hub.EvLines:
 		lines, seq := ev.Lines, ev.Seq
@@ -521,30 +530,32 @@ func (c *wsConn) forward(sub *wsSub, ev hub.Event) {
 			}
 			lines, seq = lines[skip:], sub.nextSeq
 		}
+		if sub.nextSeq > 0 && seq > sub.nextSeq {
+			// The hub reports gaps itself, so this should not happen; never hide one if it does.
+			gap := seq - sub.nextSeq
+			telemetry.WSDroppedLines.Add(float64(gap))
+			c.sendWait(ctx, frame{Type: "skipped", Sub: sub.id, Count: gap, Reason: hub.ReasonTooFarBehind})
+		}
 		sub.nextSeq = seq + uint64(len(lines))
-		if sub.dropped > 0 {
-			if !c.sendFrame(frame{Type: "skipped", Sub: sub.id, Count: sub.dropped, Reason: "slow_client"}, false) {
-				sub.dropped += uint64(len(lines))
-				telemetry.WSDroppedLines.Add(float64(len(lines)))
-				return
-			}
-			sub.dropped = 0
-		}
-		if !c.sendFrame(frame{Type: "lines", Sub: sub.id, Seq: seq, Lines: lines}, false) {
-			sub.dropped += uint64(len(lines))
-			telemetry.WSDroppedLines.Add(float64(len(lines)))
-		}
+		c.sendWait(ctx, frame{Type: "lines", Sub: sub.id, Seq: seq, Lines: lines})
 	case hub.EvHistoryEnd:
 		if !sub.sentEnd {
 			sub.sentEnd = true
-			c.sendFrame(frame{Type: "history_end", Sub: sub.id}, true)
+			c.sendWait(ctx, frame{Type: "history_end", Sub: sub.id})
 		}
 	case hub.EvStatus:
-		c.sendFrame(frame{Type: "status", Sub: sub.id, State: ev.State, Message: ev.Message}, true)
+		c.sendWait(ctx, frame{Type: "status", Sub: sub.id, State: ev.State, Message: ev.Message})
 	case hub.EvSkipped:
-		c.sendFrame(frame{Type: "skipped", Sub: sub.id, Count: ev.Count, Reason: firstNonEmpty(ev.Reason, "slow_client")}, true)
+		reason := firstNonEmpty(ev.Reason, hub.ReasonTooFarBehind)
+		if reason == hub.ReasonTooFarBehind {
+			telemetry.WSDroppedLines.Add(float64(ev.Count))
+			sub.nextSeq += ev.Count // the next line follows the gap
+		} else if sub.nextSeq > 0 {
+			sub.nextSeq = 0 // resumed on another hub: lines are numbered afresh, take the next as is
+		}
+		c.sendWait(ctx, frame{Type: "skipped", Sub: sub.id, Count: ev.Count, Reason: reason})
 	case hub.EvClosed:
-		c.sendFrame(frame{Type: "closed", Sub: sub.id, Reason: firstNonEmpty(ev.Reason, "source_deleted")}, true)
+		c.sendWait(ctx, frame{Type: "closed", Sub: sub.id, Reason: firstNonEmpty(ev.Reason, "source_deleted")})
 		go c.dropSub(sub)
 	}
 }

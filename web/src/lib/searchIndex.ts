@@ -28,6 +28,7 @@ const setting = (key: string, title: string, keywords: string): StaticEntry => (
 })
 
 export const STATIC_ENTRIES: StaticEntry[] = [
+  { id: 'products', title: 'Products', section: 'Pages', to: '/products', keywords: 'product project application namespace group container', kind: 'page' },
   { id: 'catalog', title: 'Catalog', section: 'Pages', to: '/', keywords: 'home services', kind: 'page' },
   { id: 'tail', title: 'Live tail', section: 'Pages', to: '/tail', keywords: 'stream follow logs', kind: 'page' },
   { id: 'files', title: 'Browse files', section: 'Pages', to: '/files', keywords: 'archive object storage s3 read download search grep', kind: 'page' },

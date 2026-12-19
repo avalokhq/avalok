@@ -54,7 +54,7 @@ Subscribe fields:
 | `subscribed` | `sub`, `source` (`id`, `name`, `kind`) | The subscription is active. |
 | `lines` | `sub`, `seq`, `lines` | A batch of lines. `seq` grows with each batch; keep the last one for `resume_from`. |
 | `history_end` | `sub` | All history lines are sent; what follows is live. |
-| `skipped` | `sub`, `count`, `reason` | Lines were dropped: `slow_client` (you read too slowly) or `resume_gap` (the gap after a reconnect was longer than the buffer). |
+| `skipped` | `sub`, `count`, `reason` | Lines you will not get, because they left the source's buffer (`hub.buffer_lines`) before you read them: `too_far_behind` (you read more slowly than the source writes, for longer than the buffer covers) or `resume_gap` (you were disconnected for longer than the buffer covers). A slow reader is otherwise never dropped from: the server waits for you and you get every line, just later. `count` is 0 when unknown (the stream moved to another hub). |
 | `status` | `sub`, `state`, `message` | The source's state changed, for example a pod restart or "waiting for X to exist". |
 | `error` | `sub`, `code`, `message` | The subscription failed. See [Errors](#errors). |
 | `closed` | `sub`, `reason` | The subscription ended: `unsubscribed`, `access_revoked` or `source_deleted`. |

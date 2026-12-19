@@ -464,6 +464,25 @@ func (s *Server) importSources(w http.ResponseWriter, r *http.Request, rc *reqCt
 		}
 		return err
 	}
+	return s.importItems(w, r, rc, "connection", c.ID, c.Name, func(src *model.Source) { src.ConnectionID = c.ID })
+}
+
+// importAgentSources adds sources picked from an agent's explore view (POST /agents/{id}/import).
+func (s *Server) importAgentSources(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	if err := requireFleetView(rc); err != nil {
+		return err
+	}
+	a, err := s.agentByID(r.Context(), r.PathValue("id"))
+	if err != nil {
+		return err
+	}
+	return s.importItems(w, r, rc, "agent", a.ID, a.Name, func(src *model.Source) { src.AgentID = a.ID })
+}
+
+// importItems creates the sources in the request body, each read through the connection or
+// agent that setOrigin assigns. Items that fail validation or permission checks are skipped
+// and reported, not fatal.
+func (s *Server) importItems(w http.ResponseWriter, r *http.Request, rc *reqCtx, targetType, targetID, targetName string, setOrigin func(*model.Source)) error {
 	var body struct {
 		Items          []model.Source `json:"items"`
 		ServiceID      string         `json:"service_id"`
@@ -490,7 +509,8 @@ func (s *Server) importSources(w http.ResponseWriter, r *http.Request, rc *reqCt
 	services := map[string]string{}
 	for _, it := range body.Items {
 		src := it
-		src.ID, src.AgentID, src.ConnectionID = "", "", c.ID
+		src.ID, src.AgentID, src.ConnectionID = "", "", ""
+		setOrigin(&src)
 		src.Origin = model.OriginManual
 		src.Name = toName(src.Name)
 		src.Labels = src.Labels.Merge(body.Labels)
@@ -543,7 +563,7 @@ func (s *Server) importSources(w http.ResponseWriter, r *http.Request, rc *reqCt
 		}
 		created++
 	}
-	s.audit(r, rc, model.AuditCreate, "connection", c.ID, c.Name, "success", map[string]any{"imported": created, "skipped": len(skipped)})
+	s.audit(r, rc, model.AuditCreate, targetType, targetID, targetName, "success", map[string]any{"imported": created, "skipped": len(skipped)})
 	return ok(w, map[string]any{"created": created, "skipped": len(skipped), "skipped_items": skipped})
 }
 

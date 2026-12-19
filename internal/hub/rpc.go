@@ -418,12 +418,13 @@ func (s *remoteStream) Close() {
 // ---- streams ----
 
 // Attach implements Streams for api pods: subscribe to the broker subject, fetch the snapshot
-// from the owner hub, then deliver broker events after the snapshot. A watchdog re-attaches
-// to a new owner when the hub disappears.
+// from the owner hub, then deliver broker events after the snapshot. Lines the broker or the
+// local queue lost are fetched again from the owner hub's ring (catchUp), and a watchdog
+// re-attaches to a new owner when the hub disappears.
 func (rm *Remote) Attach(ctx context.Context, req AttachRequest, fn func(Event)) (*AttachResult, func(), error) {
 	key := UpstreamKey(req.Source.ID, req.Path)
 	a := &attachment{rm: rm, key: key, req: req, fn: fn, stop: make(chan struct{})}
-	a.sub = newSubscriber(a.deliver, nil)
+	a.sub = newSubscriber(a.deliver)
 	bsub, err := rm.broker.Subscribe(subjectFor(key), func(data []byte) {
 		var ev Event
 		if json.Unmarshal(data, &ev) == nil {
@@ -435,7 +436,7 @@ func (rm *Remote) Attach(ctx context.Context, req AttachRequest, fn func(Event))
 		return nil, nil, err
 	}
 	a.bsub = bsub
-	res, err := a.attach(ctx)
+	res, err := a.attach(ctx, req)
 	if err != nil {
 		bsub.Unsubscribe()
 		a.sub.close()
@@ -460,13 +461,13 @@ type attachment struct {
 	nextSeq uint64 // events below this were covered by the snapshot / already delivered
 }
 
-func (a *attachment) attach(ctx context.Context) (*AttachResult, error) {
-	owner, err := a.rm.ownerOf(ctx, a.key, a.req.Source.AgentID)
+func (a *attachment) attach(ctx context.Context, req AttachRequest) (*AttachResult, error) {
+	owner, err := a.rm.ownerOf(ctx, a.key, req.Source.AgentID)
 	if err != nil {
 		return nil, err
 	}
 	var res AttachResult
-	if err := a.rm.post(ctx, owner.Addr, "/internal/v1/streams/attach", a.req, &res); err != nil {
+	if err := a.rm.post(ctx, owner.Addr, "/internal/v1/streams/attach", req, &res); err != nil {
 		return nil, err
 	}
 	a.mu.Lock()
@@ -482,14 +483,26 @@ func (a *attachment) attach(ctx context.Context) (*AttachResult, error) {
 	return &res, nil
 }
 
+// deliver runs on the subscriber goroutine only, so everything a viewer gets is in order.
 func (a *attachment) deliver(ev Event) {
-	if ev.Type == EvLines {
+	switch ev.Type {
+	case evResync:
+		a.catchUp(ev.Reason == resyncMoved)
+		return
+	case EvLines:
 		a.mu.Lock()
 		next := a.nextSeq
+		a.mu.Unlock()
+		if ev.Seq > next {
+			// Lines between next and ev.Seq never arrived (broker or queue overflow): fetch them.
+			a.catchUp(false)
+		}
+		a.mu.Lock()
+		next = a.nextSeq
 		end := ev.Seq + uint64(len(ev.Lines))
 		if end <= next {
 			a.mu.Unlock()
-			return // covered by the snapshot
+			return // already delivered
 		}
 		if ev.Seq < next {
 			ev.Lines = ev.Lines[next-ev.Seq:]
@@ -501,7 +514,54 @@ func (a *attachment) deliver(ev Event) {
 	a.fn(ev)
 }
 
-// watch re-attaches when the owner hub stops serving this upstream.
+// resyncMoved marks an evResync sent by the watchdog after the owner hub went away.
+const resyncMoved = "moved"
+
+// catchUp fetches every line from nextSeq on from the owner hub's ring and delivers it. Lines
+// already evicted from the ring are reported as skipped; that is the only loss. On failure
+// nothing is skipped: the next line event (or watchdog tick) tries again.
+func (a *attachment) catchUp(moved bool) {
+	a.mu.Lock()
+	req := a.req
+	req.ResumeFrom, req.History, req.Live = a.nextSeq, 0, false
+	a.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	snap, err := a.attach(ctx, req)
+	cancel()
+	if err != nil {
+		a.rm.log.Debug("catch-up failed", "key", a.key, "error", err)
+		if moved {
+			a.fn(Event{Type: EvStatus, Key: a.key, State: StateError, Message: err.Error()})
+		}
+		return
+	}
+	reason := ReasonTooFarBehind
+	if moved {
+		reason = "resume_gap"
+	}
+	if snap.Gap > 0 {
+		count := snap.Gap
+		if moved {
+			count = 0 // the new hub numbers lines afresh, so how many were missed is unknown
+		}
+		a.fn(Event{Type: EvSkipped, Key: a.key, Count: count, Reason: reason})
+	}
+	for lines, seq := snap.Lines, snap.Seq; len(lines) > 0; {
+		n := min(len(lines), followBatch)
+		a.fn(Event{Type: EvLines, Key: a.key, Seq: seq, Lines: lines[:n]})
+		lines, seq = lines[n:], seq+uint64(n)
+	}
+	if moved {
+		state := snap.State
+		if state == "" {
+			state = StateLive
+		}
+		a.fn(Event{Type: EvStatus, Key: a.key, State: state, Message: snap.Message})
+	}
+}
+
+// watch re-attaches when the owner hub stops serving this upstream. The re-attach itself runs
+// on the delivery goroutine (evResync) so it can't interleave with broker events.
 func (a *attachment) watch() {
 	t := time.NewTicker(20 * time.Second)
 	defer t.Stop()
@@ -524,28 +584,7 @@ func (a *attachment) watch() {
 			continue
 		}
 		a.sub.offer(Event{Type: EvStatus, Key: a.key, State: StateReconnecting, Message: "moving to another hub"})
-		a.mu.Lock()
-		req := a.req
-		req.ResumeFrom, req.History, req.Live = a.nextSeq, 0, false
-		a.mu.Unlock()
-		ctx, cancel = context.WithTimeout(context.Background(), 30*time.Second)
-		snap, err := a.attach(ctx)
-		cancel()
-		if err != nil {
-			a.sub.offer(Event{Type: EvStatus, Key: a.key, State: StateError, Message: err.Error()})
-			continue
-		}
-		if snap.Gap > 0 || req.ResumeFrom < snap.Seq {
-			a.sub.offer(Event{Type: EvSkipped, Key: a.key, Count: snap.Gap, Reason: "resume_gap"})
-		}
-		if len(snap.Lines) > 0 {
-			a.fn(Event{Type: EvLines, Key: a.key, Seq: snap.Seq, Lines: snap.Lines})
-		}
-		state := snap.State
-		if state == "" {
-			state = StateLive
-		}
-		a.sub.offer(Event{Type: EvStatus, Key: a.key, State: state, Message: snap.Message})
+		a.sub.offer(Event{Type: evResync, Key: a.key, Reason: resyncMoved})
 	}
 }
 

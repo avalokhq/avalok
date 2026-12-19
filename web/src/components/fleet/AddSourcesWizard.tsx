@@ -5,7 +5,7 @@ import { invalidate, useQuery } from '../../lib/query'
 import { plural } from '../../lib/format'
 import { sourceKindName } from '../../lib/providers'
 import { cn } from '../../lib/cn'
-import type { Connection, ExploreItem, Service } from '../../lib/types'
+import type { Agent, Connection, ExploreItem, Service } from '../../lib/types'
 import Modal from '../ui/Modal'
 import Button from '../ui/Button'
 import Checkbox, { Radio } from '../ui/Checkbox'
@@ -32,11 +32,36 @@ const STEPS: { id: Step; label: string }[] = [
   { id: 'review', label: 'Review' },
 ]
 
+/** Where the sources are read from: a connection, or an agent on a server or in a cluster. */
+export type SourceOrigin = { type: 'connection'; connection: Connection } | { type: 'agent'; agent: Agent }
+
+function originOf(o: SourceOrigin) {
+  if (o.type === 'agent') {
+    const a = o.agent
+    return {
+      id: a.id, name: a.name, icon: a.mode === 'cluster' ? 'kubernetes' : 'agent', key: 'agents',
+      explore: (path: string) => api.exploreAgent(a.id, path),
+      import: (body: ImportBody) => api.importFromAgent(a.id, body),
+      emptyHint: "This location has nothing the agent's allow-list lets it read. Go back up a level, or widen allow in the agent's config file.",
+    }
+  }
+  const c = o.connection
+  return {
+    id: c.id, name: c.name, icon: c.kind, key: 'connections',
+    explore: (path: string) => api.exploreConnection(c.id, path),
+    import: (body: ImportBody) => api.importFromConnection(c.id, body),
+    emptyHint: "This location has no logs Avalok can read. Go back up a level or check the connection's permissions.",
+  }
+}
+
+type ImportBody = Parameters<typeof api.importFromConnection>[1]
+
 /**
- * "Add sources" from a connection: browse what it can see (GET /explore), tick the logs you want,
- * choose how to group them into services, then import them in one call.
+ * "Add sources" from a connection or agent: browse what it can see (GET /explore), tick the logs
+ * you want, choose how to group them into services, then import them in one call.
  */
-export default function AddSourcesWizard({ connection, onClose }: { connection: Connection; onClose: () => void }) {
+export default function AddSourcesWizard({ origin: from, onClose }: { origin: SourceOrigin; onClose: () => void }) {
+  const origin = originOf(from)
   const toast = useToast()
   const newNameId = useId()
   const [step, setStep] = useState<Step>('pick')
@@ -49,7 +74,7 @@ export default function AddSourcesWizard({ connection, onClose }: { connection: 
   const [importError, setImportError] = useState<unknown>(null)
 
   const path = crumbs.length ? crumbs[crumbs.length - 1].path : ''
-  const level = useQuery(['connections', connection.id, 'explore', path], () => api.exploreConnection(connection.id, path), { staleMs: 60_000 })
+  const level = useQuery([origin.key, origin.id, 'explore', path], () => origin.explore(path), { staleMs: 60_000 })
   const items = level.data ?? []
   const leaves = items.filter(i => i.leaf)
   const selectedList = Object.values(selected)
@@ -85,7 +110,7 @@ export default function AddSourcesWizard({ connection, onClose }: { connection: 
       let serviceId: string | undefined
       if (dest === 'existing') serviceId = service?.id
       if (dest === 'new') serviceId = (await api.createService({ name: newName.trim() })).id
-      const res = await api.importFromConnection(connection.id, {
+      const res = await origin.import({
         items: selectedList.map(i => i.suggested ?? { name: i.name }),
         service_id: serviceId,
         create_services: dest === 'per-item' || undefined,
@@ -122,8 +147,8 @@ export default function AddSourcesWizard({ connection, onClose }: { connection: 
 
   return (
     <Modal
-      title={`Add sources from ${connection.name}`}
-      description="Pick the logs Avalok should read from this connection. Each one becomes a source you can tail, search and share."
+      title={`Add sources from ${origin.name}`}
+      description={`Pick the logs Avalok should read from this ${from.type}. Each one becomes a source you can tail, search and share.`}
       size="xl"
       dismissible={false}
       onClose={onClose}
@@ -151,8 +176,8 @@ export default function AddSourcesWizard({ connection, onClose }: { connection: 
               className={cn('inline-flex cursor-pointer items-center gap-1.5 rounded-control px-1.5 py-0.5 transition-colors hover:bg-hover', crumbs.length === 0 ? 'font-medium text-fg' : 'text-fg-muted')}
               aria-current={crumbs.length === 0 ? 'location' : undefined}
             >
-              <ProviderIcon provider={connection.kind} className="size-3.5" />
-              {connection.name}
+              <ProviderIcon provider={origin.icon} className="size-3.5" />
+              {origin.name}
             </button>
             {crumbs.map((c, i) => (
               <span key={c.path} className="inline-flex items-center gap-1">
@@ -182,7 +207,7 @@ export default function AddSourcesWizard({ connection, onClose }: { connection: 
                 ))}
               </div>
             ) : items.length === 0 ? (
-              <EmptyState compact tone="neutral" icon={<SearchX />} title="Nothing found here" description="This location has no logs Avalok can read. Go back up a level or check the connection's permissions." />
+              <EmptyState compact tone="neutral" icon={<SearchX />} title="Nothing found here" description={origin.emptyHint} />
             ) : (
               <>
                 {leaves.length > 1 && (
@@ -262,7 +287,7 @@ export default function AddSourcesWizard({ connection, onClose }: { connection: 
           )}
           <div className="rounded-card border border-line bg-surface-sunken px-4 py-3 text-sm text-fg-secondary">
             Avalok will add <span className="font-semibold text-fg">{plural(count, 'source')}</span> from{' '}
-            <span className="font-semibold text-fg">{connection.name}</span>{' '}
+            <span className="font-semibold text-fg">{origin.name}</span>{' '}
             {dest === 'per-item' && 'and create a service for each one (or reuse a service with the same name).'}
             {dest === 'existing' && <>to the service <span className="font-semibold text-fg">{service?.display_name || service?.name}</span>.</>}
             {dest === 'new' && <>to a new service named <span className="font-semibold text-fg">{newName.trim()}</span>.</>}
@@ -271,7 +296,7 @@ export default function AddSourcesWizard({ connection, onClose }: { connection: 
           <ul className="max-h-[40vh] divide-y divide-line overflow-auto rounded-card border border-line bg-surface">
             {selectedList.map(i => (
               <li key={i.path} className="flex items-center gap-3 px-3 py-2">
-                <ProviderIcon provider={i.suggested?.kind ?? connection.kind} />
+                <ProviderIcon provider={i.suggested?.kind ?? origin.icon} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-fg">{i.suggested?.name ?? i.name}</span>
                   <span className="block truncate font-mono text-2xs text-fg-muted">{i.path}</span>

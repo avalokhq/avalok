@@ -426,6 +426,12 @@ func (a *Agent) source(ref agentproto.SourceRef) (sources.Source, func(), error)
 	return src, func() {}, nil
 }
 
+// explore lets the UI browse what this agent may read: namespaces and workloads in cluster
+// mode, files, journald units, containers, IIS sites and Event Log channels in VM mode.
 func (a *Agent) explore(ctx context.Context, path string) ([]connector.ExploreItem, error) {
-	return clusterExplore(ctx, a.cfg.Load(), path)
+	cfg := a.cfg.Load()
+	if cfg.ClusterMode() {
+		return clusterExplore(ctx, cfg, path)
+	}
+	return sources.Explore(ctx, &cfg.Allow, path)
 }

@@ -77,14 +77,3 @@ Other built-in protections:
 |---|---|---|
 | Docker or Podman, one command | Evaluation, small teams, a single server | [Quick start]({{< relref "/docs/getting-started/quickstart" >}}), [Docker]({{< relref "/docs/install/docker" >}}), [Podman]({{< relref "/docs/install/podman" >}}) |
 | Helm on Kubernetes | Production, any size | [Kubernetes]({{< relref "/docs/install/kubernetes" >}}), [EKS]({{< relref "/docs/install/eks" >}}), [AKS]({{< relref "/docs/install/aks" >}}) |
-
-## Coming from Avalok v1?
-
-Version 2 is a clean redesign. The following v1 features are **gone**:
-
-- The `avalok tail`, `avalok serve` and `avalok server ...` command-line modes, and the standalone server binary. The server now ships only as a container image.
-- Workspaces and environments. They are replaced by services, sources and labels.
-- Self-registration and the approval flow. Users now sign in with SSO and are created automatically.
-- The YAML config builder. It is replaced by forms in the UI, plus catalog import and export.
-
-You can bring your v1 connections, services and credentials across with the importer. See [Upgrading]({{< relref "/docs/install/upgrading" >}}).

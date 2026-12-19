@@ -12,6 +12,8 @@ import NotFoundPage from './pages/NotFoundPage'
 
 // Heavier pages load on demand.
 const TailPage = lazy(() => import('./pages/TailPage'))
+const ProductsPage = lazy(() => import('./pages/ProductsPage'))
+const ProductPage = lazy(() => import('./pages/ProductPage'))
 const FilesPage = lazy(() => import('./pages/FilesPage'))
 const FleetPage = lazy(() => import('./pages/FleetPage'))
 const AdminPage = lazy(() => import('./pages/AdminPage'))
@@ -35,6 +37,8 @@ export default function App() {
         <Route element={<RequireAccess />}>
           <Route index element={<CatalogPage />} />
           <Route path="/services/:id" element={<ServicePage />} />
+          <Route path="/products" element={<Lazy><ProductsPage /></Lazy>} />
+          <Route path="/products/:id" element={<Lazy><ProductPage /></Lazy>} />
           <Route path="/tail" element={<Lazy><TailPage /></Lazy>} />
           <Route path="/files" element={<Lazy><FilesPage /></Lazy>} />
         </Route>

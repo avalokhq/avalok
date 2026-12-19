@@ -16,6 +16,12 @@ import Disclosure from './Disclosure'
 import RoleTable from './RoleTable'
 import SelectorBuilder from './SelectorBuilder'
 import { draftProblems } from './selector'
+import SegmentedControl from '../ui/SegmentedControl'
+import { SpinnerIcon } from '../ui/Spinner'
+import { useAccessPreview } from './useAccessPreview'
+import { productTitle } from '../../lib/products'
+import { formatCount } from '../../lib/format'
+import type { Product } from '../../lib/types'
 import { draftToBody, newPolicy, teamToDraft, type PolicyDraft, type PolicyRole, type TeamDraft } from './teamDraft'
 
 const ROLE_OPTIONS: { value: PolicyRole; label: string; help: string }[] = [
@@ -30,10 +36,11 @@ interface Props {
   onSaved: (t: Team) => void
 }
 
-function PolicyCard({ policy, index, labelKeys, onChange, onRemove, error }: {
+function PolicyCard({ policy, index, labelKeys, products, onChange, onRemove, error }: {
   policy: PolicyDraft
   index: number
   labelKeys: Record<string, string[]>
+  products: Product[]
   onChange: (p: PolicyDraft) => void
   onRemove: () => void
   error?: string
@@ -56,8 +63,46 @@ function PolicyCard({ policy, index, labelKeys, onChange, onRemove, error }: {
           <Input value={policy.description} onChange={e => onChange({ ...policy, description: e.target.value })} placeholder="e.g. Production payments services" aria-label={`${name} description`} />
         </FormField>
       </div>
-      <SelectorBuilder value={policy.selector} onChange={selector => onChange({ ...policy, selector })} labelKeys={labelKeys} name={name} />
+      <SegmentedControl
+        size="sm"
+        label={`${name} grants on`}
+        className="mb-3"
+        value={policy.target}
+        onChange={target => onChange({ ...policy, target })}
+        options={[
+          { value: 'labels', label: 'Sources matching labels' },
+          { value: 'product', label: 'A product', disabled: products.length === 0 && policy.target !== 'product' },
+        ]}
+      />
+      {policy.target === 'labels' ? (
+        <SelectorBuilder value={policy.selector} onChange={selector => onChange({ ...policy, selector })} labelKeys={labelKeys} name={name} />
+      ) : (
+        <ProductPolicy policy={policy} products={products} name={name} onChange={onChange} />
+      )}
       {error && <p className="mt-2 text-xs text-danger">{error}</p>}
+    </div>
+  )
+}
+
+/** A policy on a product: pick it, and see how many sources that grants today. */
+function ProductPolicy({ policy, products, name, onChange }: { policy: PolicyDraft; products: Product[]; name: string; onChange: (p: PolicyDraft) => void }) {
+  const preview = useAccessPreview({ product_id: policy.product_id })
+  return (
+    <div className="space-y-2">
+      <FormField label="Product" help="Grants the role on every source in the product, including sources added to it later.">
+        <Select value={policy.product_id} onChange={e => onChange({ ...policy, product_id: e.target.value })} aria-label={`${name} product`}>
+          <option value="">Pick a product</option>
+          {products.map(p => <option key={p.id} value={p.id}>{productTitle(p)}</option>)}
+        </Select>
+      </FormField>
+      {policy.product_id && (
+        <p className="flex items-center gap-2 text-xs text-fg-muted" aria-live="polite">
+          {preview.loading && <SpinnerIcon />}
+          {preview.error != null
+            ? <span className="text-danger">{errorMessage(preview.error)}</span>
+            : preview.data && <>Grants on <b className="font-medium text-fg tabular-nums">{formatCount(preview.data.count)}</b> {preview.data.count === 1 ? 'source' : 'sources'} today.</>}
+        </p>
+      )}
     </div>
   )
 }
@@ -66,6 +111,8 @@ function PolicyCard({ policy, index, labelKeys, onChange, onRemove, error }: {
 export default function TeamEditor({ team, onClose, onSaved }: Props) {
   const toast = useToast()
   const labels = useQuery(['labels'], api.labels)
+  const productList = useQuery(['products'], () => api.listProducts())
+  const products = productList.data?.items ?? []
   const users = useQuery(['users', 'suggest'], () => api.listUsers({ limit: 500 }))
   const userList = useMemo<User[]>(() => users.data?.items ?? [], [users.data])
 
@@ -82,7 +129,7 @@ export default function TeamEditor({ team, onClose, onSaved }: Props) {
 
   const fe = error instanceof ApiError ? error.fieldErrors : {}
   const nameError = (nameTouched && !draft.name.trim() ? 'Give the team a name.' : undefined) ?? fieldError(fe, 'name')
-  const hasProblems = draft.policies.some(p => draftProblems(p.selector).length > 0)
+  const hasProblems = draft.policies.some(p => (p.target === 'product' ? !p.product_id : draftProblems(p.selector).length > 0))
   const noWayIn = draft.idp_groups.length === 0 && draft.members.length === 0
 
   // Members display as emails, but the API stores user ids.
@@ -176,7 +223,7 @@ export default function TeamEditor({ team, onClose, onSaved }: Props) {
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
               <h3 className="text-sm font-semibold text-fg">Policies</h3>
-              <p className="mt-0.5 text-xs text-fg-muted">Each policy grants a role on the sources whose labels match its selector. The highest matching role wins.</p>
+              <p className="mt-0.5 text-xs text-fg-muted">Each policy grants a role on the sources whose labels match its selector, or on every source of a product. The highest matching role wins.</p>
             </div>
             <Button variant="secondary" size="sm" leftIcon={<Plus className="size-4" />} onClick={() => setDraft(d => ({ ...d, policies: [...d.policies, newPolicy()] }))}>
               Add policy
@@ -204,9 +251,10 @@ export default function TeamEditor({ team, onClose, onSaved }: Props) {
                 policy={p}
                 index={i}
                 labelKeys={labelKeys}
+                products={products}
                 onChange={setPolicy}
                 onRemove={() => setDraft(d => ({ ...d, policies: d.policies.filter(x => x.uid !== p.uid) }))}
-                error={fieldError(fe, `policies[${i}]`) ?? fieldError(fe, `policies.${i}.selector`) ?? fieldError(fe, `policies.${i}`)}
+                error={fieldError(fe, `policies[${i}]`) ?? fieldError(fe, `policies.${i}.selector`) ?? fieldError(fe, `policies.${i}.product_id`) ?? fieldError(fe, `policies.${i}`)}
               />
             ))
           )}

@@ -67,6 +67,8 @@
   --color-surface-sunken: var(--surface-sunken);
   --color-hover: var(--hover);
   --color-selected: var(--selected);
+  --color-mark: var(--mark);
+  --color-mark-fg: var(--mark-fg);
 
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
@@ -113,6 +115,9 @@ html, html.dark {
   --surface-sunken: #0e1312;
   --hover: #1b2321;
   --selected: #1a2a24;
+  /* Find-in-text match: solid yellow like the browser's Ctrl+F, readable on any row. */
+  --mark: #f5d547;
+  --mark-fg: #111816;
 
   --line: #1f2826;
   --line-strong: #2a3532;
@@ -166,6 +171,8 @@ html.light {
   --surface-sunken: #f1f3f2;
   --hover: #eef1f0;
   --selected: #e8f3ee;
+  --mark: #fde047;
+  --mark-fg: #111816;
 
   --line: #e3e7e5;
   --line-strong: #d3d9d6;
@@ -286,17 +293,6 @@ body {
 }
 
 /* Native <select> with a token-colored chevron (used by ui/Input Select) */
-.select-chevron {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%237c8783' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
-  background-repeat: no-repeat;
-  background-position: right 8px center;
-  background-size: 14px;
-}
-.select-chevron option {
-  background: var(--surface-raised);
-  color: var(--fg);
-}
-
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;
@@ -415,9 +411,50 @@ body {
 .log-surface {
   background: var(--log-bg);
 }
+/* Selected log text uses the primary button green, so a selection reads clearly on dense rows. */
+.log-surface ::selection {
+  background: var(--accent-solid);
+  color: var(--accent-solid-fg);
+}
 
+/* Log views get a big, high-contrast scrollbar so it's easy to find and grab (near-white in dark, near-black in light).
+   The global `*` rule sets scrollbar-width/color, and once those are set Chromium ignores ::-webkit-scrollbar, so
+   reset them here to let the pseudo-elements below apply. Firefox, which has no pseudo-elements, gets the colors. */
+.log-scroll {
+  scrollbar-width: auto;
+  scrollbar-color: auto;
+}
 .log-scroll::-webkit-scrollbar {
-  width: 12px;
+  width: 16px;
+  height: 16px;
+}
+.log-scroll::-webkit-scrollbar-track {
+  background: var(--surface-sunken);
+  border-left: 1px solid var(--line);
+}
+.log-scroll::-webkit-scrollbar-track:horizontal {
+  border-left: 0;
+  border-top: 1px solid var(--line);
+}
+.log-scroll::-webkit-scrollbar-thumb {
+  min-height: 48px;
+  background: var(--fg-secondary);
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: padding-box;
+}
+.log-scroll::-webkit-scrollbar-thumb:hover,
+.log-scroll::-webkit-scrollbar-thumb:active {
+  background: var(--fg);
+  background-clip: padding-box;
+}
+.log-scroll::-webkit-scrollbar-corner {
+  background: var(--surface-sunken);
+}
+@supports not selector(::-webkit-scrollbar) {
+  .log-scroll {
+    scrollbar-color: var(--fg-secondary) var(--surface-sunken);
+  }
 }
 
 /* Row separation in the log table: hairline divider plus zebra stripe. In the components

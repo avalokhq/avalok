@@ -106,14 +106,41 @@ The **Who** column shows the minimum access. "Viewer", "Operator" and "Editor" m
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `GET /api/v1/services` | Viewer | List services. Filters: `q`, `label=key=value` (repeatable). |
+| `GET /api/v1/services` | Viewer | List services. Filters: `q`, `label=key=value` (repeatable), `group=key=value` (services with a source labelled `key=value`; `key=` for sources without the key). |
+| `GET /api/v1/services/groups` | Viewer | Count services per label value for the grouped catalog: `by=product`, optional `then=env`, plus the list filters. `by=avalok.io/product` groups by product (value = product name, `""` = no product). |
 | `POST /api/v1/services` | Editor | Create a service. |
 | `GET`, `PATCH`, `DELETE /api/v1/services/{id}` | Viewer / Editor / Editor | Read, change or delete a service. |
 | `GET /api/v1/labels` | Signed in | Known label keys, for filters. |
-| `GET /api/v1/sources` | Viewer | List sources. Filters: `q`, `service_id`, `connection_id`, `agent_id`, `kind`, `health`, `browsable=true`, `label=`. |
+| `GET /api/v1/sources` | Viewer | List sources. Filters: `q` (source or service name), `service_id`, `connection_id`, `agent_id`, `kind`, `health`, `browsable=true`, `label=`, `product=<id>` (members of a product). `sort=service` groups by service name (sources without a service last), then name. |
 | `POST /api/v1/sources` | Editor | Create a source: `name`, `kind`, `service_id`, `connection_id` or `agent_id`, `config`, `labels`. |
 | `GET`, `PATCH`, `DELETE /api/v1/sources/{id}` | Viewer / Editor / Editor | Read, change or delete a source. |
 | `POST /api/v1/sources/{id}/check` | Viewer | Check that the source works now. |
+
+`GET /api/v1/services` also takes `product=<id>` (services with a source in the product; `source_count` then counts only those) and `group=avalok.io/product=<name>`.
+
+### Products
+
+| Method and path | Who | What it does |
+|---|---|---|
+| `GET /api/v1/products` | Signed in | Products you can see (a visible source, or one of your teams owns it), with `stats` over the sources you can see: `sources`, `services`, `kinds`, `health`. Filter: `q`. |
+| `POST /api/v1/products` | Admin | Create a product: `name`, optional `display_name`, `description`, `labels`, `owner_teams` (team ids), `rules`. |
+| `GET /api/v1/products/{id}` | Viewer of a member, or owner | A product with its `rules` (each with `matches` and `target_name`), `stats` and `can_edit`. |
+| `PATCH /api/v1/products/{id}` | Admin or owner team | Change fields and replace `rules`. Only admins rename or change `owner_teams`; owners can only add rules covering sources they're editors of, and no `labels` rules. Supports `If-Match`. |
+| `DELETE /api/v1/products/{id}` | Admin | Delete a product and the policies that grant access through it. Sources are untouched. |
+| `POST /api/v1/products/preview` | Signed in | `{"rules": [...]}` → `{count, sample}` of the sources you can see that the rules match. |
+
+A rule is `{"kind": ..., ...}`, one of:
+
+| `kind` | Fields | Matches |
+|---|---|---|
+| `namespace` | `connection_id` or `agent_id`, `namespace` | Workloads in that namespace of that cluster |
+| `connection` | `connection_id` | Every source of the connection |
+| `agent` | `agent_id` | Every source of the agent |
+| `service` | `service_id` | Every source of the service |
+| `source` | `source_id` | One source |
+| `labels` | `selector` (not empty) | Sources whose effective labels match |
+
+All kinds take an optional `note`.
 
 Source kinds: `k8s-workload`, `object-prefix`, `file`, `journald`, `docker`, `containerd`, `iis`, `eventlog`.
 
@@ -143,7 +170,8 @@ Only for sources with files (`object-prefix`, `file`, `iis`).
 | `GET /api/v1/agents`, `GET /api/v1/agents/{id}` | Signed in | List and read agents. |
 | `PATCH`, `DELETE /api/v1/agents/{id}` | Admin | Rename or relabel, or delete. |
 | `POST /api/v1/agents/{id}/revoke` | Admin | Revoke the agent's secret. It disconnects and can't reconnect. |
-| `GET /api/v1/agents/{id}/explore` | Signed in | Browse what the agent's allow-list permits. |
+| `GET /api/v1/agents/{id}/explore` | Signed in | Browse what the agent's allow-list permits: files, journald units, containers, IIS sites and Event Log channels, or namespaces and workloads in cluster mode. |
+| `POST /api/v1/agents/{id}/import` | Signed in, Editor on the target service | Create sources from explored items, read through this agent. |
 | `GET`, `POST /api/v1/enrollment-tokens` | Admin | List or create enrollment tokens (`ave_...`). |
 | `DELETE /api/v1/enrollment-tokens/{id}` | Admin | Delete a token. Agents already enrolled are not affected. |
 
@@ -156,7 +184,7 @@ All admin-only.
 | `GET /api/v1/users`; `PATCH`, `DELETE /api/v1/users/{id}` | List, change (disable, admin) or delete users. |
 | `GET /api/v1/users/{id}/access` | What a user can see, and why. |
 | `GET /api/v1/users/{id}/sessions`; `DELETE /api/v1/sessions/{id}` | List and end sessions. |
-| `GET`, `POST /api/v1/teams`; `GET`, `PUT`, `DELETE /api/v1/teams/{id}` | Teams, their group mappings and policies. |
+| `GET`, `POST /api/v1/teams`; `GET`, `PUT`, `DELETE /api/v1/teams/{id}` | Teams, their group mappings and policies. A policy has a `selector`, or a `product_id` to grant its role on every source of a product (reads add `product_name`). |
 | `POST /api/v1/access/preview` | Preview the effect of a policy before saving. |
 | `GET`, `POST /api/v1/auth-providers`; `GET`, `PATCH`, `DELETE /api/v1/auth-providers/{id}`; `POST .../{id}/test` | SSO providers. |
 | `GET /api/v1/audit` | Audit events. Filters: `action`, `actor`, `target_id`, `outcome`, `q`. |
@@ -164,7 +192,6 @@ All admin-only.
 | `GET`, `PUT /api/v1/settings` | Runtime settings (session lifetime, idle timeout, default tail lines and so on). |
 | `GET /api/v1/diagnostics` | The checks from **Admin → Diagnostics**. |
 | `GET /api/v1/diagnostics/bundle` | A redacted support bundle (ZIP). See [Support bundle]({{< relref "/docs/troubleshooting/support-bundle" >}}). |
-| `POST /api/v1/import/v1` | Import a v1 config (multipart field `file`). Add `?apply=true` to apply; without it you get a preview. |
 | `GET /api/v1/export` | Export connections, services and sources as JSON. Secrets are not exported. |
 
 ### Agent and sign-in endpoints

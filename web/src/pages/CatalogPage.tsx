@@ -9,6 +9,7 @@ import { ErrorAlert } from '../components/forms/QueryState'
 import CatalogToolbar from '../components/catalog/CatalogToolbar'
 import ServiceList from '../components/catalog/ServiceList'
 import GettingStarted from '../components/catalog/GettingStarted'
+import GroupedCatalog from '../components/catalog/GroupedCatalog'
 import { api } from '../lib/api'
 import { useInfiniteList } from '../lib/query'
 import { useCatalogFilters, toggleLabel } from '../lib/catalogFilters'
@@ -25,8 +26,10 @@ export default function CatalogPage() {
   const { layout, changeLayout } = useLayoutToggle('avalok-catalog-layout')
   const scrollRef = useRef<HTMLDivElement>(null)
 
+  const grouped = !!filters.group
+  // The grouped view loads its own lists per group.
   const list = useInfiniteList(
-    ['services', filters],
+    grouped ? null : ['services', filters],
     cursor => api.listServices({
       q: filters.q || undefined,
       label: filters.labels.length ? filters.labels : undefined,
@@ -43,7 +46,7 @@ export default function CatalogPage() {
   )
   const clearAll = () => set({ q: '', labels: [], health: '' })
 
-  const emptyCatalog = !list.loading && !list.error && list.items.length === 0 && !active
+  const emptyCatalog = !grouped && !list.loading && !list.error && list.items.length === 0 && !active
 
   return (
     <div ref={scrollRef} className="relative flex-1 overflow-auto">
@@ -65,7 +68,9 @@ export default function CatalogPage() {
           </div>
         )}
 
-        {!emptyCatalog && !list.loading && !list.error && (
+        {grouped && <GroupedCatalog filters={filters} layout={layout} scrollRef={scrollRef} onLabel={onLabel} />}
+
+        {!grouped && !emptyCatalog && !list.loading && !list.error && (
           <div className="mb-2 text-xs text-fg-muted" aria-live="polite">
             {formatCount(list.total)} {list.total === 1 ? 'service' : 'services'}
             {active && ' match these filters'}
@@ -101,7 +106,7 @@ export default function CatalogPage() {
           )
         )}
 
-        {!list.loading && !list.error && list.items.length === 0 && active && (
+        {!grouped && !list.loading && !list.error && list.items.length === 0 && active && (
           <EmptyState
             icon={<SearchX />}
             tone="neutral"

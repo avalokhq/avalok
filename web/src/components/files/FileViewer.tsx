@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
-  ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, Download, FileArchive, FileText, Radio, RefreshCw, WrapText,
+  ALargeSmall, ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, Download, FileArchive, FileText, Radio, RefreshCw, Rows3, WrapText,
 } from 'lucide-react'
 import IconButton from '../ui/IconButton'
+import Popover from '../ui/Popover'
+import Checkbox from '../ui/Checkbox'
+import { TextSizeControl } from '../tail/ViewOptions'
 import ButtonLink from '../ui/ButtonLink'
 import Button from '../ui/Button'
 import Badge from '../ui/Badge'
@@ -15,6 +18,7 @@ import { ErrorAlert } from '../forms/QueryState'
 import { api } from '../../lib/api'
 import { formatBytes, formatCount } from '../../lib/format'
 import { PAGE_LINES, baseName, readBefore, readToLine, type ViewPage } from '../../lib/filePaging'
+import { logTextSize, useTailPrefs } from '../../lib/tailParams'
 import { cn } from '../../lib/cn'
 
 interface Props {
@@ -30,8 +34,6 @@ interface Props {
 type Move = 'first' | 'prev' | 'next' | 'last' | 'reload'
 type Scroll = 'top' | 'bottom' | { index: number }
 
-const ROW_H = 20
-
 /** Pages through one file: starts at the end (or at a search hit), First / Previous / Next / Last. */
 export default function FileViewer({ sourceId, path, line, highlight, canDownload }: Props) {
   const [page, setPage] = useState<ViewPage | null>(null)
@@ -39,6 +41,8 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
   const [busy, setBusy] = useState<Move | 'jump' | null>(line ? 'jump' : 'last')
   const [scanned, setScanned] = useState(0)
   const [wrap, setWrap] = useState(false)
+  // Text size and stripes are shared with live tail, so logs look the same everywhere.
+  const [prefs, setPrefs] = useTailPrefs()
   const [attempt, setAttempt] = useState(0)
   const reqId = useRef(0)
   const scrollTo = useRef<Scroll>('bottom')
@@ -102,6 +106,8 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
     }
   }, [page, sourceId, path])
 
+  const size = logTextSize(prefs.textSize)
+  const ROW_H = size.rowH
   const rows = page?.lines ?? []
   const virtualizer = useVirtualizer({
     count: rows.length,
@@ -109,7 +115,7 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
     estimateSize: () => ROW_H,
     overscan: 30,
   })
-  useEffect(() => { virtualizer.measure() }, [wrap, virtualizer])
+  useEffect(() => { virtualizer.measure() }, [wrap, ROW_H, prefs.lineNumbers, virtualizer])
 
   useLayoutEffect(() => {
     const target = scrollTo.current
@@ -122,7 +128,7 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
 
   const focusIndex = line && page?.startLine ? line - page.startLine : -1
   const name = baseName(path)
-  const gutter = page?.startLine ? String(page.startLine + rows.length).length : 0
+  const gutter = page?.startLine && prefs.lineNumbers ? String(page.startLine + rows.length).length : 0
   const atStart = !!page && page.offset === 0
   const atEnd = !!page && page.eof
   const pct = page && page.size > 0 ? Math.min(100, Math.round((page.next_offset / page.size) * 100)) : 100
@@ -159,6 +165,24 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
           <IconButton label="Last page (end of file)" onClick={() => move('last')} disabled={!page || !!busy}><ArrowDownToLine className="size-4" /></IconButton>
           <span className="mx-1 h-5 w-px bg-line" aria-hidden />
           <IconButton label="Wrap long lines" active={wrap} aria-pressed={wrap} onClick={() => setWrap(w => !w)}><WrapText className="size-4" /></IconButton>
+          <Popover
+            label="Text size"
+            width={220}
+            trigger={({ open, toggle }) => (
+              <IconButton label="Text size and line numbers" active={open} onClick={toggle}><ALargeSmall className="size-4" /></IconButton>
+            )}
+          >
+            {() => (
+              <div className="space-y-3 p-3">
+                <div className="space-y-2">
+                  <div className="text-xs font-medium text-fg-secondary">Text size</div>
+                  <TextSizeControl value={prefs.textSize} onChange={textSize => setPrefs({ textSize })} />
+                </div>
+                <Checkbox className="text-sm" label="Line numbers" checked={prefs.lineNumbers} onChange={lineNumbers => setPrefs({ lineNumbers })} />
+              </div>
+            )}
+          </Popover>
+          <IconButton label="Striped rows" active={prefs.zebra} aria-pressed={prefs.zebra} onClick={() => setPrefs({ zebra: !prefs.zebra })}><Rows3 className="size-4" /></IconButton>
           <IconButton label="Reload this page" onClick={() => move('reload')} disabled={!page || !!busy}>
             {busy && busy !== 'jump' ? <SpinnerIcon /> : <RefreshCw className="size-4" />}
           </IconButton>
@@ -209,14 +233,14 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
           aria-label={`Contents of ${name}`}
           className={cn('log-surface log-scroll min-h-0 flex-1 outline-none', wrap ? 'overflow-y-auto overflow-x-hidden' : 'overflow-auto', busy && 'opacity-60')}
         >
-          <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }} className="min-w-max font-mono text-xs">
+          <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }} className={cn('min-w-max font-mono', size.className)}>
             {virtualizer.getVirtualItems().map(it => (
               <div
                 key={it.key}
                 data-index={it.index}
                 ref={wrap ? virtualizer.measureElement : undefined}
-                style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${it.start}px)`, height: wrap ? undefined : ROW_H }}
-                className={cn('log-row flex items-start gap-3 px-3 leading-5', it.index === focusIndex ? 'bg-accent-soft' : 'hover:bg-hover')}
+                style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${it.start}px)`, height: wrap ? undefined : ROW_H, minHeight: ROW_H, lineHeight: `${ROW_H}px` }}
+                className={cn('log-row flex items-start gap-3 px-3', it.index === focusIndex ? 'bg-accent-soft' : cn('hover:bg-hover', prefs.zebra && it.index % 2 === 1 && 'log-row-alt'))}
               >
                 {gutter > 0 && (
                   <span className="shrink-0 select-none text-right text-fg-faint tabular-nums" style={{ width: `${gutter}ch` }}>
@@ -250,7 +274,7 @@ function Highlighted({ text, re }: { text: string; re?: RegExp }) {
   for (let m = re.exec(text), n = 0; m && n < 200; m = re.exec(text), n++) {
     if (m[0] === '') { re.lastIndex++; continue }
     if (m.index > last) parts.push(text.slice(last, m.index))
-    parts.push(<mark key={m.index} className="rounded-sm bg-warning-soft text-fg">{m[0]}</mark>)
+    parts.push(<mark key={m.index} className="rounded-sm bg-mark text-mark-fg">{m[0]}</mark>)
     last = m.index + m[0].length
   }
   if (last < text.length) parts.push(text.slice(last))

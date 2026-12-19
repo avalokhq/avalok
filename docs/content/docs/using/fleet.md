@@ -31,6 +31,7 @@ Agents are VMs or remote clusters running `avalok-agent`. See [VM agent]({{< rel
 | **Status** | Online (connected now), offline (last seen ...), or **Revoked**. |
 | **Version** | The agent's version. **Update available** when it's older than the server. |
 | Agent details: **Overview, Facts, Allowed paths, Settings** | OS, cloud facts and tags, the allow-list summary the agent reported, and its name and labels. |
+| **Browse & add logs** | Browses what the agent may read (files, journald units, containers, IIS sites, Event Log channels, or namespaces and workloads in cluster mode) and adds the logs you pick as sources. The agent must be online. |
 | **Enroll agents** | Creates an enrollment token and shows the install commands for Linux, Windows, SSM and Azure. |
 | **Revoke** | Disconnects the agent and invalidates its identity immediately. It can't reconnect without enrolling again. |
 | **Delete** | Removes a revoked agent and its record. |
@@ -51,4 +52,4 @@ Editors see the sources their policies cover, and can change those within the sa
 
 ## Export the catalog
 
-Admins can export the catalog (connections without their secrets, services, sources and teams) as YAML with `GET /api/v1/export`, for example to review changes in git. Imports from Avalok v1 are covered in [Upgrading]({{< relref "/docs/install/upgrading" >}}).
+Admins can export the catalog (connections without their secrets, services, sources and teams) as YAML with `GET /api/v1/export`, for example to review changes in git.

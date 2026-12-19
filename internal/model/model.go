@@ -32,6 +32,13 @@ const (
 	LabelAgent      = "avalok.io/agent"
 	LabelNamespace  = "avalok.io/namespace"
 	LabelCluster    = "avalok.io/cluster"
+
+	// Stable IDs, so product rules and policies keep matching across renames and duplicate
+	// names. Hidden from label pickers.
+	LabelSourceID     = "avalok.io/source-id"
+	LabelConnectionID = "avalok.io/connection-id"
+	LabelAgentID      = "avalok.io/agent-id"
+	LabelServiceID    = "avalok.io/service-id"
 )
 
 // Origin records how a catalog entry was created. Discovered and CRD entries are owned by the
@@ -42,7 +49,6 @@ const (
 	OriginManual     Origin = "manual"
 	OriginDiscovered Origin = "discovered"
 	OriginCRD        Origin = "crd"
-	OriginImported   Origin = "imported"
 )
 
 // Health is the last known state of a source, connection or agent.
@@ -112,6 +118,19 @@ type Service struct {
 	Status      Status    `json:"status"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// ServiceGroup is one value of a label in the catalog's grouped view (e.g. product=payments),
+// with how many services have a visible source carrying it. Value "" is the "no value" group.
+type ServiceGroup struct {
+	Value    string         `json:"value"`
+	Count    int            `json:"count"`
+	Children []ServiceGroup `json:"children,omitempty"`
+}
+
+// GroupFilter narrows a service list to one group of the grouped view.
+type GroupFilter struct {
+	Key, Value string
 }
 
 // SourceKind says what a source reads and therefore which config keys apply.
@@ -295,13 +314,17 @@ type Team struct {
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// Policy grants Role on every source whose effective labels match Selector.
+// Policy grants Role on every source whose effective labels match Selector, or, when
+// ProductID is set, on every source of that product (Selector is then empty and ignored).
 type Policy struct {
-	ID          string   `json:"id"`
-	TeamID      string   `json:"team_id"`
-	Role        Role     `json:"role"`
-	Selector    Selector `json:"selector"`
-	Description string   `json:"description,omitempty"`
+	ID        string   `json:"id"`
+	TeamID    string   `json:"team_id"`
+	Role      Role     `json:"role"`
+	Selector  Selector `json:"selector"`
+	ProductID string   `json:"product_id,omitempty"`
+	// ProductName is filled in on reads for display.
+	ProductName string `json:"product_name,omitempty"`
+	Description string `json:"description,omitempty"`
 }
 
 // Selector is a Kubernetes-style label selector. An empty selector matches every source.

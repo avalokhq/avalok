@@ -155,14 +155,13 @@ func (h *Hub) Attach(ctx context.Context, req AttachRequest, fn func(Event)) (*A
 	if err != nil {
 		return nil, nil, err
 	}
-	sub := newSubscriber(fn, &h.metrics)
-	res := u.attach(req, sub)
+	res, f := u.attach(req, fn)
 	h.metrics.Subscribers.Add(1)
 	var once sync.Once
 	return res, func() {
 		once.Do(func() {
-			u.detach(sub)
-			sub.close()
+			u.detach(f)
+			f.close()
 			h.metrics.Subscribers.Add(-1)
 		})
 	}, nil
@@ -177,7 +176,8 @@ func (h *Hub) AttachRemote(req AttachRequest) (*AttachResult, error) {
 	u.mu.Lock()
 	u.leaseUntil = time.Now().Add(leaseTTL)
 	u.mu.Unlock()
-	return u.attach(req, nil), nil
+	res, _ := u.attach(req, nil)
+	return res, nil
 }
 
 // Lease extends leases; returns keys that are not running here (caller must re-attach).
@@ -230,7 +230,7 @@ func (h *Hub) upstreamFor(src *model.Source, path string) (*upstream, error) {
 	u := &upstream{
 		h: h, key: key, subject: subjectFor(key), src: src, path: path,
 		ring:  newRing(h.cfg.BufferLines, h.cfg.BufferBytes, startSeq()),
-		subs:  map[*subscriber]struct{}{},
+		subs:  map[*follower]struct{}{},
 		state: StateConnecting, idleSince: time.Now(),
 		done: make(chan struct{}),
 	}
@@ -297,13 +297,15 @@ type upstream struct {
 	warm       bool
 	state      string
 	message    string
-	subs       map[*subscriber]struct{}
+	subs       map[*follower]struct{}
 	leaseUntil time.Time
 	idleSince  time.Time
 	stopped    bool
 }
 
-func (u *upstream) attach(req AttachRequest, sub *subscriber) *AttachResult {
+// attach returns the snapshot and, when fn is set, starts a follower right after it, so the
+// viewer gets every later line exactly once.
+func (u *upstream) attach(req AttachRequest, fn func(Event)) (*AttachResult, *follower) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	res := &AttachResult{Key: u.key, NextSeq: u.ring.nextSeq, Warm: u.warm, State: u.state, Message: u.message}
@@ -326,15 +328,17 @@ func (u *upstream) attach(req AttachRequest, sub *subscriber) *AttachResult {
 	default:
 		res.Seq = u.ring.nextSeq
 	}
-	if sub != nil {
-		u.subs[sub] = struct{}{}
+	var f *follower
+	if fn != nil {
+		f = newFollower(u, fn, u.ring.nextSeq)
+		u.subs[f] = struct{}{}
 	}
-	return res
+	return res, f
 }
 
-func (u *upstream) detach(sub *subscriber) {
+func (u *upstream) detach(f *follower) {
 	u.mu.Lock()
-	delete(u.subs, sub)
+	delete(u.subs, f)
 	if len(u.subs) == 0 {
 		u.idleSince = time.Now()
 	}
@@ -449,16 +453,23 @@ func (u *upstream) Status(state, message string) {
 	u.fanout(Event{Type: EvStatus, State: state, Message: message})
 }
 
+// fanout tells local followers about ev (lines: wake them to read the ring; others: queue at
+// the current ring position) and publishes it for api replicas.
 func (u *upstream) fanout(ev Event) {
 	ev.Key = u.key
 	u.mu.Lock()
-	subs := make([]*subscriber, 0, len(u.subs))
-	for s := range u.subs {
-		subs = append(subs, s)
+	at := u.ring.nextSeq
+	subs := make([]*follower, 0, len(u.subs))
+	for f := range u.subs {
+		subs = append(subs, f)
 	}
 	u.mu.Unlock()
-	for _, s := range subs {
-		s.offer(ev)
+	for _, f := range subs {
+		if ev.Type == EvLines {
+			f.poke()
+		} else {
+			f.control(at, ev)
+		}
 	}
 	if u.h.publish {
 		u.publish(ev)

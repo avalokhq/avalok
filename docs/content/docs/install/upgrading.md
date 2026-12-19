@@ -1,7 +1,7 @@
 ---
 weight: 270
 title: "Upgrading"
-description: "Upgrade Avalok v2 on Kubernetes, Docker and Podman, and import your Avalok v1 configuration."
+description: "Upgrade Avalok on Kubernetes, Docker and Podman, and upgrade the agents."
 icon: "upgrade"
 ---
 
@@ -71,72 +71,3 @@ Or let `podman auto-update` handle it (see [Podman]({{< relref "/docs/install/po
 
 Agents announce their version. **Fleet → Agents** flags any that are older than the server. Upgrade them by re-running the install one-liner on the host (it upgrades in place and keeps the agent's identity), or with your SSM / Azure Run Command rollout. See [VM agent]({{< relref "/docs/sources/vm-agent" >}}#upgrade-and-uninstall). The server accepts agents with the same protocol version, so you can upgrade the server first and the agents over the following days.
 
----
-
-## Moving from Avalok v1 to v2
-
-Avalok v2 is a new design. There is no in-place upgrade: install v2 next to v1, import your v1 configuration, check it, then retire v1.
-
-### What changes
-
-| v1 | v2 |
-|---|---|
-| `avalok serve` and `avalok tail` on your laptop | Removed. Avalok is always a server. |
-| `avalok server` binary with `server.yaml` | A container image, installed with Helm, Docker or Podman. |
-| Workspaces → environments → targets → services | **Connections**, **sources** and **services**, organised with **labels** (for example `env=prod`). |
-| Path-based scopes per user | **Teams** mapped from IdP groups, with **label-selector policies**. |
-| Username/password, registration and approval | **SSO** (OIDC or SAML) with automatic user creation, plus one local `admin`. |
-| SSH-only access to VMs | The **agent** (outbound only), with SSH/WinRM as a fallback. |
-| YAML config builder | Forms in the UI, plus YAML import and export of the catalog. |
-
-### How v1 maps to v2
-
-| v1 item | Becomes in v2 |
-|---|---|
-| Kubernetes target (kubeconfig) | A `kubernetes` connection in kubeconfig mode |
-| SSH target | An `ssh` connection |
-| WinRM target | A `winrm` connection |
-| S3 / Azure Blob / Azure Files / GCS service | A storage connection plus an `object-prefix` source |
-| Service on a target (docker, file, journalctl, iis, eventlog, containerd) | A source of the same kind on that connection |
-| Workspace name | Label `workspace=<name>` |
-| Environment name | Label `env=<name>` |
-| Managed credentials | Stored, encrypted, on the matching connection |
-| Users, roles, scopes | **Not imported.** Recreate access as teams and policies. |
-| Local Docker / file / journalctl services on the v1 server host | **Not imported.** Install the agent on that host instead. |
-
-### Step 1: Export from v1
-
-Collect your v1 workspace file(s) (`avalok.yaml`) and, for v1 server installs, the `server.yaml` export from the v1 admin page.
-
-### Step 2: Dry-run the import
-
-Either in the UI: **Admin → Diagnostics → Import from v1**, then drop the YAML file. Avalok runs a dry run first and shows what would be imported; nothing changes until you click **Apply import**.
-
-Or with the CLI inside the v2 container (Docker and Podman). Without `--apply` it only reports what it would do:
-
-```bash
-docker compose cp avalok.yaml avalok:/tmp/avalok.yaml
-docker compose exec avalok /avalok import-v1 /tmp/avalok.yaml
-```
-
-The report lists how many connections, services and sources would be created, plus **warnings** (for example "kubeconfig uses an exec plugin, which is not available in Avalok; replace it with a token") and **skipped** items with the reason.
-
-{{% alert context="info" %}}
-The Avalok container has a read-only root filesystem, but `/tmp` is writable, so copy files there. On Kubernetes, `kubectl cp` needs `tar` in the container; the image is distroless and has none, so use the UI import on Kubernetes.
-{{% /alert %}}
-
-### Step 3: Apply
-
-```bash
-docker compose exec avalok /avalok import-v1 /tmp/avalok.yaml --apply
-```
-
-Imported entries are marked with origin `imported`. Running the import again doesn't create duplicates.
-
-### Step 4: Check and finish
-
-1. Open **Fleet → Connections** and click **Test** on each imported connection. Fix any that use exec-plugin kubeconfigs or expired keys.
-2. Open the **Catalog** and tail a few services.
-3. Create [teams and policies]({{< relref "/docs/access-control/teams-and-policies" >}}). The `env` and `workspace` labels from the import make good selectors, for example `workspace=payments, env in (dev, staging)`.
-4. Replace SSH connections with the [agent]({{< relref "/docs/sources/vm-agent" >}}) where you can.
-5. Tell users the new URL and retire v1.

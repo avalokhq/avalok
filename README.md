@@ -30,6 +30,7 @@ Avalok gives your whole engineering team **live tail** and **log-file reading** 
 - **VM logs** via a small outbound-only agent: journald, files, Docker, containerd, Windows Event Log and IIS. Agentless SSH and WinRM also work.
 - **Log files** in Amazon S3, Azure Blob Storage, Azure Files and Google Cloud Storage: browse, page through, search and download, with live follow of the newest object.
 - **Catalog** of services with labels, health and auto-discovery (`avalok.io/enabled: "true"` on a workload).
+- **Products**: put everything a product runs on in one place, from namespaces in any cluster to servers, storage and Windows hosts. A shared piece, like an auth gateway, can be in several products, and teams can be given access by product.
 - **SSO** with OIDC and SAML (Entra ID, Okta, Google, Keycloak, ADFS), **teams mapped from IdP groups**, and label-based policies with viewer, operator and editor roles.
 - **Audit log** of who tailed, read or downloaded what.
 - **Remote clusters** with the cluster agent: no inbound access, no kubeconfig to share.

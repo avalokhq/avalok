@@ -95,6 +95,12 @@ func (s *Server) sourceFor(ctx context.Context, rc *reqCtx, id string, need mode
 func (s *Server) effectiveLabels(ctx context.Context, src *model.Source) (model.Labels, error) {
 	out := model.Labels{}
 	reserved := model.Labels{model.LabelKind: string(src.Kind)}
+	if src.ID != "" {
+		reserved[model.LabelSourceID] = src.ID
+	}
+	if ns, _ := src.Config["namespace"].(string); ns != "" && src.Kind == model.SourceK8sWorkload {
+		reserved[model.LabelNamespace] = ns
+	}
 	if src.ConnectionID != "" {
 		c, err := s.Store.GetConnection(ctx, src.ConnectionID, false)
 		if err != nil {
@@ -105,6 +111,7 @@ func (s *Server) effectiveLabels(ctx context.Context, src *model.Source) (model.
 		}
 		out = out.Merge(c.Labels)
 		reserved[model.LabelConnection] = c.Name
+		reserved[model.LabelConnectionID] = c.ID
 	}
 	if src.AgentID != "" {
 		a, err := s.Store.GetAgent(ctx, src.AgentID)
@@ -116,6 +123,7 @@ func (s *Server) effectiveLabels(ctx context.Context, src *model.Source) (model.
 		}
 		out = out.Merge(a.Labels)
 		reserved[model.LabelAgent] = a.Name
+		reserved[model.LabelAgentID] = a.ID
 	}
 	if src.ServiceID != "" {
 		sv, err := s.Store.GetService(ctx, src.ServiceID, store.Visibility{All: true})
@@ -127,6 +135,7 @@ func (s *Server) effectiveLabels(ctx context.Context, src *model.Source) (model.
 		}
 		out = out.Merge(sv.Labels)
 		reserved[model.LabelService] = sv.Name
+		reserved[model.LabelServiceID] = sv.ID
 	}
 	return out.Merge(src.Labels).Merge(reserved), nil
 }
@@ -148,7 +157,11 @@ func (s *Server) requireEditorOn(ctx context.Context, rc *reqCtx, src *model.Sou
 }
 
 func serviceLabelsFor(sv *model.Service) model.Labels {
-	return sv.Labels.Merge(model.Labels{model.LabelService: sv.Name})
+	reserved := model.Labels{model.LabelService: sv.Name}
+	if sv.ID != "" {
+		reserved[model.LabelServiceID] = sv.ID
+	}
+	return sv.Labels.Merge(reserved)
 }
 
 func labelFilters(r *http.Request) ([]string, error) {
@@ -162,20 +175,122 @@ func labelFilters(r *http.Request) ([]string, error) {
 	return out, nil
 }
 
-// ---- services ----
+// groupKey checks a label key used to group the catalog.
+func groupKey(param, k string) error {
+	if k == "" || len(k) > 317 || strings.ContainsAny(k, "=, ") {
+		return errInvalid(param, "Group by a label key, e.g. product or env.")
+	}
+	return nil
+}
 
-func (s *Server) listServices(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+// serviceFilter reads the catalog filters shared by the list and grouped views.
+func (s *Server) serviceFilter(r *http.Request, rc *reqCtx) (store.ServiceFilter, error) {
 	q := r.URL.Query()
 	labels, err := labelFilters(r)
 	if err != nil {
+		return store.ServiceFilter{}, err
+	}
+	f := store.ServiceFilter{Q: q.Get("q"), Labels: labels, Health: q.Get("health"), Origin: q.Get("origin"),
+		Sort: q.Get("sort"), Vis: store.VisibleTo(rc.Sub, model.RoleViewer)}
+	// group=key=value narrows to one group of the grouped view; group=key= is "no value".
+	for _, g := range q["group"] {
+		k, v, found := strings.Cut(g, "=")
+		if !found {
+			return f, errBadRequest("Group filters look like key=value, e.g. group=env=prod.")
+		}
+		if err := groupKey("group", k); err != nil {
+			return f, err
+		}
+		if k == GroupByProduct {
+			if err := s.productGroupFilter(r.Context(), rc, &f, v); err != nil {
+				return f, err
+			}
+			continue
+		}
+		f.Groups = append(f.Groups, model.GroupFilter{Key: k, Value: v})
+	}
+	scope, err := s.productScope(r.Context(), q.Get("product"))
+	if err != nil {
+		return f, err
+	}
+	if scope != nil {
+		f.Product = scope
+	}
+	return f, nil
+}
+
+// productGroupFilter narrows to one product group (by product name); "" is "No product".
+func (s *Server) productGroupFilter(ctx context.Context, rc *reqCtx, f *store.ServiceFilter, name string) error {
+	if name != "" {
+		p, err := s.Store.GetProductByName(ctx, name)
+		if errors.Is(err, store.ErrNotFound) {
+			f.Product = &store.ProductScope{} // unknown product: no members
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		f.Product = &store.ProductScope{Selectors: model.CompileRules(p.Rules)}
+		return nil
+	}
+	ps, err := s.Store.ListProducts(ctx, store.ProductFilter{Vis: f.Vis, Teams: rc.Sub.Teams})
+	if err != nil {
 		return err
 	}
-	page, err := s.Store.ListServices(r.Context(), store.ServiceFilter{Q: q.Get("q"), Labels: labels, Health: q.Get("health"),
-		Origin: q.Get("origin"), Sort: q.Get("sort"), Vis: store.VisibleTo(rc.Sub, model.RoleViewer)}, pageReq(r))
+	all := &store.ProductScope{}
+	for _, p := range ps {
+		all.Selectors = append(all.Selectors, model.CompileRules(p.Rules)...)
+	}
+	f.NoProduct = all
+	return nil
+}
+
+func (s *Server) listServices(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	f, err := s.serviceFilter(r, rc)
+	if err != nil {
+		return err
+	}
+	page, err := s.Store.ListServices(r.Context(), f, pageReq(r))
 	if err != nil {
 		return err
 	}
 	return ok(w, page)
+}
+
+// serviceGroups is the catalog's grouped view: GET /services/groups?by=product&then=env counts
+// services per label value (and per second value inside each), from their visible sources.
+func (s *Server) serviceGroups(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	f, err := s.serviceFilter(r, rc)
+	if err != nil {
+		return err
+	}
+	by, then := r.URL.Query().Get("by"), r.URL.Query().Get("then")
+	if err := groupKey("by", by); err != nil {
+		return err
+	}
+	if then != "" {
+		if err := groupKey("then", then); err != nil {
+			return err
+		}
+		if then == by {
+			return errInvalid("then", "Choose a different label for the second level.")
+		}
+		if then == GroupByProduct {
+			return errInvalid("then", "Product can only be the first level.")
+		}
+	}
+	if by == GroupByProduct {
+		groups, err := s.productGroups(r.Context(), rc, f, then)
+		if err != nil {
+			return err
+		}
+		return ok(w, map[string]any{"by": by, "then": then, "groups": groups})
+	}
+	groups, err := s.Store.ServiceGroups(r.Context(), f, by, then)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"by": by, "then": then, "groups": groups})
 }
 
 type serviceBody struct {
@@ -346,10 +461,14 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, rc *reqCtx)
 	if err != nil {
 		return err
 	}
+	scope, err := s.productScope(r.Context(), q.Get("product"))
+	if err != nil {
+		return err
+	}
 	page, err := s.Store.ListSources(r.Context(), store.SourceFilter{Q: q.Get("q"), ServiceID: q.Get("service_id"),
 		ConnectionID: q.Get("connection_id"), AgentID: q.Get("agent_id"), Kind: q.Get("kind"), Labels: labels,
-		Health: q.Get("health"), Browsable: q.Get("browsable") == "true",
-		Vis: store.VisibleTo(rc.Sub, model.RoleViewer)}, pageReq(r))
+		Health: q.Get("health"), Browsable: q.Get("browsable") == "true", Sort: q.Get("sort"),
+		Vis: store.VisibleTo(rc.Sub, model.RoleViewer), Product: scope}, pageReq(r))
 	if err != nil {
 		return err
 	}

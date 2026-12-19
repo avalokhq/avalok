@@ -120,7 +120,7 @@ The Docker install can't use `localhost` in a kubeconfig. Inside the container, 
 1. Go to the **Catalog**. Your new service appears with a health dot.
 2. Click the service, then click **Tail** on a source.
 3. Lines appear immediately: first the recent history, then new lines as they are written.
-4. Try the toolbar: type in the filter box to highlight matching lines, click **Pause** to freeze the view, or open a second source in a split pane.
+4. Try the toolbar: type in the filter box to highlight matching lines, click **Pause** (or click into the lines) to stop following while new lines collect below, or open a second source in a split pane.
 
 For an object-storage source, you can also open **Files** to browse the bucket, read a file page by page, or search inside it.
 

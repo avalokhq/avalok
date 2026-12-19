@@ -70,7 +70,8 @@ The `Permissions` object:
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/services` | `?q=` (fuzzy name or label search), `?label=k=v` (repeatable, ANDed), `?health=ok\|degraded\|down\|unknown`, `?origin=`, `?sort=name\|health\|updated`. Returns `Page<Service>`, with only services that have at least one visible source (all services for admins). |
+| GET | `/api/v1/services` | `?q=` (fuzzy name or label search), `?label=k=v` (repeatable, ANDed), `?health=ok\|degraded\|down\|unknown`, `?origin=`, `?sort=name\|health\|updated`, `?group=k=v` (repeatable; services with a visible source labelled `k=v`, or `k=` for sources without `k`). Returns `Page<Service>`, with only services that have at least one visible source (all services for admins). |
+| GET | `/api/v1/services/groups` | `?by=<label key>` (required), `?then=<label key>`, plus the list filters above. Counts services per value of `by` (and of `then` inside each), using the labels of their visible sources: `{ "by", "then", "groups": [{ "value", "count", "children"?: [{ "value", "count" }] }] }`. A service with sources in several values is counted in each; `""` is the "no value" group. At most 500 groups and 200 children each. `by=avalok.io/product` groups by product (value = product name; `then` can't be product). Both list and groups take `?product=<id>` and `?group=avalok.io/product=<name>`. |
 | POST | `/api/v1/services` | `{ name, display_name?, description?, labels? }`. Requires admin or an editor policy whose selector matches the labels. |
 | GET | `/api/v1/services/{id}` | Service |
 | PATCH | `/api/v1/services/{id}` | Partial update |
@@ -81,12 +82,29 @@ The `Permissions` object:
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/sources` | `?q=`, `?service_id=`, `?connection_id=`, `?agent_id=`, `?kind=`, `?label=k=v`, `?health=`. Returns `Page<Source>` filtered by access; each item has `access`. |
+| GET | `/api/v1/sources` | `?q=` (source or service name), `?product=<id>` (product members), `?service_id=`, `?connection_id=`, `?agent_id=`, `?kind=`, `?label=k=v`, `?health=`, `?browsable=true`, `?sort=name\|service` (`service`: grouped by service name, sources without a service last). Returns `Page<Source>` filtered by access; each item has `access`. |
 | POST | `/api/v1/sources` | `{ name, kind, service_id?, connection_id? \| agent_id?, config, labels? }`. Validated by the connector schema; returns 422 with `field_errors`. |
 | GET | `/api/v1/sources/{id}` | Source |
 | PATCH | `/api/v1/sources/{id}` | Discovered sources only allow changes to `labels` and `service_id`. |
 | DELETE | `/api/v1/sources/{id}` | A discovered source comes back on the next discovery unless its workload loses the annotation. |
 | POST | `/api/v1/sources/{id}/check` | Forces a health check now → `Status` |
+
+### Products
+
+A product is a named container of sources from anywhere. Membership is computed from **rules** at query time; each rule compiles to a label selector over effective labels (stable `avalok.io/{source,connection,agent,service}-id` labels, plus `avalok.io/namespace`), so SQL filtering and authz use the same matcher. A source can be in many products; a product without usable rules has no members.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/v1/products` | `?q=`. `{ items: Product[], total }` with `stats { sources, services, kinds, health }` over visible sources; rules omitted. Admins see all; others see products with a visible member or owned by one of their teams. |
+| POST | `/api/v1/products` | Admin. `{ name, display_name?, description?, labels?, owner_teams?, rules? }` |
+| GET | `/api/v1/products/{id}` | Product with `rules` (`matches`, `target_name`; names hidden from non-admins when they can't see the target), `stats`, `can_edit`. 404 when not visible. |
+| PATCH | `/api/v1/products/{id}` | Admin or owner-team member. `rules` replaces all rules. Rename and `owner_teams`: admin only. Owners: new rules must not match any source they aren't editor of (`CountOutside`), and `labels` rules are admin only. `If-Match` supported. Clears the subject cache (product policies). |
+| DELETE | `/api/v1/products/{id}` | Admin. Cascades to rules and to access policies with this `product_id`. |
+| POST | `/api/v1/products/preview` | `{ rules }` → `{ count, sample }` over the caller's visible sources. |
+
+Rules: `namespace` (`connection_id` xor `agent_id`, `namespace`), `connection`, `agent`, `service`, `source` (the id), `labels` (non-empty `selector`); optional `note`. Rule FKs cascade when the target is deleted.
+
+Policies: `access_policies.product_id` (nullable FK, `ON DELETE CASCADE`). `GrantsFor` expands a product policy into one grant per compiled rule; `POST /access/preview` accepts `{ product_id }`.
 
 ### Files (browsable sources: `object-prefix`, `file`, `iis`)
 
@@ -112,7 +130,8 @@ The `Permissions` object:
 | GET | `/api/v1/agents` | `Page<Agent>`. Filters: `?q=`, `?connected=true\|false`, `?label=`. Needs admin, or any policy match on the agent's sources. |
 | GET/PATCH/DELETE | `/api/v1/agents/{id}` | PATCH `{ name?, labels? }` |
 | POST | `/api/v1/agents/{id}/revoke` | Revokes the agent and disconnects it immediately |
-| GET | `/api/v1/agents/{id}/explore?path=` | Cluster-mode agents only |
+| GET | `/api/v1/agents/{id}/explore?path=` | `[connector.ExploreItem]`. The agent answers from its local allow-list. Cluster mode: namespaces, then workloads. VM mode: `""` lists categories (`files`, `journald`, `docker`, `containerd`, `iis`, `eventlog`, whichever are allowed on that OS), then `files:<dir>`, `containerd:<namespace>` and so on. Returns 503 while the agent is offline. |
+| POST | `/api/v1/agents/{id}/import` | Same body and response as the connection import; the sources read through this agent. |
 | GET | `/api/v1/enrollment-tokens` | Admin |
 | POST | `/api/v1/enrollment-tokens` | `{ name, labels?, max_uses?, expires_in_hours? }` → `{ "token": EnrollmentToken, "plaintext": "ave_...", "install": { "linux": "curl ... \| sudo sh -s -- --token ave_...", "windows": "powershell one-liner", "helm": "helm install ... --set token=...", "docker": "docker run ..." } }` |
 | DELETE | `/api/v1/enrollment-tokens/{id}` | 204 |
@@ -140,8 +159,11 @@ One socket per browser tab carries many subscriptions. Frames are JSON text mess
 { "type": "lines", "sub": "p1", "seq": 1042, "lines": [ { "t": "2026-...", "i": "api-7f9/app", "s": "stdout", "m": "text" } ] }
 //   seq is the sequence number of the first line in the batch; lines are consecutive.
 { "type": "history_end", "sub": "p1" }
-{ "type": "skipped", "sub": "p1", "count": 1200, "reason": "slow_client" | "resume_gap" }
+{ "type": "skipped", "sub": "p1", "count": 1200, "reason": "too_far_behind" | "resume_gap" }
+//   reason "too_far_behind": the viewer read more slowly than the source wrote, for longer than
+//   the hub's buffer covers; the lines in between left the buffer before it got to them.
 //   reason "resume_gap": resume_from is older than the hub's buffer; lines in between are lost.
+//   count 0 = unknown (the upstream moved to another hub, which numbers lines afresh).
 { "type": "status", "sub": "p1", "state": "connecting" | "live" | "reconnecting" | "error", "message": "pod api-7f9 restarted" }
 { "type": "error", "sub": "p1", "code": "forbidden" | "not_found" | "limit" | "upstream_error", "message": "..." }
 { "type": "closed", "sub": "p1", "reason": "access_revoked" | "source_deleted" | "unsubscribed" }
@@ -172,7 +194,6 @@ Access is re-checked every 30s and whenever policies change. Revoked subscriptio
 | GET/PUT | `/api/v1/settings` | See the settings object below |
 | GET | `/api/v1/diagnostics` | See the diagnostics object below |
 | GET | `/api/v1/diagnostics/bundle` | A zip of redacted config, diagnostics, recent logs, hub stats and version info. Audited. |
-| POST | `/api/v1/import/v1` | Multipart `file` (v1 `avalok.yaml` and/or `server.yaml` export) plus `?apply=false\|true`. Returns `{ "connections": n, "services": n, "sources": n, "warnings": [""], "skipped": [{ "item", "reason" }] }`. `apply=false` is a dry run. |
 | GET | `/api/v1/export` | YAML of connections (without secrets), services, sources and teams |
 
 The settings object:

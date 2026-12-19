@@ -15,6 +15,27 @@ The catalog is the home page. It lists the **services** you have access to. A se
 - **Filter** by health, environment or kind of source.
 - **Ctrl+K** / **⌘K** jumps straight to a service or source from anywhere.
 
+## Group by product and environment
+
+Click **Group** to arrange the catalog by label instead of one flat list, for example by **product**, then **env**:
+
+```text
+▾ product  payments          12 services · 2 env
+    ▸ env  prod               8 services
+    ▸ env  staging            7 services
+▸ product  search             5 services · 1 env
+▸ No product                  3 services
+```
+
+- Groups come from the labels of each service's **sources**, which include the labels of the service and of its connection or agent. A service that runs in prod and staging appears under both.
+- **No product** collects services that have a source without a `product` label.
+- Search, label and health filters still apply inside the groups.
+- The grouping is part of the URL (`?group=product&then=env`), so you can bookmark or share the view.
+
+To use it, put the same label keys on your connections, agents or services: for example `product=payments` on the service, and `env=prod` on the production cluster's connection or the production servers' agents.
+
+**Group › Product** groups by [products]({{< relref "/docs/using/products" >}}) instead of a label. A product can pull in namespaces, servers and storage from anywhere, and a shared service shows under every product that contains one of its sources. **No product** collects services none of whose sources are in a product. You can still add **Then: env** inside each product.
+
 Each card shows the service's name, labels, how many sources it has and a health dot:
 
 | Dot | Meaning |

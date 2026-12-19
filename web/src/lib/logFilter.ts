@@ -105,8 +105,8 @@ export function rowsToText(rows: StreamRow[], name: (src: string) => string): st
   return out.join('\n')
 }
 
-export function downloadText(filename: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }))
+export function downloadText(filename: string, text: string, mime = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([text], { type: `${mime};charset=utf-8` }))
   const a = document.createElement('a')
   a.href = url
   a.download = filename
@@ -117,8 +117,8 @@ export function downloadText(filename: string, text: string) {
 }
 
 /** "avalok-payments-api-2026-12-12T14-05.log" */
-export function exportFileName(label: string): string {
+export function exportFileName(label: string, ext = 'log'): string {
   const stamp = new Date().toISOString().slice(0, 16).replace(/:/g, '-')
   const safe = label.replace(/[^a-z0-9._-]+/gi, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'logs'
-  return `avalok-${safe}-${stamp}.log`
+  return `avalok-${safe}-${stamp}.${ext}`
 }

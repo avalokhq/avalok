@@ -14,7 +14,6 @@ import EmptyState from '../ui/EmptyState'
 import Section from '../ui/Section'
 import Skeleton from '../ui/Skeleton'
 import StatsGrid from '../ui/StatsGrid'
-import V1Import from './V1Import'
 
 const hubColumns: Column<HubInfo>[] = [
   { key: 'id', header: 'Hub', render: h => <span className="font-mono text-xs text-fg">{h.id}</span>, sortValue: h => h.id },
@@ -125,8 +124,6 @@ export default function DiagnosticsTab() {
           </Section>
         </>
       )}
-
-      <V1Import />
     </div>
   )
 }

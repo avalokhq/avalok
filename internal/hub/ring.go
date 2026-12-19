@@ -72,6 +72,30 @@ func (r *ring) since(from uint64, max int) (out []connector.Line, firstSeq uint6
 	return out, from, gap
 }
 
+// between returns up to max of the OLDEST lines with from <= seq < to, the seq of the first
+// one (where reading continues when nothing is returned), and how many lines from `from` on
+// were already evicted.
+func (r *ring) between(from, to uint64, max int) (out []connector.Line, first uint64, gap uint64) {
+	if from < r.firstSeq {
+		gap = r.firstSeq - from
+		from = r.firstSeq
+	}
+	end := min(to, r.nextSeq)
+	if from >= end {
+		return nil, from, gap
+	}
+	count := int(end - from)
+	if max > 0 && count > max {
+		count = max
+	}
+	out = make([]connector.Line, count)
+	off := int(from - r.firstSeq)
+	for i := 0; i < count; i++ {
+		out[i] = r.lines[(r.start+off+i)%len(r.lines)]
+	}
+	return out, from, gap
+}
+
 // last returns the newest max lines.
 func (r *ring) last(max int) ([]connector.Line, uint64) {
 	lines, first, _ := r.since(r.firstSeq, max)

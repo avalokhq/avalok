@@ -9,7 +9,7 @@ Non-negotiables:
 - **Text:** only the scale (`text-2xs` to `text-display`); never `text-[Npx]`.
 - **Radius:** only `rounded-control`, `rounded-card`, `rounded-overlay` and `rounded-full`.
 - **Components:** use the existing `src/components/ui/*` component; if none fits, add a variant there rather than hand-rolling inline.
-- **Overlays:** portal to `document.body` with a frosted backdrop (`bg-overlay backdrop-blur-xl`).
+- **Overlays:** portal to `document.body` with a frosted backdrop (`bg-overlay backdrop-blur-md`).
 - **Data states:** every data view has loading (skeleton), error (Alert with retry) and empty (EmptyState) states.
 - **Keyboard:** every interactive element is keyboard reachable with a visible focus ring. No hover-only actions, no `window.confirm`, no `transition-all`.
 - **Themes:** check dark **and** light.

@@ -37,11 +37,18 @@ func (s *Server) Handler() http.Handler {
 
 	// catalog
 	mux.HandleFunc("GET /api/v1/services", s.authed(s.listServices))
+	mux.HandleFunc("GET /api/v1/services/groups", s.authed(s.serviceGroups))
 	mux.HandleFunc("POST /api/v1/services", s.authed(s.createService))
 	mux.HandleFunc("GET /api/v1/services/{id}", s.authed(s.getService))
 	mux.HandleFunc("PATCH /api/v1/services/{id}", s.authed(s.patchService))
 	mux.HandleFunc("DELETE /api/v1/services/{id}", s.authed(s.deleteService))
 	mux.HandleFunc("GET /api/v1/labels", s.authed(s.labels))
+	mux.HandleFunc("GET /api/v1/products", s.authed(s.listProducts))
+	mux.HandleFunc("POST /api/v1/products", s.adminOnly(s.createProduct))
+	mux.HandleFunc("POST /api/v1/products/preview", s.authed(s.previewProduct))
+	mux.HandleFunc("GET /api/v1/products/{id}", s.authed(s.getProduct))
+	mux.HandleFunc("PATCH /api/v1/products/{id}", s.authed(s.patchProduct))
+	mux.HandleFunc("DELETE /api/v1/products/{id}", s.adminOnly(s.deleteProduct))
 	mux.HandleFunc("GET /api/v1/sources", s.authed(s.listSources))
 	mux.HandleFunc("POST /api/v1/sources", s.authed(s.createSource))
 	mux.HandleFunc("GET /api/v1/sources/{id}", s.authed(s.getSource))
@@ -70,6 +77,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("DELETE /api/v1/agents/{id}", s.adminOnly(s.deleteAgent))
 	mux.HandleFunc("POST /api/v1/agents/{id}/revoke", s.adminOnly(s.revokeAgent))
 	mux.HandleFunc("GET /api/v1/agents/{id}/explore", s.authed(s.exploreAgent))
+	mux.HandleFunc("POST /api/v1/agents/{id}/import", s.authed(s.importAgentSources))
 	mux.HandleFunc("GET /api/v1/enrollment-tokens", s.adminOnly(s.listEnrollmentTokens))
 	mux.HandleFunc("POST /api/v1/enrollment-tokens", s.adminOnly(s.createEnrollmentToken))
 	mux.HandleFunc("DELETE /api/v1/enrollment-tokens/{id}", s.adminOnly(s.deleteEnrollmentToken))
@@ -102,7 +110,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/settings", s.adminOnly(s.putSettings))
 	mux.HandleFunc("GET /api/v1/diagnostics", s.adminOnly(s.diagnostics))
 	mux.HandleFunc("GET /api/v1/diagnostics/bundle", s.adminOnly(s.supportBundle))
-	mux.HandleFunc("POST /api/v1/import/v1", s.adminOnly(s.importV1))
 	mux.HandleFunc("GET /api/v1/export", s.adminOnly(s.export))
 
 	// unknown API paths get JSON 404s, everything else the UI

@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router-dom'
 import {
-  ArrowRight, Boxes, CornerDownLeft, FileCog, Keyboard, LayoutGrid, LogOut, Radio, Search, Settings2, Zap,
+  ArrowRight, Boxes, CornerDownLeft, FileCog, Keyboard, LayoutGrid, LogOut, Package, Radio, Search, Settings2, Zap,
 } from 'lucide-react'
 import Kbd from '../ui/Kbd'
 import HealthBadge from '../ui/HealthBadge'
@@ -14,7 +14,7 @@ import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { STATIC_ENTRIES, allowed, scoreEntry, type StaticEntry } from '../../lib/searchIndex'
 import { sourceKindName } from '../../lib/providers'
 import { rememberSourceName } from '../../lib/sourceNames'
-import type { Service, Source } from '../../lib/types'
+import type { Product, Service, Source } from '../../lib/types'
 import { cn } from '../../lib/cn'
 
 interface Item {
@@ -36,7 +36,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
   const { me, logout } = useSession()
   const [q, setQ] = useState('')
   const debounced = useDebouncedValue(q.trim(), 150)
-  const [remote, setRemote] = useState<{ q: string; services: Service[]; sources: Source[]; error?: string }>({ q: '', services: [], sources: [] })
+  const [remote, setRemote] = useState<{ q: string; products: Product[]; services: Service[]; sources: Source[]; error?: string }>({ q: '', products: [], services: [], sources: [] })
   const [active, setActive] = useState(0)
   const listRef = useRef<HTMLDivElement>(null)
   const [restoreTo] = useState(() => document.activeElement as HTMLElement | null)
@@ -51,11 +51,13 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
     Promise.allSettled([
       api.listServices({ q: debounced, limit: API_LIMIT }, ctl.signal),
       api.listSources({ q: debounced, limit: API_LIMIT }, ctl.signal),
-    ]).then(([svc, src]) => {
+      api.listProducts({ q: debounced }),
+    ]).then(([svc, src, prod]) => {
       if (ctl.signal.aborted) return
-      const failed = [svc, src].find(r => r.status === 'rejected') as PromiseRejectedResult | undefined
+      const failed = [svc, src, prod].find(r => r.status === 'rejected') as PromiseRejectedResult | undefined
       setRemote({
         q: debounced,
+        products: prod.status === 'fulfilled' ? (prod.value.items ?? []).slice(0, API_LIMIT) : [],
         services: svc.status === 'fulfilled' ? svc.value.items ?? [] : [],
         sources: src.status === 'fulfilled' ? src.value.items ?? [] : [],
         error: failed ? errorMessage(failed.reason) : undefined,
@@ -91,6 +93,16 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
 
     const out: Item[] = []
     if (fresh) {
+      for (const p of remote.products) {
+        out.push({
+          key: `prod:${p.id}`,
+          group: 'Products',
+          title: p.display_name || p.name,
+          subtitle: `${p.stats?.sources ?? 0} ${(p.stats?.sources ?? 0) === 1 ? 'source' : 'sources'}${p.display_name ? ` · ${p.name}` : ''}`,
+          icon: <Package className="size-4" />,
+          run: go(`/products/${encodeURIComponent(p.id)}`),
+        })
+      }
       for (const s of remote.services) {
         out.push({
           key: `svc:${s.id}`,
@@ -136,7 +148,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
   let lastGroup = ''
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[12vh] backdrop-blur-xl animate-fade-in"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[12vh] backdrop-blur-md animate-fade-in"
       onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div
@@ -223,6 +235,7 @@ function staticIcon(e: StaticEntry): React.ReactNode {
   if (e.action === 'logout') return <LogOut className="size-4" />
   if (e.id === 'tail') return <Radio className="size-4" />
   if (e.id === 'catalog') return <LayoutGrid className="size-4" />
+  if (e.id === 'products') return <Package className="size-4" />
   if (e.kind === 'setting') return <Settings2 className="size-4" />
   if (e.kind === 'action') return <Zap className="size-4" />
   if (e.section.startsWith('Admin')) return <FileCog className="size-4" />

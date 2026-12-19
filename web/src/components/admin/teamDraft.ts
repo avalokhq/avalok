@@ -9,7 +9,10 @@ export interface PolicyDraft {
   id?: string
   role: PolicyRole
   description: string
+  /** What the policy grants on: sources matching labels, or one product's sources. */
+  target: 'labels' | 'product'
   selector: SelectorDraft
+  product_id: string
 }
 
 export interface TeamDraft {
@@ -22,7 +25,7 @@ export interface TeamDraft {
 }
 
 export function newPolicy(): PolicyDraft {
-  return { uid: uid(), role: 'viewer', description: '', selector: { labels: [{ uid: uid(), key: '', value: '' }], exprs: [] } }
+  return { uid: uid(), role: 'viewer', description: '', target: 'labels', selector: { labels: [{ uid: uid(), key: '', value: '' }], exprs: [] }, product_id: '' }
 }
 
 export function teamToDraft(team: Team | undefined): TeamDraft {
@@ -37,7 +40,9 @@ export function teamToDraft(team: Team | undefined): TeamDraft {
       id: p.id,
       role: p.role,
       description: p.description ?? '',
-      selector: toDraft(p.selector),
+      target: p.product_id ? 'product' : 'labels',
+      selector: toDraft(p.product_id ? undefined : p.selector),
+      product_id: p.product_id ?? '',
     })),
   }
 }
@@ -57,7 +62,8 @@ export function draftToBody(d: TeamDraft, teamId: string | undefined, emailToId:
       ...(teamId ? { team_id: teamId } : {}),
       role: p.role,
       description: p.description.trim() || undefined,
-      selector: fromDraft(p.selector),
+      selector: p.target === 'product' ? {} : fromDraft(p.selector),
+      ...(p.target === 'product' ? { product_id: p.product_id } : {}),
     })) as Policy[],
   }
 }

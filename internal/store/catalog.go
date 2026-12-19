@@ -196,6 +196,125 @@ type ServiceFilter struct {
 	Origin string
 	Sort   string // name (default) | health | updated
 	Vis    Visibility
+	// Groups keeps services that have a visible source with each label key=value (the catalog's
+	// grouped view). An empty value means the "no value" group: a visible source without the
+	// key, or no visible sources at all.
+	Groups []model.GroupFilter
+	// Product keeps services with a visible source in the product (its compiled rules); counts
+	// then only include those sources.
+	Product *ProductScope
+	// NoProduct keeps services none of whose visible sources is in any of these products.
+	NoProduct *ProductScope
+}
+
+// ProductScope is the compiled rules of one or more products; no selectors = no members.
+type ProductScope struct {
+	Selectors []model.Selector
+}
+
+func (p *ProductScope) predicate(b *sqlBuilder, col string) string {
+	return Visibility{Selectors: p.Selectors}.predicate(b, col)
+}
+
+// productFilter adds Product / NoProduct to b; vis is the rendered visibility over alias s.
+func productFilter(b *sqlBuilder, vis string, f ServiceFilter) {
+	if f.Product != nil {
+		b.add("EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + " AND " + f.Product.predicate(b, "s.effective_labels") + ")")
+	}
+	if f.NoProduct != nil && len(f.NoProduct.Selectors) > 0 {
+		b.add("NOT EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + " AND " + f.NoProduct.predicate(b, "s.effective_labels") + ")")
+	}
+}
+
+// groupFilter adds Groups to b; vis is the rendered visibility predicate over alias s.
+func groupFilter(b *sqlBuilder, vis string, groups []model.GroupFilter) {
+	for _, g := range groups {
+		key := b.arg(g.Key)
+		if g.Value == "" {
+			b.add("(EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + " AND NOT (s.effective_labels ? " + key + "))" +
+				" OR NOT EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + "))")
+			continue
+		}
+		b.add("EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + " AND s.effective_labels ->> " + key + " = " + b.arg(g.Value) + ")")
+	}
+}
+
+// Limits on the grouped catalog view.
+const (
+	maxGroups    = 500
+	maxSubgroups = 200
+)
+
+// ServiceGroups counts the services in each value of label key by (and of then, inside each,
+// when set), using the labels of their visible sources. A service with sources in several
+// environments is counted in each. Filters other than Groups apply as in ListServices.
+func (s *Store) ServiceGroups(ctx context.Context, f ServiceFilter, by, then string) ([]model.ServiceGroup, error) {
+	b := &sqlBuilder{}
+	vis := f.Vis.predicate(b, "s.effective_labels")
+	g1 := "coalesce(s.effective_labels ->> " + b.arg(by) + ", '')"
+	g2 := "''"
+	if then != "" {
+		g2 = "coalesce(s.effective_labels ->> " + b.arg(then) + ", '')"
+	}
+	if !f.Vis.All {
+		b.add("s.id IS NOT NULL")
+	}
+	searchFilter(b, "(lower(sv.name) || ' ' || lower(sv.display_name))", f.Q)
+	labelFilter(b, "sv.labels", f.Labels)
+	if f.Health != "" {
+		b.add("sv.status->>'health' = " + b.arg(f.Health))
+	}
+	if f.Origin != "" {
+		b.add("sv.origin = " + b.arg(f.Origin))
+	}
+	groupFilter(b, vis, f.Groups)
+	productFilter(b, vis, f)
+	if f.Product != nil {
+		// Only the product's sources decide which group a service is in.
+		vis = "(" + vis + " AND " + f.Product.predicate(b, "s.effective_labels") + ")"
+	}
+	query := `SELECT g1, coalesce(g2, ''), GROUPING(g2), count(DISTINCT id) FROM (
+		SELECT sv.id, ` + g1 + ` AS g1, ` + g2 + ` AS g2
+		FROM services sv LEFT JOIN sources s ON s.service_id = sv.id AND ` + vis + b.clause() + `
+	) t GROUP BY GROUPING SETS ((g1), (g1, g2)) ORDER BY g1 = '', g1, g2 = '', g2`
+	rows, err := s.pool.Query(ctx, query, b.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []model.ServiceGroup{}
+	index := map[string]int{}
+	type child struct {
+		parent string
+		g      model.ServiceGroup
+	}
+	var children []child
+	for rows.Next() {
+		var v1, v2 string
+		var sub, n int
+		if err := rows.Scan(&v1, &v2, &sub, &n); err != nil {
+			return nil, err
+		}
+		if sub == 1 { // the (g1) set: totals per first-level value
+			if len(out) < maxGroups {
+				index[v1] = len(out)
+				out = append(out, model.ServiceGroup{Value: v1, Count: n})
+			}
+			continue
+		}
+		if then != "" {
+			children = append(children, child{v1, model.ServiceGroup{Value: v2, Count: n}})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for _, c := range children {
+		if i, ok := index[c.parent]; ok && len(out[i].Children) < maxSubgroups {
+			out[i].Children = append(out[i].Children, c.g)
+		}
+	}
+	return out, nil
 }
 
 // ListServices lists services that have at least one visible source (all for admins).
@@ -203,7 +322,6 @@ type ServiceFilter struct {
 func (s *Store) ListServices(ctx context.Context, f ServiceFilter, p PageReq) (*model.Page[model.Service], error) {
 	b := &sqlBuilder{}
 	vis := f.Vis.predicate(b, "s.effective_labels")
-	countExpr := "(SELECT count(*) FROM sources s WHERE s.service_id = sv.id AND " + vis + ")"
 	if !f.Vis.All {
 		b.add("EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + ")")
 	}
@@ -215,10 +333,18 @@ func (s *Store) ListServices(ctx context.Context, f ServiceFilter, p PageReq) (*
 	if f.Origin != "" {
 		b.add("sv.origin = " + b.arg(f.Origin))
 	}
+	groupFilter(b, vis, f.Groups)
+	productFilter(b, vis, f)
 	total, err := s.count(ctx, "services sv", b)
 	if err != nil {
 		return nil, err
 	}
+	// Rendered after the count: its args must not reach the count query.
+	countVis := vis
+	if f.Product != nil {
+		countVis = "(" + vis + " AND " + f.Product.predicate(b, "s.effective_labels") + ")"
+	}
+	countExpr := "(SELECT count(*) FROM sources s WHERE s.service_id = sv.id AND " + countVis + ")"
 
 	// Keyset pagination on (sortKey, id).
 	sortExpr, desc := "sv.name", false
@@ -416,13 +542,22 @@ type SourceFilter struct {
 	Health       string
 	Browsable    bool
 	Vis          Visibility
+	// Product keeps only members of a product.
+	Product *ProductScope
+	// Sort is "name" (default) or "service": grouped by service name, sources without a
+	// service last, then by name.
+	Sort string
 }
 
-// ListSources lists visible sources ordered by name.
+// sourceServiceKey orders sources by service; "1" sorts sources without a service last.
+const sourceServiceKey = "(CASE WHEN s.effective_labels ? '" + model.LabelService + "' THEN '0' || (s.effective_labels ->> '" + model.LabelService + "') ELSE '1' END)"
+
+// ListSources lists visible sources ordered by name, or by service then name.
 func (s *Store) ListSources(ctx context.Context, f SourceFilter, p PageReq) (*model.Page[model.Source], error) {
 	b := &sqlBuilder{}
 	b.add(f.Vis.predicate(b, "s.effective_labels"))
-	searchFilter(b, "lower(s.name)", f.Q)
+	// Search matches the source name and its service name.
+	searchFilter(b, "(lower(s.name) || ' ' || lower(coalesce(s.effective_labels ->> '"+model.LabelService+"', '')))", f.Q)
 	if f.ServiceID != "" {
 		b.add("s.service_id = " + b.arg(f.ServiceID))
 	}
@@ -442,15 +577,25 @@ func (s *Store) ListSources(ctx context.Context, f SourceFilter, p PageReq) (*mo
 		b.add("s.kind IN ('object-prefix','file','iis')")
 	}
 	labelFilter(b, "s.effective_labels", f.Labels)
+	if f.Product != nil {
+		b.add(f.Product.predicate(b, "s.effective_labels"))
+	}
 	total, err := s.count(ctx, "sources s", b)
 	if err != nil {
 		return nil, err
 	}
-	var afterName, afterID string
-	if decodeCursor(p.Cursor, &afterName, &afterID) {
+	byService := f.Sort == "service"
+	order := "s.name, s.id"
+	var afterKey, afterName, afterID string
+	if byService {
+		order = sourceServiceKey + ", s.name, s.id"
+		if decodeCursor(p.Cursor, &afterKey, &afterName, &afterID) {
+			b.add("(" + order + ") > (" + b.arg(afterKey) + ", " + b.arg(afterName) + ", " + b.arg(afterID) + ")")
+		}
+	} else if decodeCursor(p.Cursor, &afterName, &afterID) {
 		b.add("(s.name, s.id) > (" + b.arg(afterName) + ", " + b.arg(afterID) + ")")
 	}
-	rows, err := s.pool.Query(ctx, "SELECT "+sourceCols+" FROM sources s"+b.clause()+" ORDER BY s.name, s.id LIMIT "+fmt.Sprint(p.limit()+1), b.args...)
+	rows, err := s.pool.Query(ctx, "SELECT "+sourceCols+" FROM sources s"+b.clause()+" ORDER BY "+order+" LIMIT "+fmt.Sprint(p.limit()+1), b.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -466,7 +611,15 @@ func (s *Store) ListSources(ctx context.Context, f SourceFilter, p PageReq) (*mo
 	if len(page.Items) > p.limit() {
 		page.Items = page.Items[:p.limit()]
 		last := page.Items[len(page.Items)-1]
-		page.NextCursor = encodeCursor(last.Name, last.ID)
+		if byService {
+			key := "1"
+			if svc, ok := last.EffectiveLabels[model.LabelService]; ok {
+				key = "0" + svc
+			}
+			page.NextCursor = encodeCursor(key, last.Name, last.ID)
+		} else {
+			page.NextCursor = encodeCursor(last.Name, last.ID)
+		}
 	}
 	return page, rows.Err()
 }
@@ -665,7 +818,8 @@ func (s *Store) LabelValues(ctx context.Context, vis Visibility) (map[string][]s
 	b := &sqlBuilder{}
 	pred := vis.predicate(b, "s.effective_labels")
 	rows, err := s.pool.Query(ctx, `SELECT kv.key, array_agg(DISTINCT kv.value ORDER BY kv.value)
-		FROM sources s, jsonb_each_text(s.effective_labels) kv WHERE `+pred+` GROUP BY kv.key ORDER BY kv.key`, b.args...)
+		FROM sources s, jsonb_each_text(s.effective_labels) kv WHERE `+pred+` AND kv.key NOT IN `+idLabelList+`
+		GROUP BY kv.key ORDER BY kv.key`, b.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -685,6 +839,9 @@ func (s *Store) LabelValues(ctx context.Context, vis Visibility) (map[string][]s
 	return out, rows.Err()
 }
 
+// idLabelList is the SQL list of ID labels; they're for rules, not label pickers.
+const idLabelList = "('" + model.LabelSourceID + "','" + model.LabelConnectionID + "','" + model.LabelAgentID + "','" + model.LabelServiceID + "')"
+
 // CountVisible counts sources matching vis and returns a small sample (access preview).
 func (s *Store) CountVisible(ctx context.Context, vis Visibility, sample int) (int, []model.Source, error) {
 	page, err := s.ListSources(ctx, SourceFilter{Vis: vis}, PageReq{Limit: sample})
@@ -696,7 +853,7 @@ func (s *Store) CountVisible(ctx context.Context, vis Visibility, sample int) (i
 
 // refreshEffectiveLabels recomputes effective labels for sources matching cond (over alias s;
 // $1.. args). Order: owner (connection/agent) labels < service labels < source labels <
-// reserved labels, so reserved labels can't be spoofed.
+// reserved labels, so reserved labels can't be spoofed. Keep api.effectiveLabels in sync.
 func refreshEffectiveLabels(ctx context.Context, q querier, cond string, args ...any) error {
 	_, err := q.Exec(ctx, `
 		UPDATE sources t SET effective_labels =
@@ -705,7 +862,12 @@ func refreshEffectiveLabels(ctx context.Context, q querier, cond string, args ..
 				'`+model.LabelKind+`', s.kind,
 				'`+model.LabelConnection+`', c.name,
 				'`+model.LabelAgent+`', a.name,
-				'`+model.LabelService+`', sv.name))
+				'`+model.LabelService+`', sv.name,
+				'`+model.LabelSourceID+`', s.id,
+				'`+model.LabelConnectionID+`', s.connection_id,
+				'`+model.LabelAgentID+`', s.agent_id,
+				'`+model.LabelServiceID+`', s.service_id,
+				'`+model.LabelNamespace+`', CASE WHEN s.kind = '`+string(model.SourceK8sWorkload)+`' THEN nullif(s.config ->> 'namespace', '') END))
 		FROM sources s
 			LEFT JOIN connections c ON c.id = s.connection_id
 			LEFT JOIN agents a ON a.id = s.agent_id

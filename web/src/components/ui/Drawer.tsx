@@ -23,7 +23,7 @@ interface DrawerProps {
 
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])'
 
-/** Right-hand detail panel over a frosted backdrop: record details, audit events, user access. */
+/** Centered detail dialog over a frosted backdrop (record details, audit events, user access). Fixed height so switching tabs inside it doesn't make it jump. */
 export default function Drawer({ title, description, onClose, children, footer, size = 'lg', actions }: DrawerProps) {
   const panelRef = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
@@ -50,15 +50,18 @@ export default function Drawer({ title, description, onClose, children, footer, 
       else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
     }
     document.addEventListener('keydown', onKey)
+    const prevOverflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
     return () => {
       document.removeEventListener('keydown', onKey)
+      document.body.style.overflow = prevOverflow
       restoreTo?.focus?.()
     }
   }, [restoreTo])
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-overlay backdrop-blur-xl animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-overlay backdrop-blur-md animate-fade-in"
       onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div
@@ -67,7 +70,7 @@ export default function Drawer({ title, description, onClose, children, footer, 
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className={cn('flex h-full w-full flex-col border-l border-line bg-surface-raised shadow-lg outline-none animate-fade-in', WIDTHS[size])}
+        className={cn('flex h-[min(85vh,48rem)] w-full flex-col overflow-hidden rounded-overlay border border-line bg-surface-raised shadow-lg outline-none animate-scale-in', WIDTHS[size])}
       >
         <div className="flex items-start gap-3 border-b border-line px-5 py-4">
           <div className="min-w-0 flex-1">

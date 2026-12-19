@@ -403,7 +403,9 @@ func (s *Store) DeleteAPIToken(ctx context.Context, id, userID string) error {
 // ---- teams & policies ----
 
 func (s *Store) loadPolicies(ctx context.Context, q querier, teamIDs []string) (map[string][]model.Policy, error) {
-	rows, err := q.Query(ctx, "SELECT id, team_id, role, selector, description FROM access_policies WHERE team_id = ANY($1) ORDER BY team_id, position", teamIDs)
+	rows, err := q.Query(ctx, `SELECT ap.id, ap.team_id, ap.role, ap.selector, coalesce(ap.product_id, ''), coalesce(p.name, ''), ap.description
+		FROM access_policies ap LEFT JOIN products p ON p.id = ap.product_id
+		WHERE ap.team_id = ANY($1) ORDER BY ap.team_id, ap.position`, teamIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -412,7 +414,7 @@ func (s *Store) loadPolicies(ctx context.Context, q querier, teamIDs []string) (
 	for rows.Next() {
 		var p model.Policy
 		var sel []byte
-		if err := rows.Scan(&p.ID, &p.TeamID, &p.Role, &sel, &p.Description); err != nil {
+		if err := rows.Scan(&p.ID, &p.TeamID, &p.Role, &sel, &p.ProductID, &p.ProductName, &p.Description); err != nil {
 			return nil, err
 		}
 		_ = json.Unmarshal(sel, &p.Selector)
@@ -518,9 +520,12 @@ func (s *Store) SaveTeam(ctx context.Context, t *model.Team) error {
 			p := &t.Policies[i]
 			p.ID = NewID("pol")
 			p.TeamID = t.ID
-			if _, err := tx.Exec(ctx, "INSERT INTO access_policies (id, team_id, position, role, selector, description) VALUES ($1,$2,$3,$4,$5,$6)",
-				p.ID, t.ID, i, p.Role, toJSON(p.Selector), p.Description); err != nil {
-				return err
+			if p.ProductID != "" {
+				p.Selector = model.Selector{} // a product policy matches through the product only
+			}
+			if _, err := tx.Exec(ctx, "INSERT INTO access_policies (id, team_id, position, role, selector, product_id, description) VALUES ($1,$2,$3,$4,$5,$6,$7)",
+				p.ID, t.ID, i, p.Role, toJSON(p.Selector), nullable(p.ProductID), p.Description); err != nil {
+				return mapErr(err)
 			}
 		}
 		if t.Policies == nil {
@@ -545,25 +550,78 @@ func (s *Store) GrantsFor(ctx context.Context, userID string, groups []string) (
 	if groups == nil {
 		groups = []string{}
 	}
-	rows, err := s.pool.Query(ctx, `SELECT t.id, t.name, p.role, p.selector FROM teams t
+	rows, err := s.pool.Query(ctx, `SELECT t.id, t.name, p.role, p.selector, coalesce(p.product_id, '') FROM teams t
 		JOIN access_policies p ON p.team_id = t.id
 		WHERE t.idp_groups && $1::text[] OR $2 = ANY(t.members)
 		ORDER BY t.name, p.position`, groups, userID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	type productGrant struct {
+		g         authz.Grant
+		productID string
+	}
 	var out []authz.Grant
+	var viaProduct []productGrant
+	var productIDs []string
 	for rows.Next() {
 		var g authz.Grant
 		var sel []byte
-		if err := rows.Scan(&g.TeamID, &g.TeamName, &g.Role, &sel); err != nil {
+		var productID string
+		if err := rows.Scan(&g.TeamID, &g.TeamName, &g.Role, &sel, &productID); err != nil {
+			rows.Close()
 			return nil, err
+		}
+		if productID != "" {
+			viaProduct = append(viaProduct, productGrant{g, productID})
+			productIDs = append(productIDs, productID)
+			continue
 		}
 		if err := json.Unmarshal(sel, &g.Selector); err != nil {
 			continue // corrupted selector: skip (fail closed)
 		}
 		out = append(out, g)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(viaProduct) == 0 {
+		return out, nil
+	}
+	// A product policy becomes one grant per product rule; a product without rules grants nothing.
+	sels, err := s.ProductSelectors(ctx, productIDs)
+	if err != nil {
+		return nil, err
+	}
+	for _, pg := range viaProduct {
+		for _, sel := range sels[pg.productID] {
+			g := pg.g
+			g.Selector = sel
+			g.ProductID = pg.productID
+			out = append(out, g)
+		}
+	}
+	return out, nil
+}
+
+// TeamsOf returns the ids of the teams a user belongs to (by IdP group or direct membership).
+func (s *Store) TeamsOf(ctx context.Context, userID string, groups []string) ([]string, error) {
+	if groups == nil {
+		groups = []string{}
+	}
+	rows, err := s.pool.Query(ctx, "SELECT id FROM teams WHERE idp_groups && $1::text[] OR $2 = ANY(members) ORDER BY name", groups, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
 	}
 	return out, rows.Err()
 }
@@ -571,6 +629,11 @@ func (s *Store) GrantsFor(ctx context.Context, userID string, groups []string) (
 // SubjectFor builds the authorization subject for a user.
 func (s *Store) SubjectFor(ctx context.Context, u *model.User) (*authz.Subject, error) {
 	sub := &authz.Subject{UserID: u.ID, Email: u.Email, Admin: u.IsAdmin}
+	teams, err := s.TeamsOf(ctx, u.ID, u.Groups)
+	if err != nil {
+		return nil, err
+	}
+	sub.Teams = teams
 	if u.IsAdmin {
 		return sub, nil
 	}

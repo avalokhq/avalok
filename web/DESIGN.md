@@ -22,12 +22,13 @@ Every color comes from a semantic token defined in [`src/index.css`](src/index.c
 | Popover, raised item | `bg-surface-raised` | Use with `shadow-md` / `shadow-lg` |
 | Input, table header, log area, code | `bg-surface-sunken` | "Recessed" areas |
 | Hover / selected row or item | `bg-hover` / `bg-selected` | |
+| Text match (filter, search) | `bg-mark text-mark-fg` | Solid yellow like the browser's find; secondary highlights use `bg-info-soft` |
 | Borders | `border-line` / `border-line-strong` | Strong for inputs and overlays |
 | Text, primary to faint | `text-fg`, `text-fg-secondary`, `text-fg-muted`, `text-fg-faint` | `faint` is for decoration only (not body text) |
 | Brand text, icon, active indicator | `text-accent`, `bg-accent-soft`, `border-accent-line` | |
 | Primary button fill | `bg-accent-solid hover:bg-accent-solid-hover text-accent-solid-fg` | Only the Button component should need this |
 | Status | `text-success\|warning\|danger\|info`, `bg-*-soft`, `border-*-line` | |
-| Modal backdrop | `bg-overlay backdrop-blur-xl` | Frosted, not a heavy dark tint |
+| Modal backdrop | `bg-overlay backdrop-blur-md` | Frosted, not a heavy dark tint |
 
 **Forbidden in `.tsx`:**
 - hex/rgb values;
@@ -115,7 +116,7 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Any clickable action | `Button`: variants `primary` / `secondary` / `subtle` / `ghost` / `danger` (soft) / `destructive` (solid, final confirm only) / `link`; sizes `sm` 28 / `md` 32 / `lg` 36; `leftIcon`, `rightIcon`, `loading`, `iconOnly` | raw `<button>` with custom classes |
 | Icon-only action | `IconButton` with `label` (tooltip + `aria-label`); `active` for toggles; sizes `xs` / `sm` / `md` | an unlabeled icon |
 | Text, number or password field | `Input` (`size` `md` 32px default, `lg` 36px for auth) / `InputGroup` (`leading`, `trailing`) / `PasswordInput` (show/hide toggle) / `SearchInput` (clear button, `shortcut` hint), inside `FormField` (`help`, `error`); `invalid` prop for errors | raw `<input>` |
-| Choice from a list | `Select`; for 2–4 options use `SegmentedControl` | native `<select>` with custom styling |
+| Choice from a list | `Select` (`ui/Select.tsx`, also exported from `Input`): the native `<select>` API (`value`, `onChange(e)` with `e.target.value`, `<option>` children, `id`, `disabled`, `name`) rendered as a portaled listbox: rounded-overlay panel, selected option in `bg-accent-soft` with a check, arrows / Home / End / type-ahead, flips above near the bottom. For 2–4 options use `SegmentedControl` | a raw `<select>`: its open list is drawn by the OS and ignores the theme |
 | On/off setting | `Toggle` (`role=switch`); multi-select uses `Checkbox`; single choice with descriptions uses `Radio` (both in `Checkbox.tsx`) | unstyled native checkbox |
 | Page title area | `PageHeader` (`eyebrow`, `title`, `description`, `actions`, `tabs`) | ad-hoc `<h1>` blocks |
 | Page-level sections | `Tabs` (default `underline`; `pill` for compact in-card switching; optional `count`) | hand-built tab rows |
@@ -131,20 +132,20 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Destructive confirm | `const confirm = useConfirm(); if (!(await confirm({ title, description, confirmLabel: 'Delete', danger: true }))) return` | `window.confirm()` |
 | Success / error feedback after an action | `const toast = useToast(); toast.success('Saved')` / `toast.error(title, detail)` | `alert()`, silent `console.error` |
 | Inline error or notice | `Alert` (`tone`, `title`, `action` e.g. Retry button) | bare `text-red-*` div |
-| Contextual actions menu | `Dropdown` (`trigger`, `items` with `icon` / `danger` / `shortcut` / `disabled` / `{ separator: true }`, `align`, `header` slot for e.g. the user card; `checked` turns an item into a menuitemcheckbox that keeps the menu open); portal + arrow keys / type-ahead | `fixed inset-0` click-catcher menus |
+| Contextual actions menu | `Dropdown` (`trigger`, `items` with `icon` / `danger` / `shortcut` / `disabled` / `{ separator: true }`, `align`, `header` slot for e.g. the user card; `checked` turns an item into a menuitemcheckbox that keeps the menu open); portal + arrow keys / type-ahead; 36px rows with rounded hover, and hover moves focus so mouse and keyboard share one highlight | `fixed inset-0` click-catcher menus |
 | Small form in a floating panel (filters, pickers) | `Popover` (`trigger={({ open, toggle }) => …}`, `children={close => …}`, `align`, `width`, `label`); portaled, flips above when needed, Esc / outside click closes | absolutely positioned panels clipped by `overflow-hidden` |
 | Hint on hover | `Tooltip` (`content`, `side`) | `title=` only |
 | Shortcut hint | `Kbd` | inline styled `<kbd>` |
 | Loading | `Skeleton` / `Skeleton.Line` / `.Card` / `.TableRows` shaped like the real content; `Spinner` (centered) or `SpinnerIcon` (inline) only for small waits | "Loading…" text |
 | Nothing to show | `EmptyState` (`icon`, `tone`, `title`, `description`, `action`, `compact` inside cards/tables) | blank areas, plain text |
-| Resizable panes | `ResizeHandle` (`orientation`, `onResize(delta)`; arrow keys too) | mouse-only drag divs |
+| Resizable panes or columns | `ResizeHandle` (`orientation`, `onResize(delta)`, `onReset` on double-click / Home; arrow keys too) | mouse-only drag divs |
 | Facet / filter with count | `FilterChip` (`label`, `count`, `active`, `onToggle`, `tone` dot or `leading`) | — |
 | Provider / source icons | `ProviderIcon` (`provider` = connection or source kind), `SourceDot` (stable color per source name) | hand-built `w-8 h-8 bg-x/10` tiles |
 | Health of a service or source | `HealthBadge` (`status`, `size`): tone, label and "checked N ago" from a `Status` | ad-hoc ok/error badges |
 | Labels (`key=value`) | `LabelList` (`labels`, `max` with "+N", `hide`, `onSelect` to filter by a label) to show; `LabelEditor` (`value`, `onChange`, `known` keys) to edit | comma strings, hand-built chips |
 | Free-form list of values (groups, highlight terms) | `ChipInput` (`values`, `onChange`, `suggestions`) | comma-separated text fields |
 | Copyable value (ids, URLs, tokens, commands) | `CopyButton` (`value`, `label`, `size`) / `CopyField` (`label`, `block` for multi-line, `secret` for one-time secrets) | `navigator.clipboard` per page |
-| Details of one record beside a list | `Drawer` (`title`, `description`, `actions`, `footer`, `size`); portal, Esc, focus trap | full-page routes for small records |
+| Details of one record from a list | `Drawer` (`title`, `description`, `actions`, `footer`, `size`): a centered, fixed-height dialog (tabs inside don't make it jump); portal, Esc, focus trap. Nothing slides in from the side | full-page routes for small records |
 | Navigation or download that looks like a button | `ButtonLink` (`to` for routes, `href` + `download` for files; Button's variants and sizes; `disabled`) | `<a>` wrapping a `<button>` |
 | A query failed | `ErrorAlert` (`error`, `onRetry`, `title`) from `components/forms/QueryState.tsx`: shows the problem+json detail and hint | `Alert` with `String(error)` |
 | Connector config form | `SchemaForm` (renders a connector schema: `show_if`, `advanced`, secrets) and `TestSteps` (step-by-step connection test result) from `components/forms/` | hand-built per-kind forms |
@@ -152,11 +153,11 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 
 `Button` defaults to `type="button"`; pass `type="submit"` (or `form="<id>"` from a Modal footer) for form submits.
 
-All overlays (modals, menus, popovers, palettes) render with `createPortal(…, document.body)`.
+All overlays (modals, menus, popovers, palettes) render with `createPortal(…, document.body)`. Floating layers (select lists, menus, popovers) carry `data-floating`; outside-click handlers ignore clicks inside any of them (`insideFloating` in `ui/fieldStyles.ts`), and Esc inside one closes only that layer.
 
 `useConfirm()` and `useToast()` come from `ui/feedbackContext.ts`; `<FeedbackProvider>` (`ui/Feedback.tsx`) is mounted once in `main.tsx`.
 
-**Candidates to promote into `ui/`** once a second page needs them: `Disclosure` (admin), `Restricted` (fleet), `ChoiceCard` / radio cards (fleet kind picker, SSO OIDC/SAML), `Stepper` (add-sources wizard), `DropZone` (v1 import), `UserAvatar`, a virtualized / load-more variant of `DataTable`, and a sticky save bar (admin settings). `SettingsRow` needs an `error` slot and its own horizontal padding.
+**Candidates to promote into `ui/`** once a second page needs them: `Disclosure` (admin), `Restricted` (fleet), `ChoiceCard` / radio cards (fleet kind picker, SSO OIDC/SAML), `Stepper` (add-sources wizard), `UserAvatar`, a virtualized / load-more variant of `DataTable`, and a sticky save bar (admin settings). `SettingsRow` needs an `error` slot and its own horizontal padding.
 
 ## 5. Page patterns
 
@@ -186,9 +187,13 @@ Every page follows the same skeleton:
 - **Long lists** page with cursors (`useInfiniteList`) and either a "Load more" button or auto-load near the end; never fetch everything.
 - **Access is explained, not hidden:** a 403 renders `ForbiddenPage` with a reason; actions the user's role can't do are shown disabled with a tooltip naming the role needed (`roleAtLeast(source.access, 'operator')`).
 
+**Products** (`/products`, `/products/:id`) follow the service page: a card grid (`ProductCard`: name, description, `N sources · M services`, kind icons with counts, `HealthSummary` dots worst-first) and a detail page with tabs **Sources** · **What's in it** (rules, each with its match count, added through one dialog per rule kind with a live `useProductPreview` count) · **About**. Products use the `Package` icon everywhere (services use `Boxes`). Helpers live in `lib/products.ts` (`describeRule`, `ruleInput`, `GROUP_BY_PRODUCT`, `groupKeyLabel`). Product membership is many-to-many: never present it as a tree.
+
 **Full-height work views** (`/tail`, `/files`) skip `Page`: a `flex min-h-0 flex-1 flex-col` root, a compact header bar (`border-b bg-surface px-4 py-2.5`), and panes that scroll on their own.
 
-**Feature folders** (`components/<area>/`): `catalog` (toolbar, virtualized `ServiceList`, admin `GettingStarted`), `service` (Sources and About tabs), `tail` (`TailPane`, `LogView`, `SourcePicker`), `files` (`FileList`, `FileViewer`, `FileSearch`, `BrowsableSources`), `profile`, `fleet` and `admin`. Extend these instead of copying a view.
+**Feature folders** (`components/<area>/`): `catalog` (toolbar, virtualized `ServiceList`, admin `GettingStarted`), `service` (Sources and About tabs; `SourcesTab` takes any `owner` and is reused by products), `products` (`ProductCard` + `HealthSummary`, `RulesPanel`, `AddRuleDialog` with `PreviewLine`, `AboutPanel`, `NewProductDialog`), `sources` (`SourceFinder`), `tail` (`TailPane`, `LogView`, `SourcePicker`), `files` (`FileList`, `FileViewer`, `FileSearch`), `profile`, `fleet` and `admin`. Extend these instead of copying a view.
+
+**Picking sources** always goes through `sources/SourceFinder`: search (source and service names), a **Product** facet first (`initialProduct` preselects one), label (env, product, team…) / kind / health facets, results grouped by service with "select all in service" and "Only this service", and a selection bar (`mode="multi"`) or click-to-open (`mode="single"`). `variant="page"` fills a work view; `variant="dialog"` sits in a `Modal size="xl"`. Start screens also show **Recent** cards from `lib/recentViews.ts`. Never build another flat source list.
 
 **Log engine:** `lib/useStream.ts` (one shared WebSocket from `lib/stream.ts`, ~50k-row ring buffer, pause with pending count, per-source state) feeds `tail/LogView` (virtualized, follow mode, "N new lines" pill). Filtering and highlighting live in `lib/logFilter.ts`; tail URL state and preferences in `lib/tailParams.ts`. Parse levels with `lib/parseLevel.ts` and format times with `formatLogTime`. Never fork the viewer; add an option to `LogView`.
 
@@ -202,9 +207,13 @@ Every page follows the same skeleton:
 - `ShortcutsDialog`: opened with `?` or the `avalok:shortcuts` window event. Add every new shortcut to it.
 
 **Log viewer conventions:**
-- dense mono rows on `log-surface`: Time, Level badge, Source/instance tag (color from `sourceColor`), Message;
-- stderr gets a danger left border; filter matches use `<mark>` with accent, highlight terms warning;
+- view options are shared prefs (`useTailPrefs`), edited in the pane's `LogViewOptions` popover: wrap, line numbers, time, level, instance tags, **column widths** (`columns`, in ch so they follow the text size), **text size** (`LOG_TEXT_SIZES`: `2xs`/`xs`/`sm`/`base` with row heights 18/20/20/22; always read it through `logTextSize()`), **striped rows** (`log-row-alt`), and the tail **pane layout** (columns / rows / grid, plus maximize one pane). The file viewer uses the same `TextSizeControl`, line-number switch and stripes;
+- dense mono rows on `log-surface` under a column header: #, Time, Level badge, Source/instance tag (color from `sourceColor`), Message. Time, Level and Source are resizable with `ResizeHandle` in the header (double-click or Home resets). The Time header is also a menu (`TimeSettings`: zone local/UTC/IANA and format time/datetime/ISO 8601, prefs `timeZone`/`timeFormat`; format times only with `formatLogTime(ts, format, zone)`). # and Time use `text-fg-muted` (faint is too dim to read). The filter has its own full-width row under the toolbar (h-9, match count inside, Highlight beside it); Header cells are sized in the log font's ch so they line up with the rows;
+- tail line numbers are kubetail-style and assigned in `useStream` (`LineRow.n`): history counts up to 0, live lines are 1, 2, 3…; they are stored on the row, never derived from its index;
+- stderr gets a danger left border; filter and search matches use `<mark>` with `bg-mark text-mark-fg`, highlight terms `bg-info-soft ring-1 ring-info-line`;
+- clicking a line selects it: a 1px `outline-accent-solid` (the primary button green) around the message only, kubetail style, no background change; ↑/↓ move the selection, Esc clears it. Only the message text is selectable: the #, time, level and source columns are `select-none`, so copying gives log data only. Selected text (`::selection` inside `.log-surface`) is `accent-solid` with `accent-solid-fg`, the primary button colors;
 - follow turns itself off on scroll-up, with a "N new lines ↓" pill;
+- downloads go through `tail/DownloadDialog` (range, only-matching, metadata or messages only, Text/TSV/CSV/JSON Lines, strip ANSI); formatting lives in `lib/logExport.ts`. Don't add one-off export buttons;
 - the connection shown as `StatusDot` + label;
 - toolbar icons stay neutral, using accent only when the toggle is active.
 
