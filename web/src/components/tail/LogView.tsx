@@ -73,7 +73,7 @@ export default function LogView({
     if (following) lastSeenId.current = lastId
   }, [following, lastId])
 
-  useEffect(() => { virtualizer.measure() }, [prefs.wrap, prefs.timestamps, prefs.instances, virtualizer])
+  useEffect(() => { virtualizer.measure() }, [prefs.wrap, prefs.timestamps, prefs.instances, prefs.textSize, virtualizer])
   if (rows.length === 0) widest.current = 0
 
   function onScroll() {
@@ -123,7 +123,7 @@ export default function LogView({
             position: 'relative',
             minWidth: prefs.wrap ? undefined : `calc(${prefixCh + widest.current}ch + 3rem)`,
           }}
-          className="font-mono text-xs"
+          className={cn('font-mono', prefs.textSize === 'sm' ? 'text-sm' : 'text-xs')}
         >
           {items.map(it => {
             const r = rows[it.index]
@@ -137,7 +137,7 @@ export default function LogView({
               >
                 {r.kind === 'marker'
                   ? <MarkerLine row={r} name={multiSource ? sourceName(r.src) : undefined} />
-                  : <Line row={r} prefs={prefs} multiSource={multiSource} sourceName={sourceName} filterRe={filterRe} termRe={termRe} />}
+                  : <Line row={r} prefs={prefs} alt={prefs.zebra && it.index % 2 === 1} multiSource={multiSource} sourceName={sourceName} filterRe={filterRe} termRe={termRe} />}
               </div>
             )
           })}
@@ -187,8 +187,8 @@ export default function LogView({
   )
 }
 
-function Line({ row, prefs, multiSource, sourceName, filterRe, termRe }: {
-  row: LineRow; prefs: TailPrefs; multiSource: boolean; sourceName: (id: string) => string; filterRe?: RegExp; termRe?: RegExp
+function Line({ row, prefs, alt, multiSource, sourceName, filterRe, termRe }: {
+  row: LineRow; prefs: TailPrefs; alt?: boolean; multiSource: boolean; sourceName: (id: string) => string; filterRe?: RegExp; termRe?: RegExp
 }) {
   const level = rowLevel(row)
   const tone = levelTone(level)
@@ -198,6 +198,7 @@ function Line({ row, prefs, multiSource, sourceName, filterRe, termRe }: {
     <div
       className={cn(
         'log-row flex items-start gap-3 border-l-2 px-3 leading-5 hover:bg-hover',
+        alt && 'log-row-alt',
         row.s === 'stderr' ? 'border-l-danger-line' : 'border-l-transparent',
         prefs.wrap ? 'min-h-5' : 'h-5',
       )}

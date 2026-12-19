@@ -61,14 +61,23 @@ function readParams(p: URLSearchParams): TailParams {
   }
 }
 
+export type PaneLayout = 'columns' | 'rows' | 'grid'
+export type LogTextSize = 'xs' | 'sm'
+
 export interface TailPrefs {
   wrap: boolean
   timestamps: boolean
   instances: boolean
+  /** How several panes are arranged. */
+  layout: PaneLayout
+  /** Log text: small (12px) or medium (13px); rows stay 20px. */
+  textSize: LogTextSize
+  /** Alternate row shading. */
+  zebra: boolean
 }
 
 const PREFS_KEY = 'avalok-tail-prefs'
-const DEFAULT_PREFS: TailPrefs = { wrap: false, timestamps: true, instances: true }
+const DEFAULT_PREFS: TailPrefs = { wrap: false, timestamps: true, instances: true, layout: 'columns', textSize: 'xs', zebra: false }
 
 /** Display preferences shared by every pane, remembered per browser. */
 export function useTailPrefs() {

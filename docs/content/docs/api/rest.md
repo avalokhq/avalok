@@ -111,7 +111,7 @@ The **Who** column shows the minimum access. "Viewer", "Operator" and "Editor" m
 | `POST /api/v1/services` | Editor | Create a service. |
 | `GET`, `PATCH`, `DELETE /api/v1/services/{id}` | Viewer / Editor / Editor | Read, change or delete a service. |
 | `GET /api/v1/labels` | Signed in | Known label keys, for filters. |
-| `GET /api/v1/sources` | Viewer | List sources. Filters: `q`, `service_id`, `connection_id`, `agent_id`, `kind`, `health`, `browsable=true`, `label=`. |
+| `GET /api/v1/sources` | Viewer | List sources. Filters: `q` (source or service name), `service_id`, `connection_id`, `agent_id`, `kind`, `health`, `browsable=true`, `label=`. `sort=service` groups by service name (sources without a service last), then name. |
 | `POST /api/v1/sources` | Editor | Create a source: `name`, `kind`, `service_id`, `connection_id` or `agent_id`, `config`, `labels`. |
 | `GET`, `PATCH`, `DELETE /api/v1/sources/{id}` | Viewer / Editor / Editor | Read, change or delete a source. |
 | `POST /api/v1/sources/{id}/check` | Viewer | Check that the source works now. |

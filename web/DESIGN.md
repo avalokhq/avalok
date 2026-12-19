@@ -188,7 +188,9 @@ Every page follows the same skeleton:
 
 **Full-height work views** (`/tail`, `/files`) skip `Page`: a `flex min-h-0 flex-1 flex-col` root, a compact header bar (`border-b bg-surface px-4 py-2.5`), and panes that scroll on their own.
 
-**Feature folders** (`components/<area>/`): `catalog` (toolbar, virtualized `ServiceList`, admin `GettingStarted`), `service` (Sources and About tabs), `tail` (`TailPane`, `LogView`, `SourcePicker`), `files` (`FileList`, `FileViewer`, `FileSearch`, `BrowsableSources`), `profile`, `fleet` and `admin`. Extend these instead of copying a view.
+**Feature folders** (`components/<area>/`): `catalog` (toolbar, virtualized `ServiceList`, admin `GettingStarted`), `service` (Sources and About tabs), `sources` (`SourceFinder`), `tail` (`TailPane`, `LogView`, `SourcePicker`), `files` (`FileList`, `FileViewer`, `FileSearch`), `profile`, `fleet` and `admin`. Extend these instead of copying a view.
+
+**Picking sources** always goes through `sources/SourceFinder`: search (source and service names), label (env, product, team…) / kind / health facets, results grouped by service with "select all in service" and "Only this service", and a selection bar (`mode="multi"`) or click-to-open (`mode="single"`). `variant="page"` fills a work view; `variant="dialog"` sits in a `Modal size="xl"`. Start screens also show **Recent** cards from `lib/recentViews.ts`. Never build another flat source list.
 
 **Log engine:** `lib/useStream.ts` (one shared WebSocket from `lib/stream.ts`, ~50k-row ring buffer, pause with pending count, per-source state) feeds `tail/LogView` (virtualized, follow mode, "N new lines" pill). Filtering and highlighting live in `lib/logFilter.ts`; tail URL state and preferences in `lib/tailParams.ts`. Parse levels with `lib/parseLevel.ts` and format times with `formatLogTime`. Never fork the viewer; add an option to `LogView`.
 
@@ -202,6 +204,7 @@ Every page follows the same skeleton:
 - `ShortcutsDialog`: opened with `?` or the `avalok:shortcuts` window event. Add every new shortcut to it.
 
 **Log viewer conventions:**
+- view options are shared prefs (`useTailPrefs`): wrap, timestamps, instance tags, **text size** (`xs`/`sm`, rows stay 20px), **striped rows** (`log-row-alt`), and the tail **pane layout** (columns / rows / grid, plus maximize one pane). The file viewer uses the same text size and stripes;
 - dense mono rows on `log-surface`: Time, Level badge, Source/instance tag (color from `sourceColor`), Message;
 - stderr gets a danger left border; filter matches use `<mark>` with accent, highlight terms warning;
 - follow turns itself off on scroll-up, with a "N new lines ↓" pill;

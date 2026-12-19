@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import {
-  ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, Download, FileArchive, FileText, Radio, RefreshCw, WrapText,
+  ALargeSmall, ArrowDownToLine, ArrowUpToLine, ChevronDown, ChevronUp, Download, FileArchive, FileText, Radio, RefreshCw, Rows3, WrapText,
 } from 'lucide-react'
 import IconButton from '../ui/IconButton'
 import ButtonLink from '../ui/ButtonLink'
@@ -15,6 +15,7 @@ import { ErrorAlert } from '../forms/QueryState'
 import { api } from '../../lib/api'
 import { formatBytes, formatCount } from '../../lib/format'
 import { PAGE_LINES, baseName, readBefore, readToLine, type ViewPage } from '../../lib/filePaging'
+import { useTailPrefs } from '../../lib/tailParams'
 import { cn } from '../../lib/cn'
 
 interface Props {
@@ -39,6 +40,8 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
   const [busy, setBusy] = useState<Move | 'jump' | null>(line ? 'jump' : 'last')
   const [scanned, setScanned] = useState(0)
   const [wrap, setWrap] = useState(false)
+  // Text size and stripes are shared with live tail, so logs look the same everywhere.
+  const [prefs, setPrefs] = useTailPrefs()
   const [attempt, setAttempt] = useState(0)
   const reqId = useRef(0)
   const scrollTo = useRef<Scroll>('bottom')
@@ -159,6 +162,8 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
           <IconButton label="Last page (end of file)" onClick={() => move('last')} disabled={!page || !!busy}><ArrowDownToLine className="size-4" /></IconButton>
           <span className="mx-1 h-5 w-px bg-line" aria-hidden />
           <IconButton label="Wrap long lines" active={wrap} aria-pressed={wrap} onClick={() => setWrap(w => !w)}><WrapText className="size-4" /></IconButton>
+          <IconButton label="Larger text" active={prefs.textSize === 'sm'} aria-pressed={prefs.textSize === 'sm'} onClick={() => setPrefs({ textSize: prefs.textSize === 'sm' ? 'xs' : 'sm' })}><ALargeSmall className="size-4" /></IconButton>
+          <IconButton label="Striped rows" active={prefs.zebra} aria-pressed={prefs.zebra} onClick={() => setPrefs({ zebra: !prefs.zebra })}><Rows3 className="size-4" /></IconButton>
           <IconButton label="Reload this page" onClick={() => move('reload')} disabled={!page || !!busy}>
             {busy && busy !== 'jump' ? <SpinnerIcon /> : <RefreshCw className="size-4" />}
           </IconButton>
@@ -209,14 +214,14 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
           aria-label={`Contents of ${name}`}
           className={cn('log-surface log-scroll min-h-0 flex-1 outline-none', wrap ? 'overflow-y-auto overflow-x-hidden' : 'overflow-auto', busy && 'opacity-60')}
         >
-          <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }} className="min-w-max font-mono text-xs">
+          <div style={{ height: virtualizer.getTotalSize(), position: 'relative' }} className={cn('min-w-max font-mono', prefs.textSize === 'sm' ? 'text-sm' : 'text-xs')}>
             {virtualizer.getVirtualItems().map(it => (
               <div
                 key={it.key}
                 data-index={it.index}
                 ref={wrap ? virtualizer.measureElement : undefined}
                 style={{ position: 'absolute', top: 0, left: 0, right: 0, transform: `translateY(${it.start}px)`, height: wrap ? undefined : ROW_H }}
-                className={cn('log-row flex items-start gap-3 px-3 leading-5', it.index === focusIndex ? 'bg-accent-soft' : 'hover:bg-hover')}
+                className={cn('log-row flex items-start gap-3 px-3 leading-5', it.index === focusIndex ? 'bg-accent-soft' : cn('hover:bg-hover', prefs.zebra && it.index % 2 === 1 && 'log-row-alt'))}
               >
                 {gutter > 0 && (
                   <span className="shrink-0 select-none text-right text-fg-faint tabular-nums" style={{ width: `${gutter}ch` }}>

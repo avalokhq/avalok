@@ -507,13 +507,20 @@ type SourceFilter struct {
 	Health       string
 	Browsable    bool
 	Vis          Visibility
+	// Sort is "name" (default) or "service": grouped by service name, sources without a
+	// service last, then by name.
+	Sort string
 }
 
-// ListSources lists visible sources ordered by name.
+// sourceServiceKey orders sources by service; "1" sorts sources without a service last.
+const sourceServiceKey = "(CASE WHEN s.effective_labels ? '" + model.LabelService + "' THEN '0' || (s.effective_labels ->> '" + model.LabelService + "') ELSE '1' END)"
+
+// ListSources lists visible sources ordered by name, or by service then name.
 func (s *Store) ListSources(ctx context.Context, f SourceFilter, p PageReq) (*model.Page[model.Source], error) {
 	b := &sqlBuilder{}
 	b.add(f.Vis.predicate(b, "s.effective_labels"))
-	searchFilter(b, "lower(s.name)", f.Q)
+	// Search matches the source name and its service name.
+	searchFilter(b, "(lower(s.name) || ' ' || lower(coalesce(s.effective_labels ->> '"+model.LabelService+"', '')))", f.Q)
 	if f.ServiceID != "" {
 		b.add("s.service_id = " + b.arg(f.ServiceID))
 	}
@@ -537,11 +544,18 @@ func (s *Store) ListSources(ctx context.Context, f SourceFilter, p PageReq) (*mo
 	if err != nil {
 		return nil, err
 	}
-	var afterName, afterID string
-	if decodeCursor(p.Cursor, &afterName, &afterID) {
+	byService := f.Sort == "service"
+	order := "s.name, s.id"
+	var afterKey, afterName, afterID string
+	if byService {
+		order = sourceServiceKey + ", s.name, s.id"
+		if decodeCursor(p.Cursor, &afterKey, &afterName, &afterID) {
+			b.add("(" + order + ") > (" + b.arg(afterKey) + ", " + b.arg(afterName) + ", " + b.arg(afterID) + ")")
+		}
+	} else if decodeCursor(p.Cursor, &afterName, &afterID) {
 		b.add("(s.name, s.id) > (" + b.arg(afterName) + ", " + b.arg(afterID) + ")")
 	}
-	rows, err := s.pool.Query(ctx, "SELECT "+sourceCols+" FROM sources s"+b.clause()+" ORDER BY s.name, s.id LIMIT "+fmt.Sprint(p.limit()+1), b.args...)
+	rows, err := s.pool.Query(ctx, "SELECT "+sourceCols+" FROM sources s"+b.clause()+" ORDER BY "+order+" LIMIT "+fmt.Sprint(p.limit()+1), b.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -557,7 +571,15 @@ func (s *Store) ListSources(ctx context.Context, f SourceFilter, p PageReq) (*mo
 	if len(page.Items) > p.limit() {
 		page.Items = page.Items[:p.limit()]
 		last := page.Items[len(page.Items)-1]
-		page.NextCursor = encodeCursor(last.Name, last.ID)
+		if byService {
+			key := "1"
+			if svc, ok := last.EffectiveLabels[model.LabelService]; ok {
+				key = "0" + svc
+			}
+			page.NextCursor = encodeCursor(key, last.Name, last.ID)
+		} else {
+			page.NextCursor = encodeCursor(last.Name, last.ID)
+		}
 	}
 	return page, rows.Err()
 }

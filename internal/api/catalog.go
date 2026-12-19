@@ -401,7 +401,7 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, rc *reqCtx)
 	}
 	page, err := s.Store.ListSources(r.Context(), store.SourceFilter{Q: q.Get("q"), ServiceID: q.Get("service_id"),
 		ConnectionID: q.Get("connection_id"), AgentID: q.Get("agent_id"), Kind: q.Get("kind"), Labels: labels,
-		Health: q.Get("health"), Browsable: q.Get("browsable") == "true",
+		Health: q.Get("health"), Browsable: q.Get("browsable") == "true", Sort: q.Get("sort"),
 		Vis: store.VisibleTo(rc.Sub, model.RoleViewer)}, pageReq(r))
 	if err != nil {
 		return err

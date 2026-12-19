@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDownToLine, Copy, Download, Eraser, Filter, Highlighter, MoreHorizontal, Pause, Play, Plus, Regex, SplitSquareHorizontal, X,
+  ArrowDownToLine, Copy, Download, Eraser, Filter, Highlighter, Maximize2, Minimize2, MoreHorizontal, Pause, Play, Plus, Regex,
+  SplitSquareHorizontal, X,
 } from 'lucide-react'
 import IconButton from '../ui/IconButton'
 import Button from '../ui/Button'
@@ -19,7 +20,7 @@ import { buildHighlighter, buildMatcher, downloadText, exportFileName, filterRow
 import { LOG_LEVELS, type LogLevel } from '../../lib/parseLevel'
 import type { StreamMode } from '../../lib/types'
 import type { TailPrefs } from '../../lib/tailParams'
-import { knownSourceName } from '../../lib/sourceNames'
+import { knownSourceName, rememberSourceName } from '../../lib/sourceNames'
 import { levelTone, statusTone, toneText } from '../../lib/statusTone'
 import { cn } from '../../lib/cn'
 
@@ -37,6 +38,12 @@ interface Props {
   onAddSource: () => void
   onRemoveSource: (id: string) => void
   onClose?: () => void
+  /** Shown alone, filling the page. */
+  maximized?: boolean
+  /** Omitted when there is only one pane. */
+  onToggleMaximize?: () => void
+  /** Called once the stream knows every source's name. */
+  onNamesKnown?: (names: Record<string, string>) => void
 }
 
 const LEVEL_SHORT: Record<LogLevel, string> = { error: 'Errors', warn: 'Warnings', info: 'Info', debug: 'Debug' }
@@ -66,6 +73,20 @@ export default function TailPane(p: Props) {
   const visible = useMemo(() => filterRows(stream.rows, matcher, hidden), [stream.rows, matcher, hidden])
 
   const name = (id: string) => stream.sources[id]?.name ?? knownSourceName(id) ?? id.slice(0, 8)
+
+  const allNamed = sourceIds.every(id => !!stream.sources[id]?.name)
+  const onNamesKnown = useRef(p.onNamesKnown)
+  useEffect(() => { onNamesKnown.current = p.onNamesKnown })
+  useEffect(() => {
+    if (!allNamed) return
+    const names: Record<string, string> = {}
+    for (const id of sourceIds) {
+      names[id] = stream.sources[id]!.name!
+      rememberSourceName(id, names[id])
+    }
+    onNamesKnown.current?.(names)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per set of sources
+  }, [allNamed, sourceIds.join(',')])
   const multi = sourceIds.length > 1
 
   // Shortcuts for the focused pane.
@@ -156,6 +177,11 @@ export default function TailPane(p: Props) {
         })}
         <Button size="sm" variant="ghost" leftIcon={<Plus />} onClick={p.onAddSource}>Add source</Button>
         <div className="ml-auto flex items-center gap-0.5">
+          {p.onToggleMaximize && (
+            <IconButton label={p.maximized ? 'Show all panes' : 'Maximize this pane'} active={p.maximized} onClick={p.onToggleMaximize}>
+              {p.maximized ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+            </IconButton>
+          )}
           {p.canSplit && (
             <IconButton label="Split: open another pane" onClick={p.onSplit}>
               <SplitSquareHorizontal className="size-4" />
@@ -250,6 +276,8 @@ export default function TailPane(p: Props) {
               { label: 'Wrap long lines', checked: prefs.wrap, onClick: () => p.onPrefsChange({ wrap: !prefs.wrap }) },
               { label: 'Show timestamps', checked: prefs.timestamps, onClick: () => p.onPrefsChange({ timestamps: !prefs.timestamps }) },
               { label: 'Show instance tags', checked: prefs.instances, onClick: () => p.onPrefsChange({ instances: !prefs.instances }) },
+              { label: 'Larger text', checked: prefs.textSize === 'sm', onClick: () => p.onPrefsChange({ textSize: prefs.textSize === 'sm' ? 'xs' : 'sm' }) },
+              { label: 'Striped rows', checked: prefs.zebra, onClick: () => p.onPrefsChange({ zebra: !prefs.zebra }) },
               { separator: true },
               { label: 'Copy visible lines', icon: <Copy />, onClick: () => void copyVisible(), disabled: visible.length === 0 },
               { label: 'Download as .log', icon: <Download />, onClick: download, disabled: visible.length === 0 },

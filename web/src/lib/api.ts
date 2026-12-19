@@ -179,6 +179,10 @@ export interface SourceListParams extends ListParams {
   kind?: string
   label?: string[]
   health?: string
+  /** Only kinds that have files (object-prefix, file, iis). */
+  browsable?: boolean
+  /** `service` groups by service name (sources without a service last), then name. */
+  sort?: 'name' | 'service'
 }
 
 export interface AuditParams extends ListParams {

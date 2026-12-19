@@ -82,7 +82,7 @@ The `Permissions` object:
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/sources` | `?q=`, `?service_id=`, `?connection_id=`, `?agent_id=`, `?kind=`, `?label=k=v`, `?health=`. Returns `Page<Source>` filtered by access; each item has `access`. |
+| GET | `/api/v1/sources` | `?q=` (source or service name), `?service_id=`, `?connection_id=`, `?agent_id=`, `?kind=`, `?label=k=v`, `?health=`, `?browsable=true`, `?sort=name\|service` (`service`: grouped by service name, sources without a service last). Returns `Page<Source>` filtered by access; each item has `access`. |
 | POST | `/api/v1/sources` | `{ name, kind, service_id?, connection_id? \| agent_id?, config, labels? }`. Validated by the connector schema; returns 422 with `field_errors`. |
 | GET | `/api/v1/sources/{id}` | Source |
 | PATCH | `/api/v1/sources/{id}` | Discovered sources only allow changes to `labels` and `service_id`. |

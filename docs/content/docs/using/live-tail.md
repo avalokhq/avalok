@@ -12,8 +12,21 @@ Live tail shows log lines as they're written, from one or many sources at once.
 ## Start a tail
 
 - From a service, click **Tail** (all its sources) or **Tail** on one source.
-- From **Live tail** in the sidebar, click **Add sources** and pick.
-- Share the URL: it contains the sources, mode and history, so a colleague with access sees the same view.
+- From **Live tail** in the sidebar: the page lists every source you can read, grouped by service. Narrow it down, tick what you need, and start.
+- Reopen one of your **Recent** tails (the last few layouts you opened in this browser) with one click.
+- Share the URL: it contains the sources, panes, mode and history, so a colleague with access sees the same view.
+
+### Finding 20 sources among 1,000 services
+
+| Tool | How it helps |
+|---|---|
+| **Search** | Matches source names **and service names**: `checkout` finds every source of `checkout-api`. |
+| **Only this service** | On a service's group header: shows just that service's sources. Remove the chip above the list to go back. |
+| **Label facets** | `env`, `product`, `team`, `region` and so on, from your labels. Click a value to filter; **Filter by another label** adds any other key. |
+| **Kind** and **Health** | For example only Kubernetes workloads, or only sources that are down. |
+| **Select a whole service** | The checkbox on a service's header ticks all of its sources. |
+
+Then click **Tail together** to merge them into one pane, or **Side by side** to open each (2 to 4) in its own pane.
 
 ## Start from
 
@@ -33,8 +46,11 @@ History comes from the source itself (the last lines of each pod, file or journa
 | **Levels** | Show or hide lines by detected level (error, warning, info, debug). |
 | **Highlight terms** | Colours words such as `timeout, 502` without hiding other lines. |
 | **Jump to latest** | Scrolls to the bottom and resumes. |
-| **Split** | Opens another pane side by side, up to **4**, each with its own sources and filters. |
+| **Split** / **New pane** | Opens another pane, up to **4**, each with its own sources and filters. |
+| **Pane layout** (header) | With several panes: **side by side**, **stacked**, or a **2×2 grid**. |
+| **Maximize** (pane) | Shows one pane on its own; click again to bring the others back. |
 | **More → Wrap long lines / Show timestamps / Show instance tags** | Display options. Instance tags show which pod, container or file each line came from. |
+| **More → Larger text / Striped rows** | Text size and alternate row shading. These, and the options above, are remembered in your browser and also apply to [Files]({{< relref "/docs/using/files" >}}). |
 | **More → Copy visible lines / Download as .log** | Copies or downloads what's currently shown (after filters). |
 | **More → Clear** | Empties the view; the tail continues. |
 
