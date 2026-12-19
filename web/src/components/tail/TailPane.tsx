@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDownToLine, Copy, Download, Eraser, Filter, Highlighter, Maximize2, Minimize2, MoreHorizontal, Pause, Play, Plus, Regex,
   SplitSquareHorizontal, X,
@@ -61,14 +61,17 @@ const STATE_TEXT: Record<SourceStreamState['state'], string> = {
 export default function TailPane(p: Props) {
   const { sourceIds, prefs, active } = p
   const toast = useToast()
-  const [paused, setPaused] = useState(false)
+  // Pause = stop following: the view holds still and new lines keep landing below it (kubetail style).
+  const [following, setFollowing] = useState(true)
+  const paused = !following
   const [filter, setFilter] = useState<LineFilter>({ text: '', regex: false, invert: false })
   const [hidden, setHidden] = useState<Set<LogLevel>>(new Set())
   const [terms, setTerms] = useState<string[]>([])
   const filterInput = useRef<HTMLInputElement>(null)
   const view = useRef<LogViewHandle>(null)
+  const togglePause = useCallback(() => { if (following) setFollowing(false); else view.current?.jumpToBottom() }, [following])
 
-  const stream = useStream(sourceIds, { mode: p.mode, history: p.history, path: p.path, paused })
+  const stream = useStream(sourceIds, { mode: p.mode, history: p.history, path: p.path })
   const matcher = useMemo(() => buildMatcher(filter), [filter])
   const termRe = useMemo(() => buildHighlighter(terms), [terms])
   const visible = useMemo(() => filterRows(stream.rows, matcher, hidden), [stream.rows, matcher, hidden])
@@ -110,16 +113,15 @@ export default function TailPane(p: Props) {
       } else if (e.key === ' ') {
         if (t?.tagName === 'BUTTON') return
         e.preventDefault()
-        setPaused(v => !v)
+        togglePause()
       } else if (e.key === 'End') {
         e.preventDefault()
-        setPaused(false)
         view.current?.jumpToBottom()
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [active])
+  }, [active, togglePause])
 
   async function copyVisible() {
     const text = rowsToText(visible, name)
@@ -203,7 +205,7 @@ export default function TailPane(p: Props) {
             size="sm"
             variant={paused ? 'primary' : 'secondary'}
             leftIcon={paused ? <Play /> : <Pause />}
-            onClick={() => setPaused(v => !v)}
+            onClick={togglePause}
             aria-keyshortcuts="Space"
           >
             {paused ? 'Resume' : 'Pause'}
@@ -267,7 +269,7 @@ export default function TailPane(p: Props) {
         </Popover>
 
         <div className="ml-auto flex items-center gap-0.5">
-          <IconButton label="Jump to latest (End)" onClick={() => { setPaused(false); view.current?.jumpToBottom() }}>
+          <IconButton label="Jump to latest (End)" onClick={() => view.current?.jumpToBottom()}>
             <ArrowDownToLine className="size-4" />
           </IconButton>
           <LogViewOptions prefs={prefs} onChange={p.onPrefsChange} multiSource={multi} />
@@ -299,9 +301,8 @@ export default function TailPane(p: Props) {
         sourceName={name}
         filterRe={matcher.re}
         termRe={termRe}
-        paused={paused}
-        pendingCount={stream.pendingCount}
-        onResume={() => setPaused(false)}
+        following={following}
+        onFollowingChange={setFollowing}
         waiting={!stream.historyDone && p.mode === 'tail'}
         onClearFilter={filtering ? () => { setFilter(f => ({ ...f, text: '' })); setHidden(new Set()) } : undefined}
       />

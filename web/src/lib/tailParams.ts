@@ -77,9 +77,10 @@ export function logTextSize(size: string | undefined) {
 }
 
 /** Resizable log columns; widths are in ch so they follow the text size. */
-export type LogColumn = 'time' | 'source'
+export type LogColumn = 'time' | 'level' | 'source'
 export const LOG_COLUMN_DEFAULTS: Record<LogColumn, { width: number; min: number; max: number }> = {
   time: { width: 13, min: 6, max: 40 },
+  level: { width: 6, min: 4, max: 16 },
   source: { width: 24, min: 6, max: 80 },
 }
 

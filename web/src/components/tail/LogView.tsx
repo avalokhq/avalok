@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import { ArrowDown, Pause, Play } from 'lucide-react'
+import { ArrowDown } from 'lucide-react'
 import { SpinnerIcon } from '../ui/Spinner'
 import Button from '../ui/Button'
 import ResizeHandle from '../ui/ResizeHandle'
@@ -28,9 +28,9 @@ interface Props {
   sourceName: (id: string) => string
   filterRe?: RegExp
   termRe?: RegExp
-  paused: boolean
-  pendingCount: number
-  onResume: () => void
+  /** Pinned to the newest line. Off: the view holds still and new lines land below it. */
+  following: boolean
+  onFollowingChange: (following: boolean) => void
   waiting: boolean
   onClearFilter?: () => void
   handleRef?: React.Ref<LogViewHandle>
@@ -39,15 +39,19 @@ interface Props {
 const USER_SCROLL_WINDOW_MS = 600
 const LEVEL_LABEL: Record<string, string> = { error: 'ERR', warn: 'WRN', info: 'INF', debug: 'DBG' }
 
-/** Virtualized, follow-the-tail log list with an "N new lines" pill when you scroll away. */
+/**
+ * Virtualized, follow-the-tail log list. Scrolling up or clicking into the lines stops following; new lines keep
+ * landing below with an "N new lines" pill. Scrolling back to the bottom follows again.
+ */
 export default function LogView({
-  rows, totalRows, prefs, onPrefsChange, multiSource, sourceName, filterRe, termRe, paused, pendingCount, onResume, waiting, onClearFilter, handleRef,
+  rows, totalRows, prefs, onPrefsChange, multiSource, sourceName, filterRe, termRe, following, onFollowingChange, waiting, onClearFilter, handleRef,
 }: Props) {
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [following, setFollowing] = useState(true)
   const userScrollAt = useRef(0)
   const lastSeenId = useRef(0)
   const widest = useRef(0)
+  /** First row in view, kept so a layout change doesn't lose your place. */
+  const topIndex = useRef(0)
   const headerRef = useRef<HTMLDivElement>(null)
   const chRef = useRef<HTMLSpanElement>(null)
   // Column widths while dragging; committed to prefs on release.
@@ -57,50 +61,71 @@ export default function LogView({
   const size = logTextSize(prefs.textSize)
   const ROW_H = size.rowH
 
+  const showSource = multiSource || prefs.instances
+  const timeW = draft.time ?? columnWidth(prefs, 'time')
+  const sourceW = draft.source ?? columnWidth(prefs, 'source')
+  const levelW = draft.level ?? columnWidth(prefs, 'level')
+
+  // Row heights are cached per key, so the key carries the layout: when wrapping, widths or text size change, every
+  // row is measured afresh instead of keeping heights from the old layout (which overlapped or left gaps). While
+  // dragging a column the rows on screen re-measure through their ResizeObserver; the key changes on release.
+  const layoutKey = prefs.wrap
+    ? [prefs.textSize, prefs.lineNumbers, prefs.timestamps && columnWidth(prefs, 'time'), prefs.levels && columnWidth(prefs, 'level'), showSource && columnWidth(prefs, 'source')].join('|')
+    : prefs.textSize
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => ROW_H,
     overscan: 20,
-    getItemKey: i => rows[i]?.id ?? i,
+    getItemKey: i => `${rows[i]?.id ?? i}:${layoutKey}`,
   })
 
   const jumpToBottom = useCallback(() => {
-    setFollowing(true)
+    onFollowingChange(true)
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [])
+  }, [onFollowingChange])
   useImperativeHandle(handleRef, () => ({ jumpToBottom }), [jumpToBottom])
 
+  // Stay pinned to the bottom while following, including when rows grow after they're measured.
   const lastId = rows.length ? rows[rows.length - 1].id : 0
+  const totalSize = virtualizer.getTotalSize()
   useLayoutEffect(() => {
     if (!following) return
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [lastId, rows.length, following, prefs.wrap])
+  }, [lastId, rows.length, following, totalSize, layoutKey])
+
+  // Not following: keep the row you were reading at the top when the layout changes.
+  const prevLayoutKey = useRef(layoutKey)
+  useLayoutEffect(() => {
+    if (prevLayoutKey.current === layoutKey) return
+    prevLayoutKey.current = layoutKey
+    if (!following) virtualizer.scrollToIndex(topIndex.current, { align: 'start' })
+  }, [layoutKey, following, virtualizer])
 
   useEffect(() => {
     if (following) lastSeenId.current = lastId
   }, [following, lastId])
 
-  const showSource = multiSource || prefs.instances
-  const timeW = draft.time ?? columnWidth(prefs, 'time')
-  const sourceW = draft.source ?? columnWidth(prefs, 'source')
-  useEffect(() => { virtualizer.measure() }, [prefs.wrap, prefs.timestamps, prefs.levels, prefs.lineNumbers, showSource, timeW, sourceW, prefs.textSize, virtualizer])
   if (rows.length === 0) widest.current = 0
 
   function onScroll() {
     const el = scrollRef.current
     if (!el) return
     if (headerRef.current) headerRef.current.style.transform = `translateX(${-el.scrollLeft}px)`
-    const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < ROW_H * 1.5
-    if (atBottom) {
-      if (!following) setFollowing(true)
-    } else if (following && Date.now() - userScrollAt.current < USER_SCROLL_WINDOW_MS) {
-      setFollowing(false)
-    }
+    const top = el.scrollTop
+    topIndex.current = virtualizer.getVirtualItems().find(it => it.end > top)?.index ?? 0
+    if (Date.now() - userScrollAt.current >= USER_SCROLL_WINDOW_MS) return
+    const atBottom = el.scrollHeight - top - el.clientHeight < ROW_H * 1.5
+    if (atBottom !== following) onFollowingChange(atBottom)
   }
   const markUser = () => { userScrollAt.current = Date.now() }
+  // Clicking into the lines (to select text, say) stops following so nothing moves under the pointer.
+  function onPointerDown() {
+    markUser()
+    if (following) onFollowingChange(false)
+  }
 
   let newCount = 0
   if (!following) {
@@ -121,8 +146,8 @@ export default function LogView({
     for (const r of [rows[0], rows[rows.length - 1]]) if (r?.kind === 'line' && r.n != null) numW = Math.max(numW, String(r.n).length)
   }
   const GAP = 2
-  const prefixCh = (numW ? numW + GAP : 0) + (prefs.timestamps ? timeW + GAP : 0) + (prefs.levels ? 4 + GAP : 0) + (showSource ? sourceW + GAP : 0)
-  const cols: Cols = { numW, timeW: prefs.timestamps ? timeW : 0, levels: prefs.levels, sourceW: showSource ? sourceW : 0 }
+  const prefixCh = (numW ? numW + GAP : 0) + (prefs.timestamps ? timeW + GAP : 0) + (prefs.levels ? levelW + GAP : 0) + (showSource ? sourceW + GAP : 0)
+  const cols: Cols = { numW, timeW: prefs.timestamps ? timeW : 0, levelW: prefs.levels ? levelW : 0, sourceW: showSource ? sourceW : 0 }
 
   function resizeBy(col: LogColumn, px: number) {
     const ch = (chRef.current?.offsetWidth ?? 70) / 10 || 7
@@ -156,7 +181,11 @@ export default function LogView({
               Time
             </HeaderCell>
           )}
-          {cols.levels && <HeaderCell width={4} align="center">Level</HeaderCell>}
+          {cols.levelW > 0 && (
+            <HeaderCell width={cols.levelW} handle={resizable && <ColumnHandle label="Resize level column" onResize={px => resizeBy('level', px)} onEnd={() => commit('level')} onReset={() => reset('level')} />}>
+              Level
+            </HeaderCell>
+          )}
           {cols.sourceW > 0 && (
             <HeaderCell width={cols.sourceW} handle={resizable && <ColumnHandle label={`Resize ${multiSource ? 'source' : 'instance'} column`} onResize={px => resizeBy('source', px)} onEnd={() => commit('source')} onReset={() => reset('source')} />}>
               {multiSource ? 'Source' : 'Instance'}
@@ -170,7 +199,8 @@ export default function LogView({
         onScroll={onScroll}
         onWheel={markUser}
         onTouchMove={markUser}
-        onPointerDown={markUser}
+        onPointerDown={onPointerDown}
+        onPointerMove={e => { if (e.buttons) markUser() }}
         onKeyDown={markUser}
         tabIndex={0}
         role="log"
@@ -180,7 +210,7 @@ export default function LogView({
       >
         <div
           style={{
-            height: virtualizer.getTotalSize(),
+            height: totalSize,
             position: 'relative',
             minWidth: prefs.wrap ? undefined : `calc(${prefixCh + widest.current}ch + 3rem)`,
           }}
@@ -220,28 +250,16 @@ export default function LogView({
         )}
       </div>
 
-      {(paused || !following) && (
+      {!following && rows.length > 0 && (
         <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
-          {paused ? (
-            <button
-              type="button"
-              onClick={onResume}
-              className="pointer-events-auto flex cursor-pointer items-center gap-2 rounded-full border border-warning-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-fg shadow-md transition-colors hover:bg-hover animate-scale-in"
-            >
-              <Pause className="size-3.5 text-warning" />
-              Paused{pendingCount > 0 && <> · <span className="tabular-nums">{pendingCount.toLocaleString()}</span> new {pendingCount === 1 ? 'line' : 'lines'}</>}
-              <span className="flex items-center gap-1 text-accent"><Play className="size-3.5" /> Resume</span>
-            </button>
-          ) : (
-            <button
-              type="button"
-              onClick={jumpToBottom}
-              className="pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-accent-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-fg shadow-md transition-colors hover:bg-hover animate-scale-in"
-            >
-              <ArrowDown className="size-3.5 text-accent" />
-              {newCount > 0 ? <><span className="tabular-nums">{newCount.toLocaleString()}</span> new {newCount === 1 ? 'line' : 'lines'}</> : 'Jump to latest'}
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={jumpToBottom}
+            className="pointer-events-auto flex cursor-pointer items-center gap-1.5 rounded-full border border-accent-line bg-surface-raised px-3 py-1.5 text-xs font-medium text-fg shadow-md transition-colors hover:bg-hover animate-scale-in"
+          >
+            <ArrowDown className="size-3.5 text-accent" />
+            {newCount > 0 ? <><span className="tabular-nums">{newCount.toLocaleString()}</span> new {newCount === 1 ? 'line' : 'lines'}</> : 'Jump to latest'}
+          </button>
         </div>
       )}
     </div>
@@ -252,7 +270,7 @@ interface Cols {
   /** Widths in ch; 0 = hidden. */
   numW: number
   timeW: number
-  levels: boolean
+  levelW: number
   sourceW: number
 }
 
@@ -307,12 +325,14 @@ function Line({ row, prefs, cols, rowH, alt, multiSource, sourceName, filterRe, 
       {cols.timeW > 0 && (
         <span className="shrink-0 select-none overflow-hidden whitespace-nowrap text-fg-faint" style={{ width: `${cols.timeW}ch` }} title={row.t}>{row.t ? formatLogTime(row.t) : ''}</span>
       )}
-      {cols.levels && (
-        <span
-          className={cn('flex h-4 w-[4ch] shrink-0 select-none items-center justify-center rounded-sm text-2xs font-semibold', level === 'info' ? 'text-fg-faint' : cn(toneSoft[tone], toneText[tone]))}
-          style={{ marginTop: (rowH - 16) / 2 }}
-        >
-          {LEVEL_LABEL[level] ?? 'INF'}
+      {cols.levelW > 0 && (
+        <span className="flex shrink-0 select-none overflow-hidden" style={{ width: `${cols.levelW}ch`, height: rowH }}>
+          <span
+            className={cn('flex h-4 w-[4ch] shrink-0 items-center justify-center rounded-sm text-2xs font-semibold', level === 'info' ? 'text-fg-faint' : cn(toneSoft[tone], toneText[tone]))}
+            style={{ marginTop: (rowH - 16) / 2 }}
+          >
+            {LEVEL_LABEL[level] ?? 'INF'}
+          </span>
         </span>
       )}
       {cols.sourceW > 0 && (

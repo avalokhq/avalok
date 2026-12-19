@@ -41,7 +41,7 @@ History comes from the source itself (the last lines of each pod, file or journa
 
 | Control | What it does |
 |---|---|
-| **Pause / Resume** | Freezes the view so you can read. New lines keep arriving in the background and are counted; **Resume** catches up. Scrolling up also pauses. |
+| **Pause / Resume** | Stops following so you can read. The view holds still while new lines keep landing below it, counted in the **N new lines** button; **Resume** jumps to the latest and follows again. Scrolling up or clicking into the lines also pauses; scrolling back to the bottom resumes. |
 | **Filter lines** | Shows only lines containing the text. Turn on **Use regular expression** for patterns such as `status=5\d\d`. The footer shows "120 of 4,800 lines". |
 | **Levels** | Show or hide lines by detected level (error, warning, info, debug). |
 | **Highlight terms** | Colours words such as `timeout, 502` without hiding other lines. |
@@ -49,7 +49,7 @@ History comes from the source itself (the last lines of each pod, file or journa
 | **Split** / **New pane** | Opens another pane, up to **4**, each with its own sources and filters. |
 | **Pane layout** (header) | With several panes: **side by side**, **stacked**, or a **2×2 grid**. |
 | **Maximize** (pane) | Shows one pane on its own; click again to bring the others back. |
-| **Column header** | Drag the edge of **Time** or **Source / Instance** to resize it (or focus the edge and use the arrow keys). Double-click an edge to reset it. |
+| **Column header** | Drag the edge of **Time**, **Level** or **Source / Instance** to resize it (or focus the edge and use the arrow keys). Double-click an edge to reset it. |
 | **View options** (sliders icon) | **Text size** (S, M, L, XL); show or hide the **Line numbers**, **Time**, **Level** and **Instance** columns; **Wrap long lines**; **Striped rows**; **Reset column widths**. Instances show which pod, container or file each line came from. These are remembered in your browser and shared by every pane; text size and line numbers also apply to [Files]({{< relref "/docs/using/files" >}}). |
 | **More → Copy visible lines / Download as .log** | Copies or downloads what's currently shown (after filters). |
 | **More → Clear** | Empties the view; the tail continues. |
