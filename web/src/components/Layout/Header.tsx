@@ -48,7 +48,7 @@ export default function Header({ theme, onThemeChange, onSearchOpen }: Props) {
           className="hidden h-8 w-64 cursor-pointer items-center gap-2 rounded-control border border-line bg-surface-sunken pl-2.5 pr-1.5 text-sm text-fg-faint transition-colors hover:border-line-strong hover:text-fg-muted md:flex"
         >
           <Search className="size-4 shrink-0" />
-          <span className="flex-1 text-left">Search services, sources, settings…</span>
+          <span className="flex-1 text-left">Search</span>
           <Kbd>{isMac ? '⌘K' : 'Ctrl K'}</Kbd>
         </button>
 
