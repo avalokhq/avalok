@@ -86,7 +86,7 @@ export default function Modal({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-overlay backdrop-blur-xl animate-fade-in"
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-overlay backdrop-blur-md animate-fade-in"
       onMouseDown={e => { if (dismissible && e.target === e.currentTarget) onClose() }}
     >
       <div

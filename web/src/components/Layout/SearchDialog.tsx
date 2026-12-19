@@ -148,7 +148,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
   let lastGroup = ''
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[12vh] backdrop-blur-xl animate-fade-in"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-overlay p-4 pt-[12vh] backdrop-blur-md animate-fade-in"
       onMouseDown={e => { if (e.target === e.currentTarget) onClose() }}
     >
       <div

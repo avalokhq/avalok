@@ -28,7 +28,7 @@ Every color comes from a semantic token defined in [`src/index.css`](src/index.c
 | Brand text, icon, active indicator | `text-accent`, `bg-accent-soft`, `border-accent-line` | |
 | Primary button fill | `bg-accent-solid hover:bg-accent-solid-hover text-accent-solid-fg` | Only the Button component should need this |
 | Status | `text-success\|warning\|danger\|info`, `bg-*-soft`, `border-*-line` | |
-| Modal backdrop | `bg-overlay backdrop-blur-xl` | Frosted, not a heavy dark tint |
+| Modal backdrop | `bg-overlay backdrop-blur-md` | Frosted, not a heavy dark tint |
 
 **Forbidden in `.tsx`:**
 - hex/rgb values;
@@ -145,7 +145,7 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Labels (`key=value`) | `LabelList` (`labels`, `max` with "+N", `hide`, `onSelect` to filter by a label) to show; `LabelEditor` (`value`, `onChange`, `known` keys) to edit | comma strings, hand-built chips |
 | Free-form list of values (groups, highlight terms) | `ChipInput` (`values`, `onChange`, `suggestions`) | comma-separated text fields |
 | Copyable value (ids, URLs, tokens, commands) | `CopyButton` (`value`, `label`, `size`) / `CopyField` (`label`, `block` for multi-line, `secret` for one-time secrets) | `navigator.clipboard` per page |
-| Details of one record beside a list | `Drawer` (`title`, `description`, `actions`, `footer`, `size`); portal, Esc, focus trap | full-page routes for small records |
+| Details of one record from a list | `Drawer` (`title`, `description`, `actions`, `footer`, `size`): a centered, fixed-height dialog (tabs inside don't make it jump); portal, Esc, focus trap. Nothing slides in from the side | full-page routes for small records |
 | Navigation or download that looks like a button | `ButtonLink` (`to` for routes, `href` + `download` for files; Button's variants and sizes; `disabled`) | `<a>` wrapping a `<button>` |
 | A query failed | `ErrorAlert` (`error`, `onRetry`, `title`) from `components/forms/QueryState.tsx`: shows the problem+json detail and hint | `Alert` with `String(error)` |
 | Connector config form | `SchemaForm` (renders a connector schema: `show_if`, `advanced`, secrets) and `TestSteps` (step-by-step connection test result) from `components/forms/` | hand-built per-kind forms |
