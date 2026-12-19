@@ -283,7 +283,7 @@ func (s *session) handle(ctx context.Context, f agentproto.Frame, r *request) {
 		if mode != connector.TailLive {
 			mode = connector.TailRecent
 		}
-		em := newLineEmitter(s.out, f.ID)
+		em := newLineEmitter(ctx, s.out, f.ID)
 		log.Debug("tail started", "kind", p.Source.Kind)
 		err = src.Tail(ctx, connector.TailOptions{Mode: mode, HistoryLines: p.HistoryLines, Path: p.Path}, em)
 		em.close()

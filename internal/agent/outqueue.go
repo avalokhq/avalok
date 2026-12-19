@@ -2,7 +2,6 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"sync"
 	"time"
 
@@ -11,30 +10,31 @@ import (
 )
 
 // maxQueuedLines bounds the log lines waiting for the single writer. When the hub connection
-// is slower than the sources, the OLDEST queued lines are dropped and the affected stream gets
-// a "dropped" status frame, so a slow link never blocks sources or grows memory unbounded.
-// Control frames (results, errors, end, chunks, pongs) are never dropped; they are small and
-// bounded by request concurrency and the download window.
+// is slower than the sources, tails wait for room (pushLines) instead of losing lines: the
+// data stays in the file, journal or container log and is read a little later. Control frames
+// (results, errors, end, chunks, pongs) never wait; they are small and bounded by request
+// concurrency and the download window.
 const maxQueuedLines = 20000
 
 type outItem struct {
 	f     agentproto.Frame
 	lines int
-	dead  bool // dropped lines frame
 }
 
 type outQueue struct {
-	mu      sync.Mutex
-	items   []outItem
-	head    int
-	lines   int
-	dropped map[string]int
-	notify  chan struct{}
-	closed  bool
+	mu     sync.Mutex
+	space  *sync.Cond // signalled when queued lines drop below the limit, or on close
+	items  []outItem
+	head   int
+	lines  int
+	notify chan struct{}
+	closed bool
 }
 
 func newOutQueue() *outQueue {
-	return &outQueue{dropped: map[string]int{}, notify: make(chan struct{}, 1)}
+	q := &outQueue{notify: make(chan struct{}, 1)}
+	q.space = sync.NewCond(&q.mu)
+	return q
 }
 
 func (q *outQueue) signal() {
@@ -44,62 +44,52 @@ func (q *outQueue) signal() {
 	}
 }
 
-// push enqueues a frame. It never blocks.
+// push enqueues a control frame. It never blocks.
 func (q *outQueue) push(f agentproto.Frame) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	if q.closed {
 		return
 	}
-	it := outItem{f: f}
-	if f.Type == agentproto.TypeLines {
-		it.lines = len(f.Lines)
-		q.lines += it.lines
-	}
-	q.items = append(q.items, it)
-	for q.lines > maxQueuedLines && q.dropOldest() {
-	}
+	q.items = append(q.items, outItem{f: f})
 	q.signal()
 }
 
-// dropOldest removes the oldest queued lines frame. Caller holds mu.
-func (q *outQueue) dropOldest() bool {
-	for i := q.head; i < len(q.items); i++ {
-		it := &q.items[i]
-		if it.dead || it.f.Type != agentproto.TypeLines {
-			continue
-		}
-		it.dead = true
-		q.lines -= it.lines
-		q.dropped[it.f.ID] += it.lines
-		it.f.Lines = nil
-		return true
+// pushLines enqueues a lines frame, first waiting while the queue is full so a slow hub link
+// slows the tail down rather than dropping lines. It gives up when ctx ends (the tail was
+// cancelled) or the queue closes (session over); the hub then resumes from the source.
+func (q *outQueue) pushLines(ctx context.Context, f agentproto.Frame) {
+	stop := context.AfterFunc(ctx, func() {
+		q.mu.Lock()
+		q.space.Broadcast()
+		q.mu.Unlock()
+	})
+	defer stop()
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	for q.lines >= maxQueuedLines && !q.closed && ctx.Err() == nil {
+		q.space.Wait()
 	}
-	return false
+	if q.closed || ctx.Err() != nil {
+		return
+	}
+	q.items = append(q.items, outItem{f: f, lines: len(f.Lines)})
+	q.lines += len(f.Lines)
+	q.signal()
 }
 
 // pop returns the next frame, waiting until one is available or ctx ends.
 func (q *outQueue) pop(ctx context.Context) (agentproto.Frame, bool) {
 	for {
 		q.mu.Lock()
-		for q.head < len(q.items) && q.items[q.head].dead {
-			q.items[q.head] = outItem{}
-			q.head++
-		}
 		if q.head < len(q.items) {
 			it := q.items[q.head]
-			// Tell the hub about dropped lines before the stream's next frame.
-			if n := q.dropped[it.f.ID]; n > 0 && it.f.ID != "" {
-				delete(q.dropped, it.f.ID)
-				q.mu.Unlock()
-				return agentproto.Frame{
-					ID: it.f.ID, Type: agentproto.TypeStatus, State: "dropped",
-					Message: fmt.Sprintf("agent dropped %d lines: the connection to Avalok is too slow", n),
-				}, true
-			}
 			q.items[q.head] = outItem{}
 			q.head++
-			q.lines -= it.lines
+			if it.lines > 0 {
+				q.lines -= it.lines
+				q.space.Broadcast()
+			}
 			if q.head > 1024 && q.head*2 > len(q.items) {
 				q.items = append([]outItem(nil), q.items[q.head:]...)
 				q.head = 0
@@ -120,6 +110,7 @@ func (q *outQueue) close() {
 	q.mu.Lock()
 	q.closed = true
 	q.items, q.head, q.lines = nil, 0, 0
+	q.space.Broadcast()
 	q.mu.Unlock()
 }
 
@@ -127,8 +118,9 @@ func (q *outQueue) close() {
 // TypeLines frames of at most LinesBatchMax lines (and ~1 MiB) and flushes at least every
 // LinesFlush.
 type lineEmitter struct {
-	q  *outQueue
-	id string
+	ctx context.Context
+	q   *outQueue
+	id  string
 
 	mu     sync.Mutex
 	buf    []connector.Line
@@ -139,8 +131,8 @@ type lineEmitter struct {
 
 const batchMaxBytes = 1 << 20
 
-func newLineEmitter(q *outQueue, id string) *lineEmitter {
-	return &lineEmitter{q: q, id: id}
+func newLineEmitter(ctx context.Context, q *outQueue, id string) *lineEmitter {
+	return &lineEmitter{ctx: ctx, q: q, id: id}
 }
 
 func (e *lineEmitter) Lines(lines []connector.Line) {
@@ -172,7 +164,7 @@ func (e *lineEmitter) flushLocked() {
 	if len(e.buf) == 0 {
 		return
 	}
-	e.q.push(agentproto.Frame{ID: e.id, Type: agentproto.TypeLines, Lines: e.buf})
+	e.q.pushLines(e.ctx, agentproto.Frame{ID: e.id, Type: agentproto.TypeLines, Lines: e.buf})
 	e.buf, e.bytes = nil, 0
 }
 

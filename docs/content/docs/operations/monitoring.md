@@ -70,7 +70,7 @@ Without the Prometheus Operator, scrape the pods with a normal job on port 9090,
 | `AvalokDown` | Prometheus can't scrape any Avalok pod. | `kubectl -n avalok get pods`, then [Troubleshooting: Kubernetes]({{< relref "/docs/troubleshooting/kubernetes" >}}). |
 | `AvalokDatabaseDown` | A pod reports it can't reach PostgreSQL (`avalok_db_up == 0`). | `kubectl -n avalok exec <pod> -- /avalok doctor`, then [Database connection]({{< relref "/docs/troubleshooting/database-connection" >}}). |
 | `AvalokHubUpstreamErrors` | A hub has more upstream (source) errors per second than the threshold, over 5 minutes. | Open the catalog and **Fleet → Connections** and look for red health dots: usually expired credentials or an unreachable host. |
-| `AvalokWebSocketDrops` | A pod drops more lines per second for slow browsers than the threshold. | Usually slow client networks. If it is widespread, add api replicas. See [Scaling]({{< relref "/docs/operations/scaling-and-sizing" >}}). |
+| `AvalokWebSocketDrops` | Browsers on a pod miss more lines per second than the threshold because they fell further behind than the hub buffer. | Slow browsers are normally just delayed, not dropped from; misses mean a source writes faster than viewers read for longer than `hub.buffer_lines` covers. Raise `hub.buffer_lines` / `buffer_bytes` for busy sources, or add api replicas if the pods are overloaded. See [Scaling]({{< relref "/docs/operations/scaling-and-sizing" >}}). |
 
 ## Metrics
 
@@ -79,7 +79,7 @@ Without the Prometheus Operator, scrape the pods with a normal job on port 9090,
 | `up` | gauge | Prometheus's own scrape status for each pod. |
 | `avalok_db_up` | gauge | `1` when the pod can reach PostgreSQL, `0` when it can't. |
 | `avalok_hub_upstream_errors_total` | counter | Errors from connectors (sources failing to connect or dropping). |
-| `avalok_ws_dropped_lines_total` | counter | Lines dropped for browsers that couldn't keep up. Each drop is shown in the browser as a "skipped" marker. |
+| `avalok_ws_dropped_lines_total` | counter | Lines browsers missed because they fell further behind than the hub buffer. Slow browsers are otherwise delayed, never dropped from. Each miss is shown in the browser as a "lines missing" marker. |
 | `avalok_http_requests_total` | counter | HTTP requests, by `method`, `route` and status `code` class (`2xx`, `4xx`, ...). |
 | `avalok_http_request_duration_seconds` | histogram | HTTP request latency. |
 | `avalok_ws_clients` | gauge | Open live-tail WebSocket connections on this pod. |

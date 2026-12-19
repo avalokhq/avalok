@@ -333,7 +333,9 @@ These notes record decisions made during implementation that refine or settle po
 - Paths outside the allow-list fail with the `not_allowed` code, which the server shows as a permission message rather than a generic error.
 
 **Streaming**
-- A slow client is never allowed to stall the hub. Each WebSocket has a 1024-frame queue. On overflow, lines are dropped and a `skipped{reason:"slow_client"}` frame is sent; the drops are counted in `avalok_ws_dropped_lines_total`.
+- A slow client never stalls the hub, and is never dropped from either. Each local viewer reads the upstream's ring buffer from its own cursor (`hub/follower.go`), so nothing is queued per viewer: a slow WebSocket just makes that viewer's delivery wait (backpressure) while the hub keeps appending. Only if a viewer falls further behind than the ring holds (`hub.buffer_lines` / `buffer_bytes`) does it get one `skipped{reason:"too_far_behind"}` with the exact count, counted in `avalok_ws_dropped_lines_total`.
+- api replicas in distributed mode get lines over the broker; if their small queue overflows or the broker loses a message, the gap in `seq` is detected and the missing range is fetched again from the owner hub's ring (`attachment.catchUp`).
+- Agents never drop lines for a slow link either: when 20,000 lines are queued for the hub, tails wait (the data stays in the file, journal or container log) instead of discarding the oldest.
 - Access is re-checked every 30 s and on policy, user or agent-revoke events. A revoked subscription is closed with `access_revoked` or `source_deleted`.
 
 **v1 importer** (`internal/importv1`)

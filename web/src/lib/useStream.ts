@@ -68,9 +68,19 @@ export interface UseStreamResult {
 
 const DEFAULT_CAP = 50_000
 
+/**
+ * Why lines are missing. The server never drops lines for a slow tab; it only reports a gap when
+ * the lines left its buffer (hub.buffer_lines) before this tab could get them.
+ */
 const SKIP_REASONS: Record<string, string> = {
-  slow_client: 'the browser fell behind',
-  resume_gap: 'they were missed during a reconnect',
+  too_far_behind: 'this tab fell further behind than the server keeps. Open the source in Files to read them',
+  resume_gap: 'they left the server buffer while this tab was disconnected. Open the source in Files to read them',
+  slow_client: 'this tab fell behind (older server). Open the source in Files to read them',
+}
+
+function skippedText(count: number, reason: string) {
+  const what = count > 0 ? `${count.toLocaleString()} ${count === 1 ? 'line' : 'lines'} missing` : 'Some lines may be missing'
+  return `${what}: ${SKIP_REASONS[reason] ?? reason}`
 }
 
 const CLOSE_REASONS: Record<string, string> = {
@@ -183,7 +193,7 @@ export function useStream(sourceIds: string[], opts: UseStreamOptions = {}): Use
           finishHistory(id)
           break
         case 'skipped':
-          push([marker(id, 'skipped', `${ev.count.toLocaleString()} lines skipped because ${SKIP_REASONS[ev.reason] ?? ev.reason}`, 'warning')])
+          push([marker(id, 'skipped', skippedText(ev.count, ev.reason), 'warning')])
           break
         case 'status':
           patch(id, { state: ev.state === 'live' || ev.state === 'connecting' || ev.state === 'reconnecting' || ev.state === 'error' ? ev.state : 'live', message: ev.message })

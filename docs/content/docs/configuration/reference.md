@@ -95,7 +95,7 @@ SSO providers (`auth.oidc` and `auth.saml`) have many fields each, so they are c
 |---|---|---|---|---|
 | `AVALOK_HUB_ID` | `hub.id` | the host name (pod name) | `hub-eu-1` | A unique name for this hub, shown in diagnostics. Leave it empty on Kubernetes. |
 | `AVALOK_HUB_ADVERTISE_ADDR` | `hub.advertise_addr` | *(empty)* | `10.0.12.7:9090` | How other pods reach this hub's internal port. The Helm chart sets it from the pod IP. Only set it by hand for custom multi-host setups. |
-| `AVALOK_HUB_BUFFER_LINES` | `hub.buffer_lines` | `5000` | `20000` | Recent lines kept in memory per active source, so new viewers get instant history and reconnecting browsers can resume. Raising it uses more memory per watched source. |
+| `AVALOK_HUB_BUFFER_LINES` | `hub.buffer_lines` | `5000` | `20000` | Recent lines kept in memory per active source, so new viewers get instant history, reconnecting browsers can resume, and a slow browser can fall this far behind without missing lines. Raising it uses more memory per watched source. |
 | `AVALOK_HUB_BUFFER_BYTES` | `hub.buffer_bytes` | `5242880` (5 MB) | `10485760` | A size cap for the same buffer, whichever limit is hit first. Protects memory against sources with very long lines. |
 | `AVALOK_HUB_IDLE_TIMEOUT` | `hub.idle_timeout` | `60s` | `5m` | How long a source's upstream keeps running after the last viewer leaves. A longer value makes re-opening a tab instant but keeps connections to clusters and VMs open longer. |
 | `AVALOK_HUB_MAX_UPSTREAMS` | `hub.max_upstreams` | `2000` | `500` | The most sources one hub tails at once. Beyond it, new tails are refused with a "limit" error. A safety valve. Add hubs rather than raising it a lot. |

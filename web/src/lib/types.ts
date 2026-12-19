@@ -412,7 +412,7 @@ export type ServerFrame =
   | { type: 'subscribed'; sub: string; source: { id: string; name: string; kind: SourceKind } }
   | { type: 'lines'; sub: string; seq: number; lines: WireLine[] }
   | { type: 'history_end'; sub: string }
-  | { type: 'skipped'; sub: string; count: number; reason: 'slow_client' | 'resume_gap' | string }
+  | { type: 'skipped'; sub: string; count: number; reason: 'too_far_behind' | 'resume_gap' | string }
   | { type: 'status'; sub: string; state: 'connecting' | 'live' | 'reconnecting' | 'error'; message?: string }
   | { type: 'error'; sub: string; code: 'forbidden' | 'not_found' | 'limit' | 'upstream_error' | string; message?: string }
   | { type: 'closed'; sub: string; reason: 'access_revoked' | 'source_deleted' | 'unsubscribed' | string }

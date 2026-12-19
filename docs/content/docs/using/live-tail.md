@@ -83,7 +83,7 @@ A line keeps its number when you filter and when older lines are dropped from th
 | Marker | Meaning |
 |---|---|
 | **Reconnecting** (amber bar) | The connection to Avalok dropped. It reconnects on its own and fills in missed lines. |
-| **N lines skipped** | You were too slow to keep up with a very busy source (or your network was), and Avalok dropped lines for you so the tail stays live. Pause and use [Files]({{< relref "/docs/using/files" >}}) or narrow with a filter at the source. |
+| **N lines missing** | Rare. Avalok never drops lines because your browser or network is slow; it waits and delivers them late. Lines only go missing if your tab fell further behind than the server keeps for each source (5,000 lines by default, `hub.buffer_lines`), or was disconnected for that long. Read them in [Files]({{< relref "/docs/using/files" >}}), or ask your administrator to raise the buffer for very busy sources. |
 | **Pod started / stopped**, **file rotated**, **truncated** | Something changed at the source. The tail follows it. |
 | **Access revoked** | Your access changed while the tail was open. |
 | **N older lines dropped** | The browser keeps the most recent 50,000 lines per pane. |

@@ -142,8 +142,11 @@ One socket per browser tab carries many subscriptions. Frames are JSON text mess
 { "type": "lines", "sub": "p1", "seq": 1042, "lines": [ { "t": "2026-...", "i": "api-7f9/app", "s": "stdout", "m": "text" } ] }
 //   seq is the sequence number of the first line in the batch; lines are consecutive.
 { "type": "history_end", "sub": "p1" }
-{ "type": "skipped", "sub": "p1", "count": 1200, "reason": "slow_client" | "resume_gap" }
+{ "type": "skipped", "sub": "p1", "count": 1200, "reason": "too_far_behind" | "resume_gap" }
+//   reason "too_far_behind": the viewer read more slowly than the source wrote, for longer than
+//   the hub's buffer covers; the lines in between left the buffer before it got to them.
 //   reason "resume_gap": resume_from is older than the hub's buffer; lines in between are lost.
+//   count 0 = unknown (the upstream moved to another hub, which numbers lines afresh).
 { "type": "status", "sub": "p1", "state": "connecting" | "live" | "reconnecting" | "error", "message": "pod api-7f9 restarted" }
 { "type": "error", "sub": "p1", "code": "forbidden" | "not_found" | "limit" | "upstream_error", "message": "..." }
 { "type": "closed", "sub": "p1", "reason": "access_revoked" | "source_deleted" | "unsubscribed" }
