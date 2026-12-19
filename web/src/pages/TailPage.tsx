@@ -40,7 +40,9 @@ export default function TailPage() {
   const [picker, setPicker] = useState<Picker | null>(null)
   const { panes } = params
 
-  const resolving = useResolveService(params.service, ids => setParams({ service: undefined, panes: [ids] }))
+  const resolveKey = params.product ? `product:${params.product}` : params.service ? `service:${params.service}` : undefined
+  const resolving = useResolveSources(resolveKey, ids => setParams({ service: undefined, product: undefined, panes: [ids] }))
+  const resolvingWhat = params.product ? 'product' : 'service'
 
   function updatePane(i: number, ids: string[]) {
     const next = panes.map((p, j) => (j === i ? ids : p)).filter(p => p.length > 0)
@@ -133,19 +135,22 @@ export default function TailPage() {
         </div>
       </div>
 
-      {resolving.loading && <Spinner label="Finding the service's sources…" />}
+      {resolving.loading && <Spinner label={`Finding the ${resolvingWhat}'s sources…`} />}
       {resolving.error != null && (
-        <div className="p-6"><ErrorAlert error={resolving.error} onRetry={resolving.retry} title="Couldn't load the service's sources" /></div>
+        <div className="p-6"><ErrorAlert error={resolving.error} onRetry={resolving.retry} title={`Couldn't load the ${resolvingWhat}'s sources`} /></div>
       )}
       {resolving.empty && (
         <div className="p-6">
           <Alert tone="warning" title="Nothing to tail">
-            This service has no sources you can read. <ButtonLink to="/" variant="link">Back to the catalog</ButtonLink>
+            This {resolvingWhat} has no sources you can read.{' '}
+            <ButtonLink to={params.product ? `/products/${encodeURIComponent(params.product)}` : '/'} variant="link">
+              {params.product ? 'Back to the product' : 'Back to the catalog'}
+            </ButtonLink>
           </Alert>
         </div>
       )}
 
-      {!params.service && panes.length === 0 && (
+      {!resolveKey && panes.length === 0 && (
         <div className="flex min-h-0 flex-1 flex-col gap-5 px-6 py-6 lg:px-10">
           <div>
             <h2 className="text-xl font-semibold tracking-tight text-fg">What do you want to tail?</h2>
@@ -180,7 +185,7 @@ export default function TailPage() {
         </div>
       )}
 
-      {!params.service && panes.length > 0 && (
+      {!resolveKey && panes.length > 0 && (
         <div className={cn('min-h-0 flex-1 gap-2 p-2', maximized != null ? 'flex' : LAYOUT_CLASS[prefs.layout])}>
           {shown.map(i => {
             const ids = panes[i]
@@ -281,29 +286,35 @@ function ConnectionBadge() {
   )
 }
 
-/** `/tail?service=<id>` → look up the service's readable sources and open them in one pane. */
-function useResolveService(serviceId: string | undefined, onResolved: (ids: string[]) => void) {
+/**
+ * `/tail?service=<id>` or `/tail?product=<id>` → look up the readable sources and open them in one
+ * pane. key is `service:<id>` or `product:<id>`.
+ */
+function useResolveSources(key: string | undefined, onResolved: (ids: string[]) => void) {
   const [state, setState] = useState<{ key?: string; error?: unknown; empty?: boolean }>({})
   const [attempt, setAttempt] = useState(0)
   const resolved = useRef(onResolved)
   useEffect(() => { resolved.current = onResolved })
   useEffect(() => {
-    if (!serviceId) return
+    if (!key) return
     let alive = true
-    api.listSources({ service_id: serviceId, limit: 500 })
+    const colon = key.indexOf(':')
+    const what = key.slice(0, colon)
+    const id = key.slice(colon + 1)
+    api.listSources(what === 'product' ? { product: id, limit: 500 } : { service_id: id, limit: 500 })
       .then(page => {
         if (!alive) return
         const readable = page.items.filter(s => roleAtLeast(s.access, 'viewer'))
         readable.forEach(s => rememberSourceName(s.id, s.name))
-        if (readable.length === 0) setState({ key: serviceId, empty: true })
+        if (readable.length === 0) setState({ key: key, empty: true })
         else resolved.current(readable.map(s => s.id))
       })
-      .catch(error => { if (alive) setState({ key: serviceId, error }) })
+      .catch(error => { if (alive) setState({ key: key, error }) })
     return () => { alive = false }
-  }, [serviceId, attempt])
-  const settled = state.key === serviceId
+  }, [key, attempt])
+  const settled = state.key === key
   return {
-    loading: !!serviceId && !settled,
+    loading: !!key && !settled,
     error: settled ? state.error : undefined,
     empty: settled && !!state.empty,
     retry: () => { setState({}); setAttempt(a => a + 1) },

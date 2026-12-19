@@ -10,6 +10,7 @@ import Skeleton from '../ui/Skeleton'
 import EmptyState from '../ui/EmptyState'
 import { ErrorAlert } from '../forms/QueryState'
 import ServiceList from './ServiceList'
+import { GROUP_BY_PRODUCT, groupKeyLabel } from '../../lib/products'
 
 const PAGE_SIZE = 50
 /** Open every first-level group when there are only a few. */
@@ -56,12 +57,12 @@ export default function GroupedCatalog({ filters, layout, scrollRef, onLabel }: 
   return (
     <div className="flex flex-col gap-2">
       <div className="text-xs text-fg-muted" aria-live="polite">
-        {plural(list.length, 'group')} by <span className="font-mono">{filters.group}</span>{filters.then && <> › <span className="font-mono">{filters.then}</span></>}
+        {plural(list.length, 'group')} by <span className={filters.group === GROUP_BY_PRODUCT ? undefined : 'font-mono'}>{groupKeyLabel(filters.group)}</span>{filters.then && <> › <span className="font-mono">{filters.then}</span></>}
       </div>
       {list.map(g => (
         <GroupSection
           key={g.value}
-          label={filters.group}
+          label={groupKeyLabel(filters.group)}
           group={g}
           defaultOpen={list.length <= AUTO_OPEN}
           path={[`${filters.group}=${g.value}`]}

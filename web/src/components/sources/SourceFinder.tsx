@@ -19,7 +19,8 @@ import { formatCount, plural } from '../../lib/format'
 import { roleAtLeast } from '../../lib/session'
 import { BROWSABLE_KINDS, sourceKindName } from '../../lib/providers'
 import { rememberSourceName } from '../../lib/sourceNames'
-import type { Health, Service, Source, SourceKind } from '../../lib/types'
+import { productTitle } from '../../lib/products'
+import type { Health, Product, Service, Source, SourceKind } from '../../lib/types'
 import type { Tone } from '../../lib/statusTone'
 import { cn } from '../../lib/cn'
 
@@ -39,13 +40,14 @@ const HEALTHS: { value: Health; label: string; tone: Tone }[] = [
 
 interface Filters {
   q: string
+  product: Pick<Product, 'id' | 'name' | 'display_name'> | null
   service: Service | null
   labels: Record<string, string>
   kind: SourceKind | ''
   health: Health | ''
 }
 
-const EMPTY: Filters = { q: '', service: null, labels: {}, kind: '', health: '' }
+const EMPTY: Filters = { q: '', product: null, service: null, labels: {}, kind: '', health: '' }
 
 interface Props {
   /** `multi` ticks several sources (live tail); `single` opens one on click (files). */
@@ -61,6 +63,8 @@ interface Props {
   onPick?: (source: Source) => void
   /** multi: the buttons of the selection bar. */
   actions?: (selected: Source[], clear: () => void) => React.ReactNode
+  /** Start narrowed to this product. */
+  initialProduct?: Pick<Product, 'id' | 'name' | 'display_name'>
 }
 
 /**
@@ -68,17 +72,18 @@ interface Props {
  * (env, team, product…), kind and health, with results grouped by service. Shared by live tail
  * and the file browser.
  */
-export default function SourceFinder({ mode, browsable, exclude = [], variant = 'page', autoFocus, onPick, actions }: Props) {
-  const [f, setF] = useState<Filters>(EMPTY)
+export default function SourceFinder({ mode, browsable, exclude = [], variant = 'page', autoFocus, onPick, actions, initialProduct }: Props) {
+  const [f, setF] = useState<Filters>(() => ({ ...EMPTY, product: initialProduct ?? null }))
   const [selected, setSelected] = useState<Map<string, Source>>(new Map())
   const [showFilters, setShowFilters] = useState(false)
   const q = useDebouncedValue(f.q.trim(), 250)
   const label = Object.entries(f.labels).map(([k, v]) => `${k}=${v}`)
 
   const list = useInfiniteList(
-    ['sources', 'finder', q, f.service?.id, label, f.kind, f.health, !!browsable],
+    ['sources', 'finder', q, f.product?.id, f.service?.id, label, f.kind, f.health, !!browsable],
     cursor => api.listSources({
       q: q || undefined,
+      product: f.product?.id,
       service_id: f.service?.id,
       label: label.length ? label : undefined,
       kind: f.kind || undefined,
@@ -102,7 +107,7 @@ export default function SourceFinder({ mode, browsable, exclude = [], variant = 
     return out
   }, [list.items])
 
-  const active = !!(q || f.service || label.length || f.kind || f.health)
+  const active = !!(q || f.product || f.service || label.length || f.kind || f.health)
   const set = (patch: Partial<Filters>) => setF(cur => ({ ...cur, ...patch }))
   const pickable = (s: Source) => roleAtLeast(s.access, 'viewer') && !exclude.includes(s.id)
 
@@ -363,6 +368,7 @@ function Facets({ browsable, f, set }: { browsable?: boolean; f: Filters; set: (
 
   return (
     <>
+      <ProductFacet f={f} set={set} />
       {labels.error != null && !labels.data && (
         <ErrorAlert error={labels.error} onRetry={labels.refetch} title="Couldn't load labels" />
       )}
@@ -416,6 +422,39 @@ function Facets({ browsable, f, set }: { browsable?: boolean; f: Filters; set: (
   )
 }
 
+const MAX_PRODUCT_CHIPS = 10
+
+/** Products as the first facet: one click narrows to everything a product runs on. */
+function ProductFacet({ f, set }: { f: Filters; set: (p: Partial<Filters>) => void }) {
+  const products = useQuery(['products'], () => api.listProducts(), { staleMs: 60_000 })
+  const items = (products.data?.items ?? []).filter(p => (p.stats?.sources ?? 0) > 0)
+  if (!items.length && !f.product) return null
+  type Ref = Pick<Product, 'id' | 'name' | 'display_name'>
+  const chips: Ref[] = items.slice(0, MAX_PRODUCT_CHIPS)
+  // Keep the chosen product visible even when it's not among the first chips.
+  if (f.product && !chips.some(p => p.id === f.product?.id)) chips.unshift(f.product)
+  const rest = items.filter(p => !chips.some(c => c.id === p.id))
+  const toggle = (p: Ref) => set({ product: f.product?.id === p.id ? null : { id: p.id, name: p.name, display_name: p.display_name } })
+  return (
+    <FacetSection title="Product">
+      <div className="flex flex-wrap gap-1">
+        {chips.map(p => <FilterChip key={p.id} label={productTitle(p)} active={f.product?.id === p.id} onToggle={() => toggle(p)} />)}
+      </div>
+      {rest.length > 0 && (
+        <Select
+          aria-label="Filter by another product"
+          value=""
+          onChange={e => { const p = rest.find(x => x.id === e.target.value); if (p) toggle(p) }}
+          className="h-8"
+        >
+          <option value="">+ {rest.length} more products…</option>
+          {rest.map(p => <option key={p.id} value={p.id}>{productTitle(p)}</option>)}
+        </Select>
+      )}
+    </FacetSection>
+  )
+}
+
 function FacetSection({ title, mono, children }: { title: string; mono?: boolean; children: React.ReactNode }) {
   return (
     <section className="flex flex-col gap-2">
@@ -428,6 +467,7 @@ function FacetSection({ title, mono, children }: { title: string; mono?: boolean
 /** The chosen filters as removable chips above the results. */
 function ActiveFilters({ f, set }: { f: Filters; set: (p: Partial<Filters>) => void }) {
   const chips: { key: string; text: React.ReactNode; clear: () => void }[] = []
+  if (f.product) chips.push({ key: 'prod', text: <>product: <b className="font-medium text-fg">{productTitle(f.product)}</b></>, clear: () => set({ product: null }) })
   if (f.service) chips.push({ key: 'svc', text: <>service: <b className="font-medium text-fg">{f.service.display_name || f.service.name}</b></>, clear: () => set({ service: null }) })
   for (const [k, v] of Object.entries(f.labels)) {
     chips.push({

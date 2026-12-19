@@ -200,6 +200,30 @@ type ServiceFilter struct {
 	// grouped view). An empty value means the "no value" group: a visible source without the
 	// key, or no visible sources at all.
 	Groups []model.GroupFilter
+	// Product keeps services with a visible source in the product (its compiled rules); counts
+	// then only include those sources.
+	Product *ProductScope
+	// NoProduct keeps services none of whose visible sources is in any of these products.
+	NoProduct *ProductScope
+}
+
+// ProductScope is the compiled rules of one or more products; no selectors = no members.
+type ProductScope struct {
+	Selectors []model.Selector
+}
+
+func (p *ProductScope) predicate(b *sqlBuilder, col string) string {
+	return Visibility{Selectors: p.Selectors}.predicate(b, col)
+}
+
+// productFilter adds Product / NoProduct to b; vis is the rendered visibility over alias s.
+func productFilter(b *sqlBuilder, vis string, f ServiceFilter) {
+	if f.Product != nil {
+		b.add("EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + " AND " + f.Product.predicate(b, "s.effective_labels") + ")")
+	}
+	if f.NoProduct != nil && len(f.NoProduct.Selectors) > 0 {
+		b.add("NOT EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + " AND " + f.NoProduct.predicate(b, "s.effective_labels") + ")")
+	}
 }
 
 // groupFilter adds Groups to b; vis is the rendered visibility predicate over alias s.
@@ -244,6 +268,11 @@ func (s *Store) ServiceGroups(ctx context.Context, f ServiceFilter, by, then str
 		b.add("sv.origin = " + b.arg(f.Origin))
 	}
 	groupFilter(b, vis, f.Groups)
+	productFilter(b, vis, f)
+	if f.Product != nil {
+		// Only the product's sources decide which group a service is in.
+		vis = "(" + vis + " AND " + f.Product.predicate(b, "s.effective_labels") + ")"
+	}
 	query := `SELECT g1, coalesce(g2, ''), GROUPING(g2), count(DISTINCT id) FROM (
 		SELECT sv.id, ` + g1 + ` AS g1, ` + g2 + ` AS g2
 		FROM services sv LEFT JOIN sources s ON s.service_id = sv.id AND ` + vis + b.clause() + `
@@ -293,7 +322,6 @@ func (s *Store) ServiceGroups(ctx context.Context, f ServiceFilter, by, then str
 func (s *Store) ListServices(ctx context.Context, f ServiceFilter, p PageReq) (*model.Page[model.Service], error) {
 	b := &sqlBuilder{}
 	vis := f.Vis.predicate(b, "s.effective_labels")
-	countExpr := "(SELECT count(*) FROM sources s WHERE s.service_id = sv.id AND " + vis + ")"
 	if !f.Vis.All {
 		b.add("EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id AND " + vis + ")")
 	}
@@ -306,10 +334,17 @@ func (s *Store) ListServices(ctx context.Context, f ServiceFilter, p PageReq) (*
 		b.add("sv.origin = " + b.arg(f.Origin))
 	}
 	groupFilter(b, vis, f.Groups)
+	productFilter(b, vis, f)
 	total, err := s.count(ctx, "services sv", b)
 	if err != nil {
 		return nil, err
 	}
+	// Rendered after the count: its args must not reach the count query.
+	countVis := vis
+	if f.Product != nil {
+		countVis = "(" + vis + " AND " + f.Product.predicate(b, "s.effective_labels") + ")"
+	}
+	countExpr := "(SELECT count(*) FROM sources s WHERE s.service_id = sv.id AND " + countVis + ")"
 
 	// Keyset pagination on (sortKey, id).
 	sortExpr, desc := "sv.name", false
@@ -507,6 +542,8 @@ type SourceFilter struct {
 	Health       string
 	Browsable    bool
 	Vis          Visibility
+	// Product keeps only members of a product.
+	Product *ProductScope
 	// Sort is "name" (default) or "service": grouped by service name, sources without a
 	// service last, then by name.
 	Sort string
@@ -540,6 +577,9 @@ func (s *Store) ListSources(ctx context.Context, f SourceFilter, p PageReq) (*mo
 		b.add("s.kind IN ('object-prefix','file','iis')")
 	}
 	labelFilter(b, "s.effective_labels", f.Labels)
+	if f.Product != nil {
+		b.add(f.Product.predicate(b, "s.effective_labels"))
+	}
 	total, err := s.count(ctx, "sources s", b)
 	if err != nil {
 		return nil, err
@@ -778,7 +818,8 @@ func (s *Store) LabelValues(ctx context.Context, vis Visibility) (map[string][]s
 	b := &sqlBuilder{}
 	pred := vis.predicate(b, "s.effective_labels")
 	rows, err := s.pool.Query(ctx, `SELECT kv.key, array_agg(DISTINCT kv.value ORDER BY kv.value)
-		FROM sources s, jsonb_each_text(s.effective_labels) kv WHERE `+pred+` GROUP BY kv.key ORDER BY kv.key`, b.args...)
+		FROM sources s, jsonb_each_text(s.effective_labels) kv WHERE `+pred+` AND kv.key NOT IN `+idLabelList+`
+		GROUP BY kv.key ORDER BY kv.key`, b.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -798,6 +839,9 @@ func (s *Store) LabelValues(ctx context.Context, vis Visibility) (map[string][]s
 	return out, rows.Err()
 }
 
+// idLabelList is the SQL list of ID labels; they're for rules, not label pickers.
+const idLabelList = "('" + model.LabelSourceID + "','" + model.LabelConnectionID + "','" + model.LabelAgentID + "','" + model.LabelServiceID + "')"
+
 // CountVisible counts sources matching vis and returns a small sample (access preview).
 func (s *Store) CountVisible(ctx context.Context, vis Visibility, sample int) (int, []model.Source, error) {
 	page, err := s.ListSources(ctx, SourceFilter{Vis: vis}, PageReq{Limit: sample})
@@ -809,7 +853,7 @@ func (s *Store) CountVisible(ctx context.Context, vis Visibility, sample int) (i
 
 // refreshEffectiveLabels recomputes effective labels for sources matching cond (over alias s;
 // $1.. args). Order: owner (connection/agent) labels < service labels < source labels <
-// reserved labels, so reserved labels can't be spoofed.
+// reserved labels, so reserved labels can't be spoofed. Keep api.effectiveLabels in sync.
 func refreshEffectiveLabels(ctx context.Context, q querier, cond string, args ...any) error {
 	_, err := q.Exec(ctx, `
 		UPDATE sources t SET effective_labels =
@@ -818,7 +862,12 @@ func refreshEffectiveLabels(ctx context.Context, q querier, cond string, args ..
 				'`+model.LabelKind+`', s.kind,
 				'`+model.LabelConnection+`', c.name,
 				'`+model.LabelAgent+`', a.name,
-				'`+model.LabelService+`', sv.name))
+				'`+model.LabelService+`', sv.name,
+				'`+model.LabelSourceID+`', s.id,
+				'`+model.LabelConnectionID+`', s.connection_id,
+				'`+model.LabelAgentID+`', s.agent_id,
+				'`+model.LabelServiceID+`', s.service_id,
+				'`+model.LabelNamespace+`', CASE WHEN s.kind = '`+string(model.SourceK8sWorkload)+`' THEN nullif(s.config ->> 'namespace', '') END))
 		FROM sources s
 			LEFT JOIN connections c ON c.id = s.connection_id
 			LEFT JOIN agents a ON a.id = s.agent_id

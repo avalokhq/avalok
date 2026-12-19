@@ -14,6 +14,8 @@ export interface TailParams {
   path?: string
   /** Resolve a service to its sources (catalog "Tail" buttons). */
   service?: string
+  /** Resolve a product to its sources (product "Tail" button). */
+  product?: string
 }
 
 export function useTailParams() {
@@ -30,6 +32,7 @@ export function useTailParams() {
       history: Number.isFinite(h) && h > 0 ? Math.min(h, 5000) : 500,
       path: params.get('path') || undefined,
       service: params.get('service') || undefined,
+      product: params.get('product') || undefined,
     }
   }, [params])
 
@@ -43,6 +46,7 @@ export function useTailParams() {
       if (next.history !== 500) p.set('history', String(next.history))
       if (next.path) p.set('path', next.path)
       if (next.service) p.set('service', next.service)
+      if (next.product) p.set('product', next.product)
       return p
     }, { replace: true })
   }, [setParams])
@@ -58,6 +62,7 @@ function readParams(p: URLSearchParams): TailParams {
     history: Number.isFinite(h) && h > 0 ? h : 500,
     path: p.get('path') || undefined,
     service: p.get('service') || undefined,
+    product: p.get('product') || undefined,
   }
 }
 

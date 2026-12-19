@@ -12,6 +12,7 @@ Live tail shows log lines as they're written, from one or many sources at once.
 ## Start a tail
 
 - From a service, click **Tail** (all its sources) or **Tail** on one source.
+- From a [product]({{< relref "/docs/using/products" >}}), click **Tail product**: every source of the product you can read, from every cluster and server, in one pane.
 - From **Live tail** in the sidebar: the page lists every source you can read, grouped by service. Narrow it down, tick what you need, and start.
 - Reopen one of your **Recent** tails (the last few layouts you opened in this browser) with one click.
 - Share the URL: it contains the sources, panes, mode and history, so a colleague with access sees the same view.
@@ -20,6 +21,7 @@ Live tail shows log lines as they're written, from one or many sources at once.
 
 | Tool | How it helps |
 |---|---|
+| **Product** | The first filter: one click narrows to everything a [product]({{< relref "/docs/using/products" >}}) runs on, across clusters, servers and storage. |
 | **Search** | Matches source names **and service names**: `checkout` finds every source of `checkout-api`. |
 | **Only this service** | On a service's group header: shows just that service's sources. Remove the chip above the list to go back. |
 | **Label facets** | `env`, `product`, `team`, `region` and so on, from your labels. Click a value to filter; **Filter by another label** adds any other key. |

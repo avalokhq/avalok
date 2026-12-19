@@ -9,7 +9,7 @@ icon: "folder_open"
 
 Sources that contain files (S3, Azure Blob, Azure Files, GCS, VM agents, SSH and WinRM hosts, IIS) can be browsed like a folder tree. Open one from a service with **Browse files**, or from **Browse files** in the sidebar:
 
-- the page lists only sources that have files, grouped by service, with the same search and filters (`env`, `team`, kind, health) as [live tail]({{< relref "/docs/using/live-tail" >}}#finding-20-sources-among-1000-services);
+- the page lists only sources that have files, grouped by service, with the same search and filters (product, `env`, `team`, kind, health) as [live tail]({{< relref "/docs/using/live-tail" >}}#finding-20-sources-among-1000-services);
 - **Recent** reopens a source you browsed lately, at the folder or file you were on.
 
 While reading, **Hide folders** gives the file the whole width, and the folder panel can be resized by dragging its edge (or with the arrow keys). The **text size** button (S, M, L, XL, plus a **Line numbers** switch) and **Striped rows** in the file toolbar are shared with live tail. Line numbers here are the line's real position in the file.

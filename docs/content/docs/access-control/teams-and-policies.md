@@ -34,6 +34,14 @@ A policy is **role + selector**:
 4. Watch the **preview**: "This policy matches 42 sources", with a sample list. If it says 0, a label is probably spelled differently on the sources.
 5. Optionally add a **description**, for example "Prod read-only for developers".
 
+### Grant access to a product
+
+Instead of a selector, a policy can grant its role on **a product**: switch the policy to **A product** and pick it. Members then get the role on every source in the product, including sources added to it later, and on shared pieces that are in several products. The preview shows how many sources that is today.
+
+- A product with nothing in it grants nothing.
+- Deleting the product deletes the policy, so it can never fall back to an empty selector, which would match everything.
+- Changing what's in a product changes what the policy grants, right away. That's why owner teams can only add sources they're editors of, and only administrators can add label rules.
+
 ## How selectors work
 
 A selector is a list of conditions on a source's labels. A source matches when **every** condition is true.
@@ -67,6 +75,7 @@ Every source has its own labels plus labels it inherits, plus a few **reserved**
 | `avalok.io/service` | Avalok: the service's name | `payments-api` |
 | `avalok.io/cluster` | Kubernetes sources: the cluster name | `eks-prod-eu` |
 | `avalok.io/namespace` | Kubernetes sources: the namespace | `checkout` |
+| `avalok.io/source-id`, `avalok.io/connection-id`, `avalok.io/agent-id`, `avalok.io/service-id` | Avalok: stable IDs (used by products; hidden from label pickers) | `src_3f9a…` |
 | Your labels | Connections, agents, services, sources, Kubernetes annotations, agent config, cloud tags | `env=prod`, `team=payments` |
 
 Inheritance order, lowest to highest: **connection** and **agent** labels → **service** labels → **source** labels → **reserved** labels. So put `env=prod` once on the connection for a production cluster, and every source on it inherits it. A source can override an inherited value, but nobody can override a reserved label.

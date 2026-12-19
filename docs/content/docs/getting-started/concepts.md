@@ -72,6 +72,10 @@ A **service** is a logical application, such as `payments-api` or `checkout-web`
 
 Discovered Kubernetes workloads are grouped into services automatically: by the `avalok.io/service` annotation, then the `app.kubernetes.io/name` label, then the workload name.
 
+## Product
+
+A **product** is a named container for everything one product runs on: namespaces from any cluster, whole servers or storage accounts, services, or single sources. You fill it with rules rather than by tagging each source, so new workloads in a namespace join automatically, and a shared piece (an auth gateway, say) can be in several products at once. See [Products]({{< relref "/docs/using/products" >}}).
+
 ## Labels
 
 **Labels** are `key=value` tags such as `env=prod`, `team=payments`, `region=eu-west-1`. Connections, services and sources all have labels. A source's **effective labels** combine, in order (later wins):
@@ -89,6 +93,7 @@ Discovered Kubernetes workloads are grouped into services automatically: by the 
 | `avalok.io/agent` | The agent's name, for agent sources |
 | `avalok.io/namespace` | The Kubernetes namespace, for Kubernetes sources |
 | `avalok.io/cluster` | The cluster (connection or agent) name, for Kubernetes sources |
+| `avalok.io/source-id`, `avalok.io/connection-id`, `avalok.io/agent-id`, `avalok.io/service-id` | Stable IDs, used by product rules so renames don't break them. Not offered in label pickers. |
 
 Labels come from Kubernetes annotations, EC2 and Azure instance tags reported by agents, enrollment tokens, agent config, and manual edits. Use them for filtering in the catalog and, most importantly, for access policies.
 

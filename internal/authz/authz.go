@@ -22,6 +22,8 @@ type Grant struct {
 	TeamName string
 	Role     model.Role
 	Selector model.Selector
+	// ProductID is set when the grant comes from a product policy (one grant per product rule).
+	ProductID string
 }
 
 // Subject is an authenticated user with resolved grants.
@@ -30,6 +32,23 @@ type Subject struct {
 	Email  string
 	Admin  bool
 	Grants []Grant
+	// Teams are the ids of the user's teams (product ownership).
+	Teams []string
+}
+
+// InTeam reports whether the subject belongs to any of the teams.
+func (s *Subject) InTeam(teams []string) bool {
+	if s == nil {
+		return false
+	}
+	for _, t := range s.Teams {
+		for _, x := range teams {
+			if t == x {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // RoleFor returns the highest role the subject has on a source with these effective labels,

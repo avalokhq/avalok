@@ -10,6 +10,7 @@ import { api } from '../../lib/api'
 import { useQuery } from '../../lib/query'
 import { useDebouncedValue } from '../../lib/useDebouncedValue'
 import { toggleLabel, type CatalogFilters, type CatalogSort } from '../../lib/catalogFilters'
+import { GROUP_BY_PRODUCT, groupKeyLabel } from '../../lib/products'
 import type { Health } from '../../lib/types'
 import type { Tone } from '../../lib/statusTone'
 import { cn } from '../../lib/cn'
@@ -196,7 +197,7 @@ function GroupPicker({ group, then, onChange }: { group: string; then: string; o
           leftIcon={<FolderTree />}
           rightIcon={<ChevronDown className={cn('size-3.5 transition-transform', open && 'rotate-180')} />}
         >
-          {group ? <span className="max-w-48 truncate">Group: {group}{then && ` › ${then}`}</span> : 'Group'}
+          {group ? <span className="max-w-48 truncate">Group: {groupKeyLabel(group)}{then && ` › ${then}`}</span> : 'Group'}
         </Button>
       )}
     >
@@ -207,7 +208,7 @@ function GroupPicker({ group, then, onChange }: { group: string; then: string; o
 
 function GroupPickerPanel({ group, then, onChange }: { group: string; then: string; onChange: (group: string, then: string) => void }) {
   const { data, error, loading, refetch } = useQuery(['labels'], api.labels, { staleMs: 60_000 })
-  const keys = groupKeys([...new Set([...Object.keys(data?.keys ?? {}), ...(group ? [group] : []), ...(then ? [then] : [])])])
+  const keys = groupKeys([...new Set([...Object.keys(data?.keys ?? {}), ...(group ? [group] : []), ...(then ? [then] : [])])]).filter(k => k !== GROUP_BY_PRODUCT)
 
   return (
     <div className="flex flex-col gap-3 p-3">
@@ -218,11 +219,11 @@ function GroupPickerPanel({ group, then, onChange }: { group: string; then: stri
           Couldn't load labels. <Button variant="link" size="sm" onClick={refetch}>Retry</Button>
         </div>
       )}
-      {data && keys.length === 0 && <p className="text-xs text-fg-muted">No labels yet. Add labels such as product and env to services, connections or agents to group by them.</p>}
-      {data && keys.length > 0 && (
+      {data && (
         <>
           <Select aria-label="Group by" value={group} onChange={e => onChange(e.target.value, e.target.value === then ? '' : then)} className="h-8">
             <option value="">No grouping</option>
+            <option value={GROUP_BY_PRODUCT}>Product</option>
             {keys.map(k => <option key={k} value={k}>{k}</option>)}
           </Select>
           <Select aria-label="Then by" value={then} disabled={!group} onChange={e => onChange(group, e.target.value)} className="h-8">
@@ -230,8 +231,11 @@ function GroupPickerPanel({ group, then, onChange }: { group: string; then: stri
             {keys.filter(k => k !== group).map(k => <option key={k} value={k}>Then: {k}</option>)}
           </Select>
           <p className="text-2xs text-fg-muted">
-            Groups use the labels of each service's sources, so a service running in several environments shows up under each one.
+            {group === GROUP_BY_PRODUCT
+              ? 'A service shows up under every product that contains one of its sources.'
+              : "Groups use the labels of each service's sources, so a service running in several environments shows up under each one."}
           </p>
+          {keys.length === 0 && <p className="text-2xs text-fg-muted">Add labels such as env to services, connections or agents to group by them too.</p>}
         </>
       )}
     </div>

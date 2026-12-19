@@ -86,7 +86,7 @@ export default function ServicePage() {
           ]}
         />
       )}
-      {s && tab === 'sources' && <SourcesTab service={s} list={sources} />}
+      {s && tab === 'sources' && <SourcesTab owner={s} list={sources} />}
       {s && tab === 'about' && <AboutTab service={s} />}
     </Page>
   )

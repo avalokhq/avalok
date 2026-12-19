@@ -34,6 +34,8 @@ Click **Group** to arrange the catalog by label instead of one flat list, for ex
 
 To use it, put the same label keys on your connections, agents or services: for example `product=payments` on the service, and `env=prod` on the production cluster's connection or the production servers' agents.
 
+**Group › Product** groups by [products]({{< relref "/docs/using/products" >}}) instead of a label. A product can pull in namespaces, servers and storage from anywhere, and a shared service shows under every product that contains one of its sources. **No product** collects services none of whose sources are in a product. You can still add **Then: env** inside each product.
+
 Each card shows the service's name, labels, how many sources it has and a health dot:
 
 | Dot | Meaning |

@@ -135,14 +135,33 @@ func (s *Server) userAccess(w http.ResponseWriter, r *http.Request, _ *reqCtx) e
 		return err
 	}
 	type policyView struct {
-		TeamID   string         `json:"team_id"`
-		TeamName string         `json:"team_name"`
-		Role     model.Role     `json:"role"`
-		Selector model.Selector `json:"selector"`
+		TeamID      string         `json:"team_id"`
+		TeamName    string         `json:"team_name"`
+		Role        model.Role     `json:"role"`
+		Selector    model.Selector `json:"selector"`
+		ProductID   string         `json:"product_id,omitempty"`
+		ProductName string         `json:"product_name,omitempty"`
 	}
 	policies := []policyView{}
+	seen := map[string]bool{} // a product policy is one grant per rule: show it once
+	names := map[string]string{}
 	for _, g := range sub.Grants {
-		policies = append(policies, policyView{g.TeamID, g.TeamName, g.Role, g.Selector})
+		if g.ProductID == "" {
+			policies = append(policies, policyView{TeamID: g.TeamID, TeamName: g.TeamName, Role: g.Role, Selector: g.Selector})
+			continue
+		}
+		k := g.TeamID + "|" + string(g.Role) + "|" + g.ProductID
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		if _, ok := names[g.ProductID]; !ok {
+			if p, err := s.Store.GetProduct(r.Context(), g.ProductID); err == nil {
+				names[g.ProductID] = productTitleOf(p)
+			}
+		}
+		policies = append(policies, policyView{TeamID: g.TeamID, TeamName: g.TeamName, Role: g.Role, Selector: model.Selector{},
+			ProductID: g.ProductID, ProductName: names[g.ProductID]})
 	}
 	count, sample, err := s.Store.CountVisible(r.Context(), store.VisibleTo(sub, model.RoleViewer), 10)
 	if err != nil {
@@ -222,8 +241,28 @@ func validateTeam(t *model.Team) error {
 		if p.Role == model.RoleAdmin || !authz.ValidRole(p.Role) {
 			return errInvalid(field+".role", "Role must be viewer, operator or editor. Administrators are set on the user instead.")
 		}
+		if p.ProductID != "" {
+			t.Policies[i].Selector = model.Selector{}
+			continue
+		}
 		if err := authz.ValidateSelector(p.Selector); err != nil {
 			return errInvalid(field+".selector", err.Error())
+		}
+	}
+	return nil
+}
+
+// checkPolicyProducts verifies the products referenced by product policies exist.
+func (s *Server) checkPolicyProducts(ctx context.Context, t *model.Team) error {
+	for i, p := range t.Policies {
+		if p.ProductID == "" {
+			continue
+		}
+		if _, err := s.Store.GetProduct(ctx, p.ProductID); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return errInvalid(fmt.Sprintf("policies.%d.product_id", i), "That product no longer exists.")
+			}
+			return err
 		}
 	}
 	return nil
@@ -239,6 +278,9 @@ func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request, rc *reqCtx, id
 	}
 	t.ID = id
 	if err := validateTeam(&t); err != nil {
+		return err
+	}
+	if err := s.checkPolicyProducts(r.Context(), &t); err != nil {
 		return err
 	}
 	if id != "" {
@@ -295,15 +337,23 @@ func (s *Server) deleteTeam(w http.ResponseWriter, r *http.Request, rc *reqCtx) 
 
 func (s *Server) accessPreview(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
 	var body struct {
-		Selector model.Selector `json:"selector"`
+		Selector  model.Selector `json:"selector"`
+		ProductID string         `json:"product_id"`
 	}
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	if err := authz.ValidateSelector(body.Selector); err != nil {
+	vis := store.Visibility{Selectors: []model.Selector{body.Selector}}
+	if body.ProductID != "" {
+		sels, err := s.Store.ProductSelectors(r.Context(), []string{body.ProductID})
+		if err != nil {
+			return err
+		}
+		vis = store.Visibility{Selectors: sels[body.ProductID]}
+	} else if err := authz.ValidateSelector(body.Selector); err != nil {
 		return errInvalid("selector", err.Error())
 	}
-	count, sample, err := s.Store.CountVisible(r.Context(), store.Visibility{Selectors: []model.Selector{body.Selector}}, 20)
+	count, sample, err := s.Store.CountVisible(r.Context(), vis, 20)
 	if err != nil {
 		return err
 	}

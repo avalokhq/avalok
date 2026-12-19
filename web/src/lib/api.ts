@@ -4,7 +4,7 @@
 import type {
   AccessPreview, Agent, APIToken, AuditEvent, AuthOptions, AuthProvider, Connection, Diagnostics,
   EnrollmentToken, EnrollmentTokenCreated, ExploreItem, FileList, FilePage, ImportReport, KindSchema,
-  Me, Page, SearchRequest, SearchResult, Selector, Service, ServiceGroup, Session, Settings, Source, Status, Team,
+  Me, Page, Product, ProductInput, ProductRule, SearchRequest, SearchResult, Selector, Service, ServiceGroup, Session, Settings, Source, Status, Team,
   TestStep, User, UserAccess, VersionInfo,
 } from './types'
 
@@ -169,6 +169,8 @@ export interface ServiceListParams extends ListParams {
   sort?: 'name' | 'health' | 'updated'
   /** Narrow to one group of the grouped view: key=value, or key= for "no value". */
   group?: string[]
+  /** Only services with a source in this product (id). */
+  product?: string
 }
 
 export interface SourceListParams extends ListParams {
@@ -183,6 +185,8 @@ export interface SourceListParams extends ListParams {
   browsable?: boolean
   /** `service` groups by service name (sources without a service last), then name. */
   sort?: 'name' | 'service'
+  /** Only members of this product (id). */
+  product?: string
 }
 
 export interface AuditParams extends ListParams {
@@ -249,6 +253,14 @@ export const api = {
   deleteService: (id: string, cascade = false) => del(`${V1}/services/${enc(id)}`, { cascade: cascade || undefined }),
   labels: () => get<{ keys: Record<string, string[]> }>(`${V1}/labels`),
 
+  listProducts: (p: { q?: string } = {}) => get<{ items: Product[]; total: number }>(`${V1}/products`, { ...p }),
+  getProduct: (id: string) => get<Product>(`${V1}/products/${enc(id)}`),
+  createProduct: (body: ProductInput) => post<Product>(`${V1}/products`, body),
+  updateProduct: (id: string, body: ProductInput) => patch<Product>(`${V1}/products/${enc(id)}`, body),
+  deleteProduct: (id: string) => del(`${V1}/products/${enc(id)}`),
+  previewProduct: (rules: ProductRule[], signal?: AbortSignal) =>
+    request<AccessPreview>('POST', `${V1}/products/preview`, { body: { rules }, signal }),
+
   listSources: (p: SourceListParams = {}, signal?: AbortSignal) => get<Page<Source>>(`${V1}/sources`, { ...p }, signal),
   getSource: (id: string) => get<Source>(`${V1}/sources/${enc(id)}`),
   createSource: (body: SourceInput) => post<Source>(`${V1}/sources`, body),
@@ -306,8 +318,8 @@ export const api = {
   createTeam: (body: Partial<Team>) => post<Team>(`${V1}/teams`, body),
   updateTeam: (id: string, body: Partial<Team>) => put<Team>(`${V1}/teams/${enc(id)}`, body),
   deleteTeam: (id: string) => del(`${V1}/teams/${enc(id)}`),
-  previewAccess: (selector: Selector, signal?: AbortSignal) =>
-    request<AccessPreview>('POST', `${V1}/access/preview`, { body: { selector }, signal }),
+  previewAccess: (target: Selector | { product_id: string }, signal?: AbortSignal) =>
+    request<AccessPreview>('POST', `${V1}/access/preview`, { body: 'product_id' in target ? target : { selector: target }, signal }),
 
   listAuthProviders: () => get<AuthProvider[] | Page<AuthProvider>>(`${V1}/auth-providers`),
   createAuthProvider: (body: AuthProviderInput) => post<AuthProvider>(`${V1}/auth-providers`, body),

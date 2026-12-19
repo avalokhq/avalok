@@ -91,7 +91,9 @@ export default function UserAccess({ user, onNavigate }: { user: User; onNavigat
                   <Badge tone="accent">{ROLE_LABEL[p.role]}</Badge>
                   <span className="text-xs text-fg-muted">from {teamName(p.team_id)}</span>
                 </div>
-                <SelectorSummary selector={p.selector} />
+                {p.product_id
+                  ? <p className="text-sm text-fg-secondary">Every source in product <b className="font-medium text-fg">{p.product_name || p.product_id}</b></p>
+                  : <SelectorSummary selector={p.selector} />}
                 {p.description && <p className="mt-2 text-xs text-fg-muted">{p.description}</p>}
               </li>
             ))}

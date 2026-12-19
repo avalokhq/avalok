@@ -66,6 +66,62 @@ export interface ServiceGroup {
   children?: ServiceGroup[]
 }
 
+/** What a product rule points at. */
+export type ProductRuleKind = 'namespace' | 'connection' | 'agent' | 'service' | 'source' | 'labels'
+
+/** Adds sources to a product. Only the fields of its kind are set. */
+export interface ProductRule {
+  id?: string
+  kind: ProductRuleKind
+  connection_id?: string
+  agent_id?: string
+  service_id?: string
+  source_id?: string
+  namespace?: string
+  selector?: Selector
+  note?: string
+  /** Read-only: name of what the rule points at ('' when you can't see it). */
+  target_name?: string
+  /** Read-only: sources you can see that the rule matches. */
+  matches?: number
+}
+
+export interface ProductStats {
+  sources: number
+  services: number
+  kinds: Partial<Record<SourceKind, number>>
+  health: Partial<Record<Health, number>>
+}
+
+/**
+ * A named container of sources picked from anywhere (clusters, servers, storage, Windows hosts).
+ * Membership comes from rules, so one source can be in several products.
+ */
+export interface Product {
+  id: string
+  name: string
+  display_name?: string
+  description?: string
+  labels: Labels
+  owner_teams: string[]
+  rules: ProductRule[]
+  created_by?: string
+  created_at: string
+  updated_at: string
+  stats?: ProductStats
+  /** You're an administrator or in an owner team. */
+  can_edit: boolean
+}
+
+export interface ProductInput {
+  name?: string
+  display_name?: string
+  description?: string
+  labels?: Labels
+  owner_teams?: string[]
+  rules?: ProductRule[]
+}
+
 export interface Source {
   id: string
   name: string
@@ -171,7 +227,12 @@ export interface Policy {
   id: string
   team_id: string
   role: Exclude<Role, 'admin'>
+  /** Ignored (empty) when product_id is set. */
   selector: Selector
+  /** Grants the role on every source of this product instead of a label selector. */
+  product_id?: string
+  /** Read-only, for display. */
+  product_name?: string
   description?: string
 }
 
