@@ -317,6 +317,9 @@ function TimeHeaderMenu({ prefs, onChange }: { prefs: TailPrefs; onChange: (p: P
       label="Time zone and format"
       width={280}
       align="start"
+      // The negative margin sits on Popover's wrapper, not the button: on the button it made the
+      // fit-content wrapper 8px narrower than the button, and max-w-full then cut "Time" to "T…".
+      className="-mx-1 max-w-full"
       trigger={({ open, toggle }) => (
         <button
           type="button"
@@ -324,7 +327,7 @@ function TimeHeaderMenu({ prefs, onChange }: { prefs: TailPrefs; onChange: (p: P
           aria-expanded={open}
           title="Change time zone and format"
           className={cn(
-            '-mx-1 inline-flex max-w-full cursor-pointer items-center gap-1 rounded-control px-1 hover:bg-hover hover:text-fg',
+            'inline-flex max-w-full cursor-pointer items-center gap-1 rounded-control px-1 hover:bg-hover hover:text-fg',
             'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]',
             open && 'bg-hover text-fg',
           )}
