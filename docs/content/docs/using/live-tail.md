@@ -53,7 +53,8 @@ History comes from the source itself (the last lines of each pod, file or journa
 | **Maximize** (pane) | Shows one pane on its own; click again to bring the others back. |
 | **Column header** | Drag the edge of **Time**, **Level** or **Source / Instance** to resize it (or focus the edge and use the arrow keys). Double-click an edge to reset it. |
 | **View options** (sliders icon) | **Text size** (S, M, L, XL); show or hide the **Line numbers**, **Time**, **Level** and **Instance** columns; **Wrap long lines**; **Striped rows**; **Reset column widths**. Instances show which pod, container or file each line came from. These are remembered in your browser and shared by every pane; text size and line numbers also apply to [Files]({{< relref "/docs/using/files" >}}). |
-| **More → Copy visible lines / Download as .log** | Copies or downloads what's currently shown (after filters). |
+| **Download** (toolbar) | Opens **Download logs**. **Range**: everything in the pane, the first or last *N* lines, or between two times (your local time). If a filter or level toggle is on, choose whether to keep only matching lines. **Contents**: with metadata (line number, time, level, source, instance, stream) or messages only. **Format**: Text (`.log`), TSV, CSV or JSON Lines. **Remove color codes** strips ANSI escapes. Downloads come from the lines held in the pane, up to the most recent 50,000; your format choices are remembered. |
+| **More → Copy visible lines** | Copies what's currently shown (after filters) to the clipboard. |
 | **More → Clear** | Empties the view; the tail continues. |
 
 Filters run in your browser, so changing them is instant and doesn't affect anyone else.

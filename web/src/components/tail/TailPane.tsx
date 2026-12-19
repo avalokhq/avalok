@@ -15,9 +15,10 @@ import Kbd from '../ui/Kbd'
 import { InputGroup } from '../ui/Input'
 import { useToast } from '../ui/feedbackContext'
 import LogView, { type LogViewHandle } from './LogView'
+import DownloadDialog from './DownloadDialog'
 import { LogViewOptions } from './ViewOptions'
 import { useStream, type SourceStreamState } from '../../lib/useStream'
-import { buildHighlighter, buildMatcher, downloadText, exportFileName, filterRows, rowsToText, type LineFilter } from '../../lib/logFilter'
+import { buildHighlighter, buildMatcher, filterRows, rowsToText, type LineFilter } from '../../lib/logFilter'
 import { LOG_LEVELS, type LogLevel } from '../../lib/parseLevel'
 import type { StreamMode } from '../../lib/types'
 import type { TailPrefs } from '../../lib/tailParams'
@@ -133,10 +134,7 @@ export default function TailPane(p: Props) {
     }
   }
 
-  function download() {
-    const label = sourceIds.length === 1 ? name(sourceIds[0]) : `${sourceIds.length}-sources`
-    downloadText(exportFileName(label), rowsToText(visible, name) + '\n')
-  }
+  const [downloading, setDownloading] = useState(false)
 
   const filtering = !!filter.text || hidden.size > 0
   const toggleLevel = (l: LogLevel) => setHidden(h => {
@@ -272,13 +270,16 @@ export default function TailPane(p: Props) {
           <IconButton label="Jump to latest (End)" onClick={() => view.current?.jumpToBottom()}>
             <ArrowDownToLine className="size-4" />
           </IconButton>
+          <IconButton label="Download logs" onClick={() => setDownloading(true)} disabled={stream.rows.length === 0}>
+            <Download className="size-4" />
+          </IconButton>
           <LogViewOptions prefs={prefs} onChange={p.onPrefsChange} multiSource={multi} />
           <Dropdown
             width={230}
             trigger={<IconButton label="More"><MoreHorizontal className="size-4" /></IconButton>}
             items={[
               { label: 'Copy visible lines', icon: <Copy />, onClick: () => void copyVisible(), disabled: visible.length === 0 },
-              { label: 'Download as .log', icon: <Download />, onClick: download, disabled: visible.length === 0 },
+              { label: 'Download…', icon: <Download />, onClick: () => setDownloading(true), disabled: stream.rows.length === 0 },
               { label: 'Clear', icon: <Eraser />, onClick: stream.clear },
             ]}
           />
@@ -320,6 +321,17 @@ export default function TailPane(p: Props) {
         )}
         <span className="ml-auto">{p.mode === 'live' ? 'New lines only' : `Last ${p.history.toLocaleString()} lines, then live`}</span>
       </div>
+
+      {downloading && (
+        <DownloadDialog
+          rows={stream.rows}
+          visible={visible}
+          filtering={filtering}
+          label={sourceIds.length === 1 ? name(sourceIds[0]) : `${sourceIds.length}-sources`}
+          sourceName={name}
+          onClose={() => setDownloading(false)}
+        />
+      )}
     </section>
   )
 }

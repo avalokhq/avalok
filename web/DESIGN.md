@@ -213,6 +213,7 @@ Every page follows the same skeleton:
 - stderr gets a danger left border; filter and search matches use `<mark>` with `bg-mark text-mark-fg`, highlight terms `bg-info-soft ring-1 ring-info-line`;
 - clicking a line selects it: a 1px `outline-accent-solid` (the primary button green) around the message only, kubetail style, no background change; ↑/↓ move the selection, Esc clears it. Only the message text is selectable: the #, time, level and source columns are `select-none`, so copying gives log data only. Selected text (`::selection` inside `.log-surface`) is `accent-solid` with `accent-solid-fg`, the primary button colors;
 - follow turns itself off on scroll-up, with a "N new lines ↓" pill;
+- downloads go through `tail/DownloadDialog` (range, only-matching, metadata or messages only, Text/TSV/CSV/JSON Lines, strip ANSI); formatting lives in `lib/logExport.ts`. Don't add one-off export buttons;
 - the connection shown as `StatusDot` + label;
 - toolbar icons stay neutral, using accent only when the toggle is active.
 
