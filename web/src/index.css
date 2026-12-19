@@ -411,6 +411,11 @@ body {
 .log-surface {
   background: var(--log-bg);
 }
+/* Selected log text uses the primary button green, so a selection reads clearly on dense rows. */
+.log-surface ::selection {
+  background: var(--accent-solid);
+  color: var(--accent-solid-fg);
+}
 
 /* Log views get a big, high-contrast scrollbar so it's easy to find and grab (near-white in dark, near-black in light).
    The global `*` rule sets scrollbar-width/color, and once those are set Chromium ignores ::-webkit-scrollbar, so

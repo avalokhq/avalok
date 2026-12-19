@@ -209,7 +209,7 @@ Every page follows the same skeleton:
 - dense mono rows on `log-surface` under a column header: #, Time, Level badge, Source/instance tag (color from `sourceColor`), Message. Time and Source are resizable with `ResizeHandle` in the header (double-click or Home resets). Header cells are sized in the log font's ch so they line up with the rows;
 - tail line numbers are kubetail-style and assigned in `useStream` (`LineRow.n`): history counts up to 0, live lines are 1, 2, 3…; they are stored on the row, never derived from its index;
 - stderr gets a danger left border; filter and search matches use `<mark>` with `bg-mark text-mark-fg`, highlight terms `bg-info-soft ring-1 ring-info-line`;
-- clicking a line selects it: a 1px `outline-accent-solid` (the primary button green) around the message only, kubetail style, no background change; ↑/↓ move the selection, Esc clears it. Only the message text is selectable: the #, time, level and source columns are `select-none`, so copying gives log data only;
+- clicking a line selects it: a 1px `outline-accent-solid` (the primary button green) around the message only, kubetail style, no background change; ↑/↓ move the selection, Esc clears it. Only the message text is selectable: the #, time, level and source columns are `select-none`, so copying gives log data only. Selected text (`::selection` inside `.log-surface`) is `accent-solid` with `accent-solid-fg`, the primary button colors;
 - follow turns itself off on scroll-up, with a "N new lines ↓" pill;
 - the connection shown as `StatusDot` + label;
 - toolbar icons stay neutral, using accent only when the toggle is active.
