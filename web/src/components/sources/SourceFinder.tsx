@@ -271,6 +271,7 @@ function Group({ name, items, mode, selected, exclude, pickable, onToggle, onPic
       <div className="sticky top-0 z-10 flex items-center gap-2 border-b border-line bg-surface-sunken px-4 py-1.5">
         {mode === 'multi' && choosable.length > 0 ? (
           <Checkbox
+            align="center"
             checked={n > 0 && n === choosable.length}
             indeterminate={n > 0 && n < choosable.length}
             onChange={on => onToggle(choosable, on)}
@@ -294,6 +295,7 @@ function Group({ name, items, mode, selected, exclude, pickable, onToggle, onPic
               {mode === 'multi' ? (
                 <div className={cn('flex items-center gap-3 px-4 py-2', selected.has(s.id) && 'bg-selected')}>
                   <Checkbox
+                    align="center"
                     className="min-w-0 flex-1"
                     checked={selected.has(s.id) || already}
                     disabled={!can}
