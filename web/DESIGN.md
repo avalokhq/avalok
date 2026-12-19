@@ -22,6 +22,7 @@ Every color comes from a semantic token defined in [`src/index.css`](src/index.c
 | Popover, raised item | `bg-surface-raised` | Use with `shadow-md` / `shadow-lg` |
 | Input, table header, log area, code | `bg-surface-sunken` | "Recessed" areas |
 | Hover / selected row or item | `bg-hover` / `bg-selected` | |
+| Text match (filter, search) | `bg-mark text-mark-fg` | Solid yellow like the browser's find; secondary highlights use `bg-info-soft` |
 | Borders | `border-line` / `border-line-strong` | Strong for inputs and overlays |
 | Text, primary to faint | `text-fg`, `text-fg-secondary`, `text-fg-muted`, `text-fg-faint` | `faint` is for decoration only (not body text) |
 | Brand text, icon, active indicator | `text-accent`, `bg-accent-soft`, `border-accent-line` | |
@@ -207,7 +208,8 @@ Every page follows the same skeleton:
 - view options are shared prefs (`useTailPrefs`), edited in the pane's `LogViewOptions` popover: wrap, line numbers, time, level, instance tags, **column widths** (`columns`, in ch so they follow the text size), **text size** (`LOG_TEXT_SIZES`: `2xs`/`xs`/`sm`/`base` with row heights 18/20/20/22; always read it through `logTextSize()`), **striped rows** (`log-row-alt`), and the tail **pane layout** (columns / rows / grid, plus maximize one pane). The file viewer uses the same `TextSizeControl`, line-number switch and stripes;
 - dense mono rows on `log-surface` under a column header: #, Time, Level badge, Source/instance tag (color from `sourceColor`), Message. Time and Source are resizable with `ResizeHandle` in the header (double-click or Home resets). Header cells are sized in the log font's ch so they line up with the rows;
 - tail line numbers are kubetail-style and assigned in `useStream` (`LineRow.n`): history counts up to 0, live lines are 1, 2, 3…; they are stored on the row, never derived from its index;
-- stderr gets a danger left border; filter matches use `<mark>` with accent, highlight terms warning;
+- stderr gets a danger left border; filter and search matches use `<mark>` with `bg-mark text-mark-fg`, highlight terms `bg-info-soft ring-1 ring-info-line`;
+- clicking a line selects it: a 1px `outline-accent-solid` (the primary button green) around the message only, kubetail style, no background change; ↑/↓ move the selection, Esc clears it. Only the message text is selectable: the #, time, level and source columns are `select-none`, so copying gives log data only;
 - follow turns itself off on scroll-up, with a "N new lines ↓" pill;
 - the connection shown as `StatusDot` + label;
 - toolbar icons stay neutral, using accent only when the toggle is active.

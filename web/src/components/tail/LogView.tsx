@@ -56,6 +56,8 @@ export default function LogView({
   const chRef = useRef<HTMLSpanElement>(null)
   // Column widths while dragging; committed to prefs on release.
   const [draft, setDraftState] = useState<Partial<Record<LogColumn, number>>>({})
+  /** The clicked line, outlined (kubetail style). Arrow keys move it, Esc clears it. */
+  const [selectedId, setSelectedId] = useState<number | null>(null)
   const draftRef = useRef(draft)
   const setDraft = (d: Partial<Record<LogColumn, number>>) => { draftRef.current = d; setDraftState(d) }
   const size = logTextSize(prefs.textSize)
@@ -125,6 +127,25 @@ export default function LogView({
   function onPointerDown() {
     markUser()
     if (following) onFollowingChange(false)
+  }
+  function onKeyDown(e: React.KeyboardEvent) {
+    markUser()
+    if (selectedId == null) return
+    if (e.key === 'Escape') {
+      setSelectedId(null)
+      return
+    }
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return
+    e.preventDefault()
+    const step = e.key === 'ArrowUp' ? -1 : 1
+    let i = rows.findIndex(r => r.id === selectedId)
+    if (i < 0) return
+    do i += step
+    while (i >= 0 && i < rows.length && rows[i].kind !== 'line')
+    if (i < 0 || i >= rows.length) return
+    if (following) onFollowingChange(false)
+    setSelectedId(rows[i].id)
+    virtualizer.scrollToIndex(i, { align: 'auto' })
   }
 
   let newCount = 0
@@ -201,7 +222,7 @@ export default function LogView({
         onTouchMove={markUser}
         onPointerDown={onPointerDown}
         onPointerMove={e => { if (e.buttons) markUser() }}
-        onKeyDown={markUser}
+        onKeyDown={onKeyDown}
         tabIndex={0}
         role="log"
         aria-live="off"
@@ -228,7 +249,7 @@ export default function LogView({
               >
                 {r.kind === 'marker'
                   ? <MarkerLine row={r} rowH={ROW_H} name={multiSource ? sourceName(r.src) : undefined} />
-                  : <Line row={r} prefs={prefs} cols={cols} rowH={ROW_H} alt={prefs.zebra && it.index % 2 === 1} multiSource={multiSource} sourceName={sourceName} filterRe={filterRe} termRe={termRe} />}
+                  : <Line row={r} prefs={prefs} cols={cols} rowH={ROW_H} alt={prefs.zebra && it.index % 2 === 1} selected={r.id === selectedId} onSelect={setSelectedId} multiSource={multiSource} sourceName={sourceName} filterRe={filterRe} termRe={termRe} />}
               </div>
             )
           })}
@@ -303,8 +324,8 @@ function ColumnHandle({ label, onResize, onEnd, onReset }: { label: string; onRe
   )
 }
 
-function Line({ row, prefs, cols, rowH, alt, multiSource, sourceName, filterRe, termRe }: {
-  row: LineRow; prefs: TailPrefs; cols: Cols; rowH: number; alt?: boolean; multiSource: boolean; sourceName: (id: string) => string; filterRe?: RegExp; termRe?: RegExp
+function Line({ row, prefs, cols, rowH, alt, selected, onSelect, multiSource, sourceName, filterRe, termRe }: {
+  row: LineRow; prefs: TailPrefs; cols: Cols; rowH: number; alt?: boolean; selected: boolean; onSelect: (id: number) => void; multiSource: boolean; sourceName: (id: string) => string; filterRe?: RegExp; termRe?: RegExp
 }) {
   const level = rowLevel(row)
   const tone = levelTone(level)
@@ -317,6 +338,7 @@ function Line({ row, prefs, cols, rowH, alt, multiSource, sourceName, filterRe, 
         alt && 'log-row-alt',
         row.s === 'stderr' ? 'border-l-danger-line' : 'border-l-transparent',
       )}
+      onClick={() => onSelect(row.id)}
       style={{ lineHeight: `${rowH}px`, height: prefs.wrap ? undefined : rowH, minHeight: rowH }}
     >
       {cols.numW > 0 && (
@@ -336,14 +358,15 @@ function Line({ row, prefs, cols, rowH, alt, multiSource, sourceName, filterRe, 
         </span>
       )}
       {cols.sourceW > 0 && (
-        <span className={cn('shrink-0 truncate', tag ? SOURCE_TEXT[sourceColorIndex(colorKey)] : '')} style={{ width: `${cols.sourceW}ch` }} title={tag}>
+        <span className={cn('shrink-0 select-none truncate', tag ? SOURCE_TEXT[sourceColorIndex(colorKey)] : '')} style={{ width: `${cols.sourceW}ch` }} title={tag}>
           {tag}
         </span>
       )}
-      <span className={cn('min-w-0 flex-1 text-fg', level === 'debug' && 'text-fg-muted', prefs.wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre')}>
+      {/* -mx-1 px-1 gives the selection outline room around the text without shifting the column. */}
+      <span className={cn('-mx-1 min-w-0 flex-1 px-1 text-fg', level === 'debug' && 'text-fg-muted', prefs.wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre', selected && 'outline -outline-offset-1 outline-accent-solid')}>
         {highlight(row.m, filterRe, termRe).map((s, i) =>
           s.mark ? (
-            <mark key={i} className={cn('rounded-sm text-fg', s.mark === 'filter' ? 'bg-accent-soft ring-1 ring-accent-line' : 'bg-warning-soft')}>{s.text}</mark>
+            <mark key={i} className={cn('rounded-sm', s.mark === 'filter' ? 'bg-mark text-mark-fg' : 'bg-info-soft text-fg ring-1 ring-info-line')}>{s.text}</mark>
           ) : (
             <span key={i}>{s.text}</span>
           ),

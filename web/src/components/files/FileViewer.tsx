@@ -274,7 +274,7 @@ function Highlighted({ text, re }: { text: string; re?: RegExp }) {
   for (let m = re.exec(text), n = 0; m && n < 200; m = re.exec(text), n++) {
     if (m[0] === '') { re.lastIndex++; continue }
     if (m.index > last) parts.push(text.slice(last, m.index))
-    parts.push(<mark key={m.index} className="rounded-sm bg-warning-soft text-fg">{m[0]}</mark>)
+    parts.push(<mark key={m.index} className="rounded-sm bg-mark text-mark-fg">{m[0]}</mark>)
     last = m.index + m[0].length
   }
   if (last < text.length) parts.push(text.slice(last))

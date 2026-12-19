@@ -67,6 +67,8 @@
   --color-surface-sunken: var(--surface-sunken);
   --color-hover: var(--hover);
   --color-selected: var(--selected);
+  --color-mark: var(--mark);
+  --color-mark-fg: var(--mark-fg);
 
   --color-line: var(--line);
   --color-line-strong: var(--line-strong);
@@ -113,6 +115,9 @@ html, html.dark {
   --surface-sunken: #0e1312;
   --hover: #1b2321;
   --selected: #1a2a24;
+  /* Find-in-text match: solid yellow like the browser's Ctrl+F, readable on any row. */
+  --mark: #f5d547;
+  --mark-fg: #111816;
 
   --line: #1f2826;
   --line-strong: #2a3532;
@@ -166,6 +171,8 @@ html.light {
   --surface-sunken: #f1f3f2;
   --hover: #eef1f0;
   --selected: #e8f3ee;
+  --mark: #fde047;
+  --mark-fg: #111816;
 
   --line: #e3e7e5;
   --line-strong: #d3d9d6;
