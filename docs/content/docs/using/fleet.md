@@ -52,4 +52,4 @@ Editors see the sources their policies cover, and can change those within the sa
 
 ## Export the catalog
 
-Admins can export the catalog (connections without their secrets, services, sources and teams) as YAML with `GET /api/v1/export`, for example to review changes in git. Imports from Avalok v1 are covered in [Upgrading]({{< relref "/docs/install/upgrading" >}}).
+Admins can export the catalog (connections without their secrets, services, sources and teams) as YAML with `GET /api/v1/export`, for example to review changes in git.

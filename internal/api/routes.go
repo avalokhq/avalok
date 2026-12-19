@@ -110,7 +110,6 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/v1/settings", s.adminOnly(s.putSettings))
 	mux.HandleFunc("GET /api/v1/diagnostics", s.adminOnly(s.diagnostics))
 	mux.HandleFunc("GET /api/v1/diagnostics/bundle", s.adminOnly(s.supportBundle))
-	mux.HandleFunc("POST /api/v1/import/v1", s.adminOnly(s.importV1))
 	mux.HandleFunc("GET /api/v1/export", s.adminOnly(s.export))
 
 	// unknown API paths get JSON 404s, everything else the UI

@@ -157,7 +157,7 @@ All overlays (modals, menus, popovers, palettes) render with `createPortal(…, 
 
 `useConfirm()` and `useToast()` come from `ui/feedbackContext.ts`; `<FeedbackProvider>` (`ui/Feedback.tsx`) is mounted once in `main.tsx`.
 
-**Candidates to promote into `ui/`** once a second page needs them: `Disclosure` (admin), `Restricted` (fleet), `ChoiceCard` / radio cards (fleet kind picker, SSO OIDC/SAML), `Stepper` (add-sources wizard), `DropZone` (v1 import), `UserAvatar`, a virtualized / load-more variant of `DataTable`, and a sticky save bar (admin settings). `SettingsRow` needs an `error` slot and its own horizontal padding.
+**Candidates to promote into `ui/`** once a second page needs them: `Disclosure` (admin), `Restricted` (fleet), `ChoiceCard` / radio cards (fleet kind picker, SSO OIDC/SAML), `Stepper` (add-sources wizard), `UserAvatar`, a virtualized / load-more variant of `DataTable`, and a sticky save bar (admin settings). `SettingsRow` needs an `error` slot and its own horizontal padding.
 
 ## 5. Page patterns
 

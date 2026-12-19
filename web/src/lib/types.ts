@@ -11,7 +11,7 @@ export interface Status {
   checked_at?: string
 }
 
-export type Origin = 'manual' | 'discovered' | 'crd' | 'imported'
+export type Origin = 'manual' | 'discovered' | 'crd'
 
 export type ConnectionKind = 'kubernetes' | 's3' | 'azureblob' | 'azurefile' | 'gcs' | 'ssh' | 'winrm' | 'agent'
 
@@ -449,13 +449,6 @@ export interface AccessPreview {
   sample: Source[]
 }
 
-export interface ImportReport {
-  connections: number
-  services: number
-  sources: number
-  warnings: string[]
-  skipped: { item: string; reason: string }[]
-}
 
 // ── Live tail wire format ─────────────────────────────────
 

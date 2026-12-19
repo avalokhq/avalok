@@ -27,7 +27,6 @@ const ORIGIN_LABELS: Record<Origin, string> = {
   manual: 'Manual',
   discovered: 'Discovered',
   crd: 'Kubernetes CRD',
-  imported: 'Imported',
 }
 
 /** Every source across connections and agents, with filters and row actions. */

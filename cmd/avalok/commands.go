@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -15,7 +14,6 @@ import (
 
 	"github.com/avalokhq/avalok/internal/app"
 	"github.com/avalokhq/avalok/internal/authn"
-	"github.com/avalokhq/avalok/internal/importv1"
 	"github.com/avalokhq/avalok/internal/secrets"
 )
 
@@ -189,47 +187,3 @@ func genKeyCmd() *cobra.Command {
 	}
 }
 
-func importCmd() *cobra.Command {
-	var apply bool
-	c := &cobra.Command{
-		Use:   "import-v1 FILE...",
-		Short: "Import connections, services and sources from Avalok v1",
-		Long: `Reads an Avalok v1 avalok.yaml (or a v1 server export) and shows what would be created.
-Nothing is written until you add --apply. Running it twice is safe: existing names are skipped.
-
-You can also do this in the UI: Admin > Diagnostics > Import from v1.`,
-		Args: cobra.MinimumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var files []importv1.File
-			for _, p := range args {
-				b, err := os.ReadFile(p)
-				if err != nil {
-					return err
-				}
-				files = append(files, importv1.File{Name: filepath.Base(p), Data: b})
-			}
-			cfg, err := loadConfig()
-			if err != nil {
-				return err
-			}
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer cancel()
-			st, _, err := app.Open(ctx, cfg, cliLogger())
-			if err != nil {
-				return err
-			}
-			defer st.Close()
-			if err := app.WaitMigrated(ctx, st, cliLogger(), 0); err != nil {
-				return err
-			}
-			res, err := importv1.Run(ctx, st, files, apply)
-			if err != nil {
-				return err
-			}
-			fmt.Fprintln(cmd.OutOrStdout(), res.Summary())
-			return nil
-		},
-	}
-	c.Flags().BoolVar(&apply, "apply", false, "write the changes (default is a dry run)")
-	return c
-}

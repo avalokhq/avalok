@@ -141,7 +141,6 @@ The `avalok` binary in the image has a few commands besides starting the server.
 | `avalok admin reset-password [--password ...]` | Resets the built-in `admin` password. See [Local admin and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
 | `avalok admin generate-key` | Prints a new random encryption key for `AVALOK_SECRETS_KEK`. |
 | `avalok admin rotate-kek` | Re-encrypts stored credentials with a new key. See [Security]({{< relref "/docs/operations/security" >}}#rotate-the-encryption-key). |
-| `avalok import-v1 FILE... [--apply]` | Imports a v1 config. A dry run unless you add `--apply`. See [Upgrading]({{< relref "/docs/install/upgrading" >}}). |
 | `avalok version` | Prints the version. |
 
 ## Variables used only by the Compose file

@@ -5,7 +5,6 @@
 //	avalok doctor              check configuration, database, broker and networking
 //	avalok healthcheck         exit 0 when the local server answers (container HEALTHCHECK)
 //	avalok admin ...           emergency administration (reset-password, rotate-kek)
-//	avalok import-v1 FILE...   import an Avalok v1 avalok.yaml or server export
 //
 // Configuration comes from AVALOK_* environment variables and, optionally, a YAML file
 // (--config or AVALOK_CONFIG). See docs/content/docs/configuration.
@@ -53,7 +52,7 @@ func newRoot() *cobra.Command {
 		RunE: func(cmd *cobra.Command, args []string) error { return runServer(cmd.Context()) },
 	}
 	root.PersistentFlags().StringVarP(&configPath, "config", "c", "", "YAML config file (default: $AVALOK_CONFIG; env vars override it)")
-	root.AddCommand(runCmd(), migrateCmd(), doctorCmd(), healthcheckCmd(), adminCmd(), importCmd(), versionCmd())
+	root.AddCommand(runCmd(), migrateCmd(), doctorCmd(), healthcheckCmd(), adminCmd(), versionCmd())
 	return root
 }
 

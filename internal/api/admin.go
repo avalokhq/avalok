@@ -19,7 +19,6 @@ import (
 
 	"github.com/avalokhq/avalok/internal/authz"
 	"github.com/avalokhq/avalok/internal/broker"
-	"github.com/avalokhq/avalok/internal/importv1"
 	"github.com/avalokhq/avalok/internal/model"
 	"github.com/avalokhq/avalok/internal/secrets"
 	"github.com/avalokhq/avalok/internal/store"
@@ -939,44 +938,8 @@ var tokenRe = regexp.MustCompile(`\b(av[skue]_)[A-Za-z0-9_-]{8,}`)
 
 func redactLine(l string) string { return tokenRe.ReplaceAllString(l, "${1}<redacted>") }
 
-// ---- import / export ----
+// ---- export ----
 
-func (s *Server) importV1(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
-		return errBadRequest("Upload the v1 config as multipart form field \"file\" (max 8 MB).")
-	}
-	var files []importv1.File
-	for _, fh := range r.MultipartForm.File["file"] {
-		f, err := fh.Open()
-		if err != nil {
-			return err
-		}
-		data, err := io.ReadAll(io.LimitReader(f, 8<<20))
-		f.Close()
-		if err != nil {
-			return err
-		}
-		files = append(files, importv1.File{Name: fh.Filename, Data: data})
-	}
-	if len(files) == 0 {
-		return errInvalid("file", "Choose your v1 avalok.yaml (and/or server export) to import.")
-	}
-	apply := r.URL.Query().Get("apply") == "true"
-	res, err := importv1.Run(r.Context(), s.Store, files, apply)
-	if err != nil {
-		var pe *importv1.ParseError
-		if errors.As(err, &pe) {
-			return errInvalid("file", pe.Error())
-		}
-		return err
-	}
-	if apply {
-		s.audit(r, rc, model.AuditCreate, "import", "", "v1", "success",
-			map[string]any{"connections": res.Connections, "services": res.Services, "sources": res.Sources})
-		s.policyChanged()
-	}
-	return ok(w, res)
-}
 
 func (s *Server) export(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ctx := r.Context()

@@ -23,7 +23,7 @@ import AuditDrawer from './AuditDrawer'
 
 type Outcome = '' | AuditEvent['outcome']
 
-const ACTION_PREFIXES = ['auth.', 'user.', 'team.', 'auth_provider.', 'source.', 'service.', 'connection.', 'agent.', 'file.', 'stream.', 'settings.', 'import.']
+const ACTION_PREFIXES = ['auth.', 'user.', 'team.', 'auth_provider.', 'source.', 'service.', 'connection.', 'agent.', 'file.', 'stream.', 'settings.']
 const ROW_H = 44
 const COLS = 'grid-cols-[10rem_minmax(0,1.3fr)_minmax(0,1.2fr)_minmax(0,1.4fr)_6.5rem_8rem]'
 

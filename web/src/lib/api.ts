@@ -1,9 +1,9 @@
-// Typed client for the Avalok v2 API (docs/design/v2-api.md).
+// Typed client for the Avalok API (docs/design/v2-api.md).
 // Every call goes through `request`, which adds the CSRF header on mutations, sends the
 // session cookie, and turns RFC 9457 problem+json bodies into an ApiError.
 import type {
   AccessPreview, Agent, APIToken, AuditEvent, AuthOptions, AuthProvider, Connection, Diagnostics,
-  EnrollmentToken, EnrollmentTokenCreated, ExploreItem, FileList, FilePage, ImportReport, KindSchema,
+  EnrollmentToken, EnrollmentTokenCreated, ExploreItem, FileList, FilePage, KindSchema,
   Me, Page, Product, ProductInput, ProductRule, SearchRequest, SearchResult, Selector, Service, ServiceGroup, Session, Settings, Source, Status, Team,
   TestStep, User, UserAccess, VersionInfo,
 } from './types'
@@ -335,11 +335,6 @@ export const api = {
   updateSettings: (body: Settings) => put<Settings>(`${V1}/settings`, body),
   diagnostics: () => get<Diagnostics>(`${V1}/diagnostics`),
   supportBundleURL: () => `${V1}/diagnostics/bundle`,
-  importV1: (file: File, apply: boolean) => {
-    const form = new FormData()
-    form.append('file', file)
-    return request<ImportReport>('POST', `${V1}/import/v1`, { body: form, query: { apply } })
-  },
   exportURL: () => `${V1}/export`,
 }
 

@@ -60,11 +60,10 @@ A **source** is one thing you can tail or read. Each source belongs to exactly o
 | `iis` | An IIS site's W3C log directory on a Windows VM. | Yes | Yes |
 | `eventlog` | A Windows Event Log channel, for example `Application`. | Yes | No |
 
-Sources are created in three ways:
+Sources are created in two ways:
 
 - **Discovered:** Kubernetes workloads annotated `avalok.io/enabled: "true"`, and sources declared in an agent's local config. Avalok keeps these in sync automatically.
 - **Manual:** added in the UI with **Add sources**, or through the API.
-- **Imported:** brought over from Avalok v1.
 
 ## Service
 

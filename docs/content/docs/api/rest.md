@@ -192,7 +192,6 @@ All admin-only.
 | `GET`, `PUT /api/v1/settings` | Runtime settings (session lifetime, idle timeout, default tail lines and so on). |
 | `GET /api/v1/diagnostics` | The checks from **Admin → Diagnostics**. |
 | `GET /api/v1/diagnostics/bundle` | A redacted support bundle (ZIP). See [Support bundle]({{< relref "/docs/troubleshooting/support-bundle" >}}). |
-| `POST /api/v1/import/v1` | Import a v1 config (multipart field `file`). Add `?apply=true` to apply; without it you get a preview. |
 | `GET /api/v1/export` | Export connections, services and sources as JSON. Secrets are not exported. |
 
 ### Agent and sign-in endpoints

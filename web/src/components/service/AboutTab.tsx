@@ -20,7 +20,6 @@ const ORIGIN_TEXT: Record<string, string> = {
   manual: 'Created by hand in Avalok.',
   discovered: 'Discovered automatically from a connection.',
   crd: 'Declared as an AvalokService resource in Kubernetes. Edit it there; changes here are overwritten.',
-  imported: 'Imported from an Avalok v1 configuration.',
 }
 
 /** Service details, labels (editable for editors) and deletion (admins). */

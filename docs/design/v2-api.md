@@ -194,7 +194,6 @@ Access is re-checked every 30s and whenever policies change. Revoked subscriptio
 | GET/PUT | `/api/v1/settings` | See the settings object below |
 | GET | `/api/v1/diagnostics` | See the diagnostics object below |
 | GET | `/api/v1/diagnostics/bundle` | A zip of redacted config, diagnostics, recent logs, hub stats and version info. Audited. |
-| POST | `/api/v1/import/v1` | Multipart `file` (v1 `avalok.yaml` and/or `server.yaml` export) plus `?apply=false\|true`. Returns `{ "connections": n, "services": n, "sources": n, "warnings": [""], "skipped": [{ "item", "reason" }] }`. `apply=false` is a dry run. |
 | GET | `/api/v1/export` | YAML of connections (without secrets), services, sources and teams |
 
 The settings object:

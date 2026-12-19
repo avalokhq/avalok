@@ -49,7 +49,6 @@ const (
 	OriginManual     Origin = "manual"
 	OriginDiscovered Origin = "discovered"
 	OriginCRD        Origin = "crd"
-	OriginImported   Origin = "imported"
 )
 
 // Health is the last known state of a source, connection or agent.
