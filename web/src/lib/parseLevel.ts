@@ -4,6 +4,8 @@ const DEBUG_RE = /\bDEBUG\b|\bDBG\b|\bTRACE\b|\bFINE(?:R|ST)?\b/i
 const INFO_RE = /\bINFO\b|\bINF\b/i
 
 const JSON_LEVEL_RE = /"(?:level|severity|log_level|loglevel|lvl)":\s*"([^"]+)"/i
+/** pino / bunyan numeric levels: 10 trace, 20 debug, 30 info, 40 warn, 50 error, 60 fatal. */
+const JSON_NUM_LEVEL_RE = /"level":\s*(\d{2})\b/
 
 export function parseLevel(line: string | undefined): string {
   if (!line) return 'info'
@@ -15,6 +17,11 @@ export function parseLevel(line: string | undefined): string {
     if (/^(?:warn(?:ing)?|wrn|notice|caution)$/.test(lvl)) return 'warn'
     if (/^(?:debug|dbg|trace|fine[r]?|finest)$/.test(lvl)) return 'debug'
     return 'info'
+  }
+  const num = line.match(JSON_NUM_LEVEL_RE)
+  if (num) {
+    const n = Number(num[1])
+    return n >= 50 ? 'error' : n >= 40 ? 'warn' : n >= 30 ? 'info' : 'debug'
   }
 
   if (ERROR_RE.test(line)) return 'error'

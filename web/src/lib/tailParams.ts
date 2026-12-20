@@ -114,12 +114,26 @@ export interface TailPrefs {
   /** "local", "UTC" or an IANA zone such as "Europe/Berlin". */
   timeZone: string
   timeFormat: LogTimeFormat
+  /**
+   * Column view for JSON sources, by source id. Missing = on, with columns picked automatically.
+   * `fields` undefined = automatic; an empty list = message only.
+   */
+  json: Record<string, JsonSourcePrefs>
+  /** JSON rows: show the fields that aren't columns as dim key=value text after the message. */
+  jsonOther: boolean
+  /** JSON field column widths in ch, by field name; missing = fit the values. */
+  fieldWidths: Record<string, number>
+}
+
+export interface JsonSourcePrefs {
+  on: boolean
+  fields?: string[]
 }
 
 const PREFS_KEY = 'avalok-tail-prefs'
 const DEFAULT_PREFS: TailPrefs = {
   wrap: false, lineNumbers: true, timestamps: true, levels: true, instances: true, columns: {}, layout: 'columns', textSize: 'xs', zebra: false,
-  timeZone: 'local', timeFormat: 'time',
+  timeZone: 'local', timeFormat: 'time', json: {}, jsonOther: false, fieldWidths: {},
 }
 
 export function columnWidth(prefs: TailPrefs, col: LogColumn) {
@@ -134,6 +148,8 @@ export function useTailPrefs() {
       const saved = { ...DEFAULT_PREFS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || '{}') }
       if (!(saved.textSize in LOG_TEXT_SIZES)) saved.textSize = DEFAULT_PREFS.textSize
       if (!saved.columns || typeof saved.columns !== 'object') saved.columns = {}
+      if (!saved.json || typeof saved.json !== 'object') saved.json = {}
+      if (!saved.fieldWidths || typeof saved.fieldWidths !== 'object') saved.fieldWidths = {}
       if (!(saved.timeFormat in LOG_TIME_FORMATS)) saved.timeFormat = DEFAULT_PREFS.timeFormat
       if (typeof saved.timeZone !== 'string' || !isTimeZone(saved.timeZone)) saved.timeZone = DEFAULT_PREFS.timeZone
       return saved

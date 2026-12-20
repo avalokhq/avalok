@@ -1,7 +1,7 @@
 ---
 weight: 720
 title: "Live Tail"
-description: "Follow logs in real time: recent history, filters, levels, highlights, split panes, pause and keyboard shortcuts."
+description: "Follow logs in real time: recent history, filters, levels, highlights, JSON columns, split panes, pause and keyboard shortcuts."
 icon: "stream"
 ---
 
@@ -46,7 +46,8 @@ History comes from the source itself (the last lines of each pod, file or journa
 | **Pause / Resume** | Stops following so you can read. The view holds still while new lines keep landing below it, counted in the **N new lines** button; **Resume** jumps to the latest and follows again. Scrolling up or clicking into the lines also pauses; scrolling back to the bottom resumes. |
 | **Filter lines** | The wide box under the toolbar (press **/** to jump to it). Shows only lines containing the text; the box shows how many match, for example "120 of 4,800". Turn on **Use regular expression** for patterns such as `status=5\d\d`, or **!** to hide matching lines instead. |
 | **Levels** | Show or hide lines by detected level (error, warning, info, debug). |
-| **Highlight** (next to the filter) | Colours words such as `timeout, 502` without hiding other lines. |
+| **Highlight** (next to the filter) | Marks words such as `timeout, 502` in blue without hiding other lines. Type a word and press **Enter** to add it. |
+| **Columns** (next to the filter) | Shown when a source writes JSON. See [JSON logs as columns](#json-logs-as-columns). |
 | **Time** (column header) | Click it to show times in your local zone, UTC or any other time zone, as a time (`14:05:09.123`), date and time, or ISO 8601 (`2026-12-19T14:05:09.123+05:30`). Hover a time to see the original timestamp. Also in **View options**. |
 | **Jump to latest** | Scrolls to the bottom and resumes. |
 | **Split** / **New pane** | Opens another pane, up to **4**, each with its own sources and filters. |
@@ -59,6 +60,23 @@ History comes from the source itself (the last lines of each pod, file or journa
 | **More → Clear** | Empties the view; the tail continues. |
 
 Filters run in your browser, so changing them is instant and doesn't affect anyone else.
+
+## JSON logs as columns
+
+When most lines from a source are JSON objects, Avalok shows them as a table instead of raw JSON:
+
+- The **Message** column shows the record's message (`msg`, `message`, `log`…), and the **Level** column reads its level, including pino/bunyan numbers such as `50`.
+- A few useful fields become columns automatically, for example `status`, `method` and `path`. Nested fields use dots: `http.status`.
+- Other fields are hidden to keep lines readable. Turn on **Show other fields after the message** in **Columns** to see them as dim `key=value` text.
+
+| Control | What it does |
+|---|---|
+| **{ }** (on the source chip) | One click switches that source between columns and raw JSON. |
+| **Columns** (next to the filter) | Pick which fields are columns, per source: search the fields, see how often each appears and an example value. **Auto** goes back to the automatic choice. |
+| **Click a JSON line** | Opens it to show every field. **Show as column** adds or removes a field; **Filter by this value** filters on it; **Copy JSON** copies the whole record, formatted. **Enter** opens or closes the selected line, **Esc** closes it. |
+| **Field column edges** | Drag to resize, double-click to reset, like the other columns. |
+
+Mixed panes work too. In a product tail where one service writes JSON and another writes plain text, the JSON lines fill the columns and the plain lines show as they are, across the columns. Column choices are remembered per source in your browser.
 
 ## Line numbers
 
@@ -79,6 +97,8 @@ A line keeps its number when you filter and when older lines are dropped from th
 | **?** | Show all shortcuts |
 | **/** or **Ctrl+F** / **⌘F** | Focus the filter box of the active pane |
 | **Esc** (in the filter) | Clear the filter |
+| **↑** / **↓** | Move the selected line |
+| **Enter** / **Esc** (in the lines) | Open or close the selected JSON line |
 | **Space** | Pause or resume the active pane |
 | **End** | Jump to the latest line and resume |
 
