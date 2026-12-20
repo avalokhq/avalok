@@ -406,7 +406,7 @@ function Line({ row, prefs, cols, rowH, alt, selected, onSelect, multiSource, so
       <span className={cn('-mx-1 min-w-0 flex-1 px-1 text-fg', level === 'debug' && 'text-fg-muted', prefs.wrap ? 'whitespace-pre-wrap break-all' : 'whitespace-pre', selected && 'outline -outline-offset-1 outline-accent-solid')}>
         {highlight(row.m, filterRe, termRe).map((s, i) =>
           s.mark ? (
-            <mark key={i} className={cn('rounded-sm', s.mark === 'filter' ? 'bg-mark text-mark-fg' : 'bg-info-soft text-fg ring-1 ring-info-line')}>{s.text}</mark>
+            <mark key={i} className={cn('rounded-sm', s.mark === 'filter' ? 'bg-mark text-mark-fg' : 'bg-term text-term-fg')}>{s.text}</mark>
           ) : (
             <span key={i}>{s.text}</span>
           ),
