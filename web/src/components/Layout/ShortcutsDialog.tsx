@@ -20,6 +20,8 @@ const GROUPS: { title: string; items: { keys: string[][]; what: string }[] }[] =
       { keys: [['Space']], what: 'Pause or resume the active pane' },
       { keys: [['End']], what: 'Jump to the latest line and follow' },
       { keys: [['Esc']], what: 'Clear the filter and leave the box' },
+      { keys: [['↑'], ['↓']], what: 'Move the selected line (click a line to select it)' },
+      { keys: [['Enter']], what: 'Open or close the selected JSON line' },
     ],
   },
   {

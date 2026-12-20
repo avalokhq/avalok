@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowDownToLine, Copy, Download, Eraser, Filter, Highlighter, Maximize2, Minimize2, MoreHorizontal, Pause, Play, Plus, Regex,
+  ArrowDownToLine, Braces, Copy, Download, Eraser, Filter, Highlighter, Maximize2, Minimize2, MoreHorizontal, Pause, Play, Plus, Regex,
   SplitSquareHorizontal, X,
 } from 'lucide-react'
 import IconButton from '../ui/IconButton'
@@ -17,6 +17,8 @@ import { useToast } from '../ui/feedbackContext'
 import LogView, { type LogViewHandle } from './LogView'
 import DownloadDialog from './DownloadDialog'
 import { LogViewOptions } from './ViewOptions'
+import JsonColumnsButton, { type JsonSourceView } from './JsonColumns'
+import { autoFieldWidth, autoFields, isJsonSource, jsonStats } from '../../lib/jsonLog'
 import { useStream, type SourceStreamState } from '../../lib/useStream'
 import { buildHighlighter, buildMatcher, filterRows, rowsToText, type LineFilter } from '../../lib/logFilter'
 import { lineCount } from '../../lib/logExport'
@@ -81,6 +83,42 @@ export default function TailPane(p: Props) {
   const totalCount = useMemo(() => lineCount(stream.rows), [stream.rows])
 
   const name = (id: string) => stream.sources[id]?.name ?? knownSourceName(id) ?? id.slice(0, 8)
+
+  // JSON sources: detect them, then work out each one's columns. Automatic picks and widths are frozen once there
+  // are enough lines, so columns don't jump around while lines stream in.
+  const stats = useMemo(() => jsonStats(stream.rows), [stream.rows])
+  const autoPicked = useRef<Record<string, string[]>>({})
+  const autoWidths = useRef<Record<string, number>>({})
+  const jsonSources: JsonSourceView[] = []
+  for (const id of sourceIds) {
+    const st = stats[id]
+    if (!isJsonSource(st)) continue
+    if (!autoPicked.current[id] && (st.json >= 50 || stream.sources[id]?.historyDone)) autoPicked.current[id] = autoFields(st)
+    const saved = prefs.json[id]
+    jsonSources.push({
+      id, name: name(id), stats: st,
+      on: saved?.on ?? true,
+      fields: saved?.fields ?? autoPicked.current[id] ?? [],
+      auto: saved?.fields == null,
+    })
+  }
+  const fieldsBySource: Record<string, string[]> = {}
+  for (const s of jsonSources) if (s.on) fieldsBySource[s.id] = s.fields
+  const fieldKeys = [...new Set(jsonSources.filter(s => s.on).flatMap(s => s.fields))]
+  const fieldCols = fieldKeys.map(key => {
+    const w = prefs.fieldWidths[key] ?? (autoWidths.current[key] ??= autoFieldWidth(key, stats))
+    return { key, width: w }
+  })
+  const setJson = (src: string, patch: Partial<{ on: boolean; fields: string[] | undefined }>) => {
+    const cur = jsonSources.find(s => s.id === src)
+    const next = { on: cur?.on ?? true, fields: cur?.auto ? undefined : cur?.fields, ...patch }
+    p.onPrefsChange({ json: { ...prefs.json, [src]: next } })
+  }
+  const toggleField = (src: string, key: string) => {
+    const cur = jsonSources.find(s => s.id === src)
+    if (!cur) return
+    setJson(src, { on: true, fields: cur.fields.includes(key) ? cur.fields.filter(k => k !== key) : [...cur.fields, key] })
+  }
 
   const allNamed = sourceIds.every(id => !!stream.sources[id]?.name)
   const onNamesKnown = useRef(p.onNamesKnown)
@@ -165,6 +203,20 @@ export default function TailPane(p: Props) {
             <span key={id} className="inline-flex h-7 max-w-64 items-center gap-1.5 rounded-control border border-line bg-surface-sunken pl-2 pr-0.5 text-xs">
               <SourceDot name={id} />
               <span className="truncate font-medium text-fg" title={name(id)}>{name(id)}</span>
+              {(() => {
+                const js = jsonSources.find(s => s.id === id)
+                return js && (
+                  <IconButton
+                    size="xs"
+                    label={js.on ? 'JSON shown as columns. Click to show raw JSON' : 'Raw JSON. Click to show as columns'}
+                    active={js.on}
+                    aria-pressed={js.on}
+                    onClick={() => setJson(id, { on: !js.on })}
+                  >
+                    <Braces className="size-3" />
+                  </IconButton>
+                )
+              })()}
               <Tooltip content={st?.message ?? STATE_TEXT[st?.state ?? 'pending']}>
                 <span className={cn('flex items-center gap-1 text-2xs', toneText[statusTone(st?.state)])}>
                   <StateDot state={st?.state ?? 'pending'} />
@@ -276,6 +328,15 @@ export default function TailPane(p: Props) {
               </span>
             }
           />
+          {jsonSources.length > 0 && (
+            <JsonColumnsButton
+              sources={jsonSources}
+              prefs={prefs}
+              onPrefsChange={p.onPrefsChange}
+              onSetOn={(src, on) => setJson(src, { on })}
+              onSetFields={(src, fields) => setJson(src, { on: true, fields })}
+            />
+          )}
           <Popover
             label="Highlight terms"
             width={300}
@@ -320,6 +381,12 @@ export default function TailPane(p: Props) {
         sourceName={name}
         filterRe={matcher.re}
         termRe={termRe}
+        fieldCols={fieldCols}
+        fieldsBySource={fieldsBySource}
+        jsonSourceIds={jsonSources.map(s => s.id)}
+        onToggleField={toggleField}
+        // The raw line holds the value JSON-escaped (quotes, backslashes, unicode), so filter on that form.
+        onFilterValue={v => setFilter({ text: JSON.stringify(v).slice(1, -1), regex: false, invert: false })}
         following={following}
         onFollowingChange={setFollowing}
         waiting={!stream.historyDone && p.mode === 'tail'}
