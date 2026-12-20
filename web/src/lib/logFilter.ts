@@ -1,5 +1,6 @@
 // Client-side filtering, highlighting and export for the live tail view.
 import { parseLevel, type LogLevel } from './parseLevel'
+import { jsonLevel, parseJsonRow } from './jsonLog'
 import type { LineRow, StreamRow } from './useStream'
 
 export interface LineFilter {
@@ -80,7 +81,10 @@ const levels = new WeakMap<LineRow, LogLevel>()
 export function rowLevel(row: LineRow): LogLevel {
   let l = levels.get(row)
   if (!l) {
-    l = parseLevel(row.m) as LogLevel
+    // JSON lines: read the level field itself (also nested ECS log.level and pino numbers), not the raw text.
+    const json = parseJsonRow(row)
+    const fromJson = json && jsonLevel(json)
+    l = parseLevel(fromJson != null ? `"level":"${fromJson}"` : row.m) as LogLevel
     levels.set(row, l)
   }
   return l

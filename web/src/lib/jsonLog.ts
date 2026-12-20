@@ -17,7 +17,7 @@ export interface ParsedJson {
 export const MESSAGE_KEYS = ['msg', 'message', '@message', 'log', 'text', 'event', 'error.message']
 /** Shown in the Time and Level columns already, so never auto-picked as columns. */
 const TIME_KEYS = new Set(['time', 'ts', 'timestamp', '@timestamp', 't', 'date', 'datetime', 'eventtime', 'logtime'])
-const LEVEL_KEYS = new Set(['level', 'lvl', 'severity', 'log_level', 'loglevel', 'levelname', 'level_name', 'severity_text'])
+const LEVEL_KEYS = new Set(['level', 'lvl', 'severity', 'log_level', 'loglevel', 'levelname', 'level_name', 'severity_text', 'log.level', '@level'])
 const MAX_DEPTH = 4
 const MAX_FIELDS = 200
 
@@ -75,6 +75,8 @@ export interface FieldStat {
   example: string
   /** Longest value seen, capped; used for auto widths. */
   maxLen: number
+  /** More than one distinct value seen (constant fields like a schema version make poor columns). */
+  varied: boolean
 }
 
 export interface SourceJsonStats {
@@ -102,7 +104,8 @@ export function jsonStats(rows: StreamRow[]): Record<string, SourceJsonStats> {
     a.json++
     for (const [k, v] of Object.entries(p.fields)) {
       let f = a.fields.get(k)
-      if (!f) a.fields.set(k, (f = { key: k, count: 0, example: v, maxLen: 0 }))
+      if (!f) a.fields.set(k, (f = { key: k, count: 0, example: v, maxLen: 0, varied: false }))
+      else if (!f.varied && f.example !== v) f.varied = true
       f.count++
       f.maxLen = Math.max(f.maxLen, Math.min(v.length, 200))
     }
@@ -120,8 +123,9 @@ export function isJsonSource(s: SourceJsonStats | undefined): boolean {
 }
 
 /**
- * Columns picked when a JSON source has no saved choice: up to 3 fields that most lines carry and that are short
- * enough to read in a column. Time, level and message are left out because they already have their own columns.
+ * Columns picked when a JSON source has no saved choice: up to 3 short, varying fields. Well-known request fields
+ * (status, method, path, duration…) win even when only some lines carry them, since only request lines do; other
+ * fields need to be on most lines. Time, level and message are left out: they have their own columns.
  */
 export function autoFields(s: SourceJsonStats): string[] {
   const rank = (key: string) => {
@@ -131,7 +135,9 @@ export function autoFields(s: SourceJsonStats): string[] {
   return s.fields
     .filter(f => {
       const k = f.key.toLowerCase()
-      return f.count / s.json >= 0.6 && f.maxLen <= 32 && !TIME_KEYS.has(k) && !LEVEL_KEYS.has(k) && !MESSAGE_KEYS.includes(k)
+      if (TIME_KEYS.has(k) || LEVEL_KEYS.has(k) || MESSAGE_KEYS.includes(k) || !f.varied) return false
+      const known = rank(f.key) < PREFERRED.length
+      return known ? f.count / s.json >= 0.2 && f.maxLen <= 48 : f.count / s.json >= 0.6 && f.maxLen <= 24
     })
     .sort((x, y) => rank(x.key) - rank(y.key) || y.count - x.count || x.maxLen - y.maxLen)
     .slice(0, 3)
@@ -141,8 +147,22 @@ export function autoFields(s: SourceJsonStats): string[] {
 /** Fields worth a column when they're there (matched on the last part of the key, so "http.status" counts). */
 const PREFERRED = [
   'status', 'status_code', 'statuscode', 'code', 'method', 'path', 'route', 'url', 'uri',
-  'duration', 'duration_ms', 'latency', 'latency_ms', 'elapsed', 'took', 'component', 'module', 'logger', 'caller',
+  'duration', 'duration_ms', 'latency', 'latency_ms', 'elapsed', 'took', 'responsetime', 'response_time', 'component', 'module', 'logger', 'caller',
 ]
+
+const LEVEL_NUM: [number, string][] = [[50, 'error'], [40, 'warn'], [30, 'info'], [0, 'debug']]
+
+/** The record's level from a level-like field (string, or pino/bunyan number), or undefined. */
+export function jsonLevel(p: ParsedJson): string | undefined {
+  for (const k of ['level', 'log.level', 'severity', 'lvl', 'levelname', 'log_level', 'loglevel', 'severity_text', '@level']) {
+    const v = p.fields[k]
+    if (v == null || v === '') continue
+    const n = Number(v)
+    if (Number.isFinite(n) && /^\d+$/.test(v)) return LEVEL_NUM.find(([min]) => n >= min)![1]
+    return v
+  }
+  return undefined
+}
 
 /** Column width in ch for a field: fits the name and most values, within limits. */
 export const FIELD_WIDTH = { min: 4, max: 60, auto: 32 }
