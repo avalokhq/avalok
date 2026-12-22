@@ -14,8 +14,9 @@ import (
 )
 
 // Products are named containers of sources picked from anywhere. Who may do what:
-//   - administrators create, rename, delete products and choose owner teams;
-//   - members of an owner team edit the display name, description, labels and rules, but a
+//   - administrators create, rename, delete products and choose owner teams and owners;
+//   - Product Owners assigned to a product (directly or through an owner team) assign its
+//     viewers and edit the display name, description, labels and rules, but a
 //     rule they add may only cover sources they are editors of, and label rules are
 //     administrator-only (they can match sources that appear later anywhere);
 //   - everyone else sees a product when they can see at least one of its sources, and only
@@ -32,6 +33,8 @@ type productBody struct {
 	Description *string              `json:"description"`
 	Labels      *model.Labels        `json:"labels"`
 	OwnerTeams  *[]string            `json:"owner_teams"`
+	OwnerUsers  *[]string            `json:"owner_users"`
+	ViewerUsers *[]string            `json:"viewer_users"`
 	Rules       *[]model.ProductRule `json:"rules"`
 }
 
@@ -43,12 +46,22 @@ func productTitleOf(p *model.Product) string {
 }
 
 func canEditProduct(rc *reqCtx, p *model.Product) bool {
-	return rc.admin() || rc.Sub.InTeam(p.OwnerTeams)
+	return rc.Sub.OwnsProduct(p)
+}
+
+// isProductMember reports whether the caller is assigned to the product (owner or viewer).
+func isProductMember(rc *reqCtx, p *model.Product) bool {
+	for _, id := range append(append([]string{}, p.OwnerUsers...), p.ViewerUsers...) {
+		if id == rc.Sub.UserID {
+			return true
+		}
+	}
+	return rc.Sub.InTeam(p.OwnerTeams)
 }
 
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ps, err := s.Store.ListProducts(r.Context(), store.ProductFilter{Q: r.URL.Query().Get("q"),
-		Vis: store.VisibleTo(rc.Sub, model.RoleViewer), Teams: rc.Sub.Teams})
+		Vis: store.VisibleTo(rc.Sub, model.RoleViewer), Teams: rc.Sub.Teams, UserID: rc.Sub.UserID})
 	if err != nil {
 		return err
 	}
@@ -72,8 +85,11 @@ func (s *Server) visibleProduct(ctx context.Context, rc *reqCtx, id string) (*mo
 		return nil, err
 	}
 	p.CanEdit = canEditProduct(rc, p)
-	if !rc.admin() && !p.CanEdit && p.Stats.Sources == 0 {
+	if !rc.admin() && !p.CanEdit && p.Stats.Sources == 0 && !isProductMember(rc, p) {
 		return nil, errNotFound("Product")
+	}
+	if p.People, err = s.Store.UserRefs(ctx, append(append([]string{}, p.OwnerUsers...), p.ViewerUsers...)); err != nil {
+		return nil, err
 	}
 	if !rc.admin() {
 		// Don't reveal names of services and sources the caller can't see.
@@ -125,7 +141,7 @@ func (s *Server) patchProduct(w http.ResponseWriter, r *http.Request, rc *reqCtx
 		return err
 	}
 	if !p.CanEdit {
-		return errForbidden("Only administrators and the product's owner teams can change it.")
+		return errForbidden("Only administrators and the product's owners can change it.")
 	}
 	if err := checkIfMatch(r, p.UpdatedAt); err != nil {
 		return err
@@ -153,7 +169,7 @@ func (s *Server) patchProduct(w http.ResponseWriter, r *http.Request, rc *reqCtx
 		}
 		return err
 	}
-	s.audit(r, rc, model.AuditUpdate, "product", p.ID, p.Name, "success", map[string]any{"previous_name": oldName, "rules": len(p.Rules)})
+	s.audit(r, rc, model.AuditUpdate, "product", p.ID, p.Name, "success", map[string]any{"previous_name": oldName, "rules": len(p.Rules), "owner_users": p.OwnerUsers, "viewer_users": p.ViewerUsers})
 	s.policyChanged() // product policies grant access through the rules
 	updated, err := s.visibleProduct(r.Context(), rc, p.ID)
 	if err != nil {
@@ -271,6 +287,28 @@ func (s *Server) applyProduct(ctx context.Context, rc *reqCtx, p *model.Product,
 			}
 		}
 		p.OwnerTeams = owners
+	}
+	if b.OwnerUsers != nil {
+		if !admin {
+			return errForbidden("Only administrators can choose a product's owners.")
+		}
+		ids, err := s.productPeople(ctx, "owner_users", *b.OwnerUsers, func(u model.UserRef) string {
+			if u.Role != model.GlobalProductOwner && u.Role != model.GlobalAdmin {
+				return (u.Name + " " + u.Email) + " is not a Product Owner. Change their role first."
+			}
+			return ""
+		})
+		if err != nil {
+			return err
+		}
+		p.OwnerUsers = ids
+	}
+	if b.ViewerUsers != nil {
+		ids, err := s.productPeople(ctx, "viewer_users", *b.ViewerUsers, func(model.UserRef) string { return "" })
+		if err != nil {
+			return err
+		}
+		p.ViewerUsers = ids
 	}
 	if b.Rules != nil {
 		rules, err := s.validateRules(ctx, rc, *b.Rules, prev)
@@ -468,4 +506,37 @@ func (s *Server) groupIn(ctx context.Context, f store.ServiceFilter, in, notIn *
 		g.Children = children
 	}
 	return g, nil
+}
+
+// productPeople validates user ids for owner_users / viewer_users (deduplicated, existing,
+// enabled, and accepted by check).
+func (s *Server) productPeople(ctx context.Context, field string, ids []string, check func(model.UserRef) string) ([]string, error) {
+	if len(ids) > 1000 {
+		return nil, errInvalid(field, "Assign at most 1000 people.")
+	}
+	refs, err := s.Store.UserRefs(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	byID := map[string]model.UserRef{}
+	for _, r := range refs {
+		byID[r.ID] = r
+	}
+	seen := map[string]bool{}
+	out := []string{}
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		u, ok := byID[id]
+		if !ok {
+			return nil, errInvalid(field, "One of the people no longer exists. Reload and pick again.")
+		}
+		if msg := check(u); msg != "" {
+			return nil, errInvalid(field, strings.TrimSpace(msg))
+		}
+		out = append(out, id)
+	}
+	return out, nil
 }

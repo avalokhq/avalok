@@ -238,19 +238,146 @@ const (
 	IdPLocal IdentityProviderKind = "local"
 )
 
-// User is created just-in-time on first SSO login (or by the bootstrap for the local admin).
+// User is created by an administrator (local users), just-in-time on first SSO login, or by
+// the bootstrap for the built-in admin.
 type User struct {
-	ID           string               `json:"id"`
-	Email        string               `json:"email"`
-	Name         string               `json:"name"`
-	Provider     string               `json:"provider"` // auth provider id
+	ID    string `json:"id"`
+	Email string `json:"email"`
+	Name  string `json:"name"`
+	// Provider/ProviderKind is how the account was created ("local" for local users). Every
+	// way the user can sign in is listed in Identities.
+	Provider     string               `json:"provider"`
 	ProviderKind IdentityProviderKind `json:"provider_kind"`
 	Subject      string               `json:"-"`
 	Groups       []string             `json:"groups"`
-	IsAdmin      bool                 `json:"is_admin"`
-	Disabled     bool                 `json:"disabled"`
-	CreatedAt    time.Time            `json:"created_at"`
+	Role         GlobalRole           `json:"role"`
+	// RoleFromIdP: the role came from role_groups / admin_emails and follows the IdP.
+	RoleFromIdP bool `json:"role_from_idp"`
+	// IsAdmin is Role == admin (kept for API clients).
+	IsAdmin     bool       `json:"is_admin"`
+	Disabled    bool       `json:"disabled"`
+	CreatedBy   string     `json:"created_by,omitempty"`
+	CreatedAt   time.Time  `json:"created_at"`
+	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
+
+	// Local sign-in state (computed).
+	Username    string     `json:"username,omitempty"`
+	HasPassword bool       `json:"has_password"`
+	Pending     bool       `json:"pending"` // invited, has not set a password yet
+	LockedUntil *time.Time `json:"locked_until,omitempty"`
+	MFAEnabled  bool       `json:"mfa_enabled"`
+
+	// SSOProviders lists the providers the user can sign in with (ids).
+	SSOProviders []string `json:"sso_providers"`
+
+	// Identities and IdentityClaims are filled in on single-user reads.
+	Identities     []UserIdentity  `json:"identities,omitempty"`
+	IdentityClaims []IdentityClaim `json:"identity_claims,omitempty"`
+}
+
+// IdentityClaim is an admin's note that a user is Email at Provider: their next SSO sign-in with
+// that email is linked to them.
+type IdentityClaim struct {
+	Provider  string    `json:"provider"`
+	Email     string    `json:"email"`
+	CreatedBy string    `json:"created_by,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// UserRef is the public face of a user (pickers, product people).
+type UserRef struct {
+	ID       string     `json:"id"`
+	Email    string     `json:"email"`
+	Name     string     `json:"name"`
+	Role     GlobalRole `json:"role"`
+	Disabled bool       `json:"disabled,omitempty"`
+}
+
+// UserIdentity is one SSO sign-in linked to a user.
+type UserIdentity struct {
+	Provider     string               `json:"provider"`
+	ProviderKind IdentityProviderKind `json:"provider_kind"`
+	Email        string               `json:"email"`
+	LinkedAt     time.Time            `json:"linked_at"`
 	LastLoginAt  *time.Time           `json:"last_login_at,omitempty"`
+}
+
+// GlobalRole is a user's built-in role. It decides what the user may do outside of sources
+// (the Admin area, products) and caps what team policies can grant on sources.
+type GlobalRole string
+
+const (
+	// GlobalAdmin can do everything.
+	GlobalAdmin GlobalRole = "admin"
+	// GlobalAuditor reads every source's logs and the Admin area (users, teams, audit log,
+	// diagnostics) but changes nothing.
+	GlobalAuditor GlobalRole = "auditor"
+	// GlobalProductOwner has operator access to the products assigned to them, edits those
+	// products and assigns Observers to them.
+	GlobalProductOwner GlobalRole = "product_owner"
+	// GlobalObserver sees only the logs assigned to them (viewer at most).
+	GlobalObserver GlobalRole = "observer"
+)
+
+// GlobalRoles lists the built-in roles, most privileged first.
+var GlobalRoles = []GlobalRole{GlobalAdmin, GlobalAuditor, GlobalProductOwner, GlobalObserver}
+
+// GlobalRoleRank orders built-in roles by privilege (0 for unknown roles).
+func GlobalRoleRank(r GlobalRole) int {
+	switch r {
+	case GlobalObserver:
+		return 1
+	case GlobalProductOwner:
+		return 2
+	case GlobalAuditor:
+		return 3
+	case GlobalAdmin:
+		return 4
+	}
+	return 0
+}
+
+// ValidGlobalRole reports whether r is a built-in role.
+func ValidGlobalRole(r GlobalRole) bool {
+	for _, x := range GlobalRoles {
+		if x == r {
+			return true
+		}
+	}
+	return false
+}
+
+// SecuritySettings are the UI-editable sign-in policies (stored in the settings table).
+type SecuritySettings struct {
+	// AdminRegistration "blocked" (default): no new account can start out as Admin; only an
+	// existing admin can promote an active user. "allowed": invites and IdP groups may grant it.
+	AdminRegistration string `json:"admin_registration"`
+	// RequireMFARoles: local users with these roles must set up an authenticator app.
+	RequireMFARoles []GlobalRole `json:"require_mfa_roles"`
+	// LinkByEmail links an SSO sign-in to an existing user with the same email (default on).
+	LinkByEmail *bool `json:"link_by_email,omitempty"`
+}
+
+// AdminRegistrationBlocked reports whether new accounts may not start out as admin.
+func (s SecuritySettings) AdminRegistrationBlocked() bool { return s.AdminRegistration != "allowed" }
+
+// LinkByEmailEnabled reports whether SSO logins are linked to users by email.
+func (s SecuritySettings) LinkByEmailEnabled() bool { return s.LinkByEmail == nil || *s.LinkByEmail }
+
+// MFARequired reports whether role must use a second factor.
+func (s SecuritySettings) MFARequired(role GlobalRole) bool {
+	for _, r := range s.RequireMFARoles {
+		if r == role {
+			return true
+		}
+	}
+	return false
+}
+
+// DefaultSecuritySettings are used until an admin saves the security settings. Two-factor is
+// opt-in: nobody is forced to set it up until an admin picks roles in Admin → Settings.
+func DefaultSecuritySettings() SecuritySettings {
+	return SecuritySettings{AdminRegistration: "blocked", RequireMFARoles: []GlobalRole{}}
 }
 
 // Session is a server-side login session referenced by an opaque cookie.
@@ -308,7 +435,7 @@ type Team struct {
 	Name        string    `json:"name"`
 	Description string    `json:"description,omitempty"`
 	IdPGroups   []string  `json:"idp_groups"`
-	Members     []string  `json:"members,omitempty"` // user ids added directly (break-glass / testing)
+	Members     []string  `json:"members,omitempty"` // user ids added directly
 	Policies    []Policy  `json:"policies"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
@@ -372,24 +499,34 @@ type AuditEvent struct {
 
 // Audit actions.
 const (
-	AuditLogin         = "auth.login"
-	AuditLoginFailed   = "auth.login_failed"
-	AuditLogout        = "auth.logout"
-	AuditBreakGlass    = "auth.break_glass"
-	AuditStreamOpen    = "stream.open"
-	AuditStreamClose   = "stream.close"
-	AuditFileRead      = "file.read"
-	AuditFileDownload  = "file.download"
-	AuditFileSearch    = "file.search"
-	AuditCreate        = "config.create"
-	AuditUpdate        = "config.update"
-	AuditDelete        = "config.delete"
-	AuditAgentEnroll   = "agent.enroll"
-	AuditAgentRevoke   = "agent.revoke"
-	AuditTokenCreate   = "token.create"
-	AuditTokenRevoke   = "token.revoke"
-	AuditSessionRevoke = "session.revoke"
-	AuditSupportBundle = "system.support_bundle"
+	AuditLogin          = "auth.login"
+	AuditLoginFailed    = "auth.login_failed"
+	AuditLogout         = "auth.logout"
+	AuditBreakGlass     = "auth.break_glass"
+	AuditStreamOpen     = "stream.open"
+	AuditStreamClose    = "stream.close"
+	AuditFileRead       = "file.read"
+	AuditFileDownload   = "file.download"
+	AuditFileSearch     = "file.search"
+	AuditCreate         = "config.create"
+	AuditUpdate         = "config.update"
+	AuditDelete         = "config.delete"
+	AuditAgentEnroll    = "agent.enroll"
+	AuditAgentRevoke    = "agent.revoke"
+	AuditTokenCreate    = "token.create"
+	AuditTokenRevoke    = "token.revoke"
+	AuditSessionRevoke  = "session.revoke"
+	AuditSupportBundle  = "system.support_bundle"
+	AuditUserInvite     = "user.invite"
+	AuditUserActivate   = "user.activate"
+	AuditPasswordReset  = "user.password_reset"
+	AuditIdentityLink   = "user.identity_link"
+	AuditPasswordAdd    = "user.password_add"
+	AuditPasswordRemove = "user.password_remove"
+	AuditIdentityClaim  = "user.identity_claim"
+	AuditMFAEnable      = "auth.mfa_enable"
+	AuditMFADisable     = "auth.mfa_disable"
+	AuditMFAFailed      = "auth.mfa_failed"
 )
 
 // Page is a cursor-paginated list response.

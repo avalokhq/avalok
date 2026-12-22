@@ -12,7 +12,7 @@ An API token lets a script call the Avalok API as you, without a browser. Tokens
 {{% alert context="info" %}}
 **What you'll need**
 
-- An Avalok account (SSO or the local admin).
+- An Avalok account (SSO or local).
 - A place to keep the token safely, such as your CI system's secret store.
 {{% /alert %}}
 

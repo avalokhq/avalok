@@ -48,7 +48,8 @@ export default function RoleTable({ className }: { className?: string }) {
       <ul className={cn('mt-3 space-y-1 text-xs text-fg-muted')}>
         <li>Every right applies only to the sources the policy's selector matches. Editors can only create sources and services whose labels match it.</li>
         <li>If several policies match a source, the highest role wins.</li>
-        <li><span className="font-medium text-fg-secondary">Admin</span> is global (every source plus this Admin area) and is set per user, under Users, or with <code className="font-mono">admin_groups</code> in Helm.</li>
+        <li>Each user's built-in role caps what a policy can give them: Observers stay viewers, Product Owners reach at most editor.</li>
+        <li><span className="font-medium text-fg-secondary">Admin</span> and <span className="font-medium text-fg-secondary">Auditor</span> are global (every source) and are set per user, under Users, or with <code className="font-mono">admin_groups</code> / <code className="font-mono">auditor_groups</code> in Helm.</li>
       </ul>
     </div>
   )

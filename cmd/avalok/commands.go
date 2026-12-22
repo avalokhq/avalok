@@ -15,6 +15,7 @@ import (
 	"github.com/avalokhq/avalok/internal/app"
 	"github.com/avalokhq/avalok/internal/authn"
 	"github.com/avalokhq/avalok/internal/secrets"
+	"github.com/avalokhq/avalok/internal/store"
 )
 
 func asErr[T any](err error, target *T) bool { return errors.As(err, target) }
@@ -90,6 +91,7 @@ func adminCmd() *cobra.Command {
 	c := &cobra.Command{Use: "admin", Short: "Emergency administration"}
 
 	var password string
+	var resetMFA bool
 	reset := &cobra.Command{
 		Use:   "reset-password",
 		Short: `Reset the built-in "admin" password and re-enable local sign-in for it`,
@@ -121,12 +123,19 @@ Local sign-in must also be enabled (AVALOK_AUTH_LOCAL=true, the default).`,
 			if err := app.WaitMigrated(ctx, st, cliLogger(), 0); err != nil {
 				return err
 			}
-			pw, err := authn.New(cfg, st, box, cliLogger()).ResetLocalAdmin(ctx, password)
+			svc := authn.New(cfg, st, box, cliLogger())
+			pw, err := svc.ResetLocalAdmin(ctx, password)
 			if err != nil {
 				return err
 			}
 			out := cmd.OutOrStdout()
 			fmt.Fprintln(out, `The "admin" password was reset.`)
+			if resetMFA {
+				if _, err := svc.ResetMFAByUsername(ctx, authn.LocalAdminUsername); err != nil {
+					return err
+				}
+				fmt.Fprintln(out, "Two-factor authentication was turned off; set it up again after signing in.")
+			}
 			if password == "" {
 				fmt.Fprintf(out, "\n  New password: %s\n\nYou will be asked to change it after signing in.\n", pw)
 			}
@@ -137,6 +146,42 @@ Local sign-in must also be enabled (AVALOK_AUTH_LOCAL=true, the default).`,
 		},
 	}
 	reset.Flags().StringVar(&password, "password", "", "use this password instead of a random one (at least 12 characters)")
+	reset.Flags().BoolVar(&resetMFA, "reset-mfa", false, "also turn off two-factor authentication (lost authenticator device)")
+
+	resetMFACmd := &cobra.Command{
+		Use:   "reset-mfa <username-or-email>",
+		Short: "Turn off two-factor authentication for a local user who lost their device",
+		Long: `Turns off two-factor authentication for a local user and clears their lockout, so they can
+sign in with their password and set up a new authenticator. Admins can also do this in
+Admin → Users; use this command when no admin can sign in.
+
+  Kubernetes: kubectl -n avalok exec deploy/avalok -- /avalok admin reset-mfa admin`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := loadConfig()
+			if err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			st, box, err := app.Open(ctx, cfg, cliLogger())
+			if err != nil {
+				return err
+			}
+			defer st.Close()
+			if err := app.WaitMigrated(ctx, st, cliLogger(), 0); err != nil {
+				return err
+			}
+			u, err := authn.New(cfg, st, box, cliLogger()).ResetMFAByUsername(ctx, args[0])
+			if errors.Is(err, store.ErrNotFound) {
+				return fmt.Errorf("no local user %q (use the username or email of a local account)", args[0])
+			} else if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "Two-factor authentication is off for %s. They can sign in with their password and set it up again.\n", u.Email)
+			return nil
+		},
+	}
 
 	rotate := &cobra.Command{
 		Use:   "rotate-kek",
@@ -171,7 +216,7 @@ Local sign-in must also be enabled (AVALOK_AUTH_LOCAL=true, the default).`,
 			return nil
 		},
 	}
-	c.AddCommand(reset, rotate, genKeyCmd())
+	c.AddCommand(reset, resetMFACmd, rotate, genKeyCmd())
 	return c
 }
 
@@ -186,4 +231,3 @@ func genKeyCmd() *cobra.Command {
 		},
 	}
 }
-

@@ -6,6 +6,10 @@ import type {
   EnrollmentToken, EnrollmentTokenCreated, ExploreItem, FileList, FilePage, KindSchema,
   Me, Page, Product, ProductInput, ProductRule, SearchRequest, SearchResult, Selector, Service, ServiceGroup, Session, Settings, Source, Status, Team,
   TestStep, User, UserAccess, VersionInfo,
+  BulkResult, GlobalRole, LoginResult, MFASetup, MySecurity, NewUserInput, OneTimeCredential, PasswordLinkInfo,
+  RoleInfo, SecuritySettings, UserDetail, UserRef,
+  SignInSummary,
+  UserKindFilter,
 } from './types'
 
 export class ApiError extends Error {
@@ -231,13 +235,32 @@ export const api = {
   version: () => get<VersionInfo>(`${V1}/version`),
   authOptions: () => request<AuthOptions>('GET', `${V1}/auth/options`, { noAuthRedirect: true }),
   localLogin: (username: string, password: string) =>
-    request<{ user: User }>('POST', `${V1}/auth/local/login`, { body: { username, password }, noAuthRedirect: true }),
+    request<LoginResult>('POST', `${V1}/auth/local/login`, { body: { username, password }, noAuthRedirect: true }),
+  loginMFA: (mfaToken: string, code: string) =>
+    request<LoginResult>('POST', `${V1}/auth/local/mfa`, { body: { mfa_token: mfaToken, code }, noAuthRedirect: true }),
+  loginMFASetup: (mfaToken: string) =>
+    request<MFASetup>('POST', `${V1}/auth/local/mfa-setup`, { body: { mfa_token: mfaToken }, noAuthRedirect: true }),
+  loginMFASetupConfirm: (mfaToken: string, code: string) =>
+    request<LoginResult>('POST', `${V1}/auth/local/mfa-setup/confirm`, { body: { mfa_token: mfaToken, code }, noAuthRedirect: true }),
+  passwordLink: (token: string) =>
+    request<PasswordLinkInfo>('GET', `${V1}/auth/password-links/${enc(token)}`, { noAuthRedirect: true }),
+  usePasswordLink: (token: string, password: string) =>
+    request<LoginResult>('POST', `${V1}/auth/password-links/${enc(token)}`, { body: { password }, noAuthRedirect: true }),
   ssoLoginURL: (providerId: string, returnTo?: string) => `/auth/sso/${enc(providerId)}/login${buildQuery({ return_to: returnTo })}`,
 
   // Session
   me: () => request<Me>('GET', `${V1}/me`, { noAuthRedirect: true }),
   logout: () => request<void>('POST', `${V1}/auth/logout`, { noAuthRedirect: true }),
   changePassword: (current: string, next: string) => put<void>(`${V1}/me/password`, { current, new: next }),
+  mySecurity: () => get<MySecurity>(`${V1}/me/security`),
+  startMFASetup: () => post<MFASetup>(`${V1}/me/mfa/setup`, {}),
+  confirmMFASetup: (code: string) => post<{ recovery_codes: string[] }>(`${V1}/me/mfa/confirm`, { code }),
+  disableMFA: (body: { password?: string; code?: string }) => post<void>(`${V1}/me/mfa/disable`, body),
+  regenerateRecoveryCodes: (body: { password?: string; code?: string }) =>
+    post<{ recovery_codes: string[] }>(`${V1}/me/mfa/recovery-codes`, body),
+  linkIdentity: (body: { provider: string; password?: string; code?: string }) =>
+    post<{ redirect: string }>(`${V1}/me/identities/link`, body),
+  unlinkMyIdentity: (provider: string) => del(`${V1}/me/identities/${enc(provider)}`),
   listTokens: () => get<APIToken[]>(`${V1}/me/tokens`),
   createToken: (name: string, expires_in_days?: number) =>
     post<{ token: APIToken; plaintext: string }>(`${V1}/me/tokens`, { name, expires_in_days }),
@@ -306,8 +329,32 @@ export const api = {
   deleteEnrollmentToken: (id: string) => del(`${V1}/enrollment-tokens/${enc(id)}`),
 
   // Admin: users and access
-  listUsers: (p: ListParams & { q?: string; disabled?: boolean } = {}) => get<Page<User>>(`${V1}/users`, { ...p }),
-  updateUser: (id: string, body: { disabled?: boolean; is_admin?: boolean }) => patch<User>(`${V1}/users/${enc(id)}`, body),
+  listUsers: (p: ListParams & { q?: string; disabled?: boolean; role?: GlobalRole; kind?: UserKindFilter; status?: 'pending' | 'locked' } = {}) =>
+    get<Page<User>>(`${V1}/users`, { ...p }),
+  getUser: (id: string) => get<UserDetail>(`${V1}/users/${enc(id)}`),
+  createUser: (body: NewUserInput) => post<OneTimeCredential>(`${V1}/users`, body),
+  bulkCreateUsers: (users: NewUserInput[], mode: NewUserInput['mode']) => post<BulkResult>(`${V1}/users/bulk`, { users, mode }),
+  lookupUsers: (q: string) => get<{ items: UserRef[] }>(`${V1}/users/lookup`, { q }),
+  updateUser: (id: string, body: { disabled?: boolean; role?: GlobalRole; name?: string; email?: string; team_ids?: string[] }) =>
+    patch<UserDetail>(`${V1}/users/${enc(id)}`, body),
+  reinviteUser: (id: string) => post<OneTimeCredential>(`${V1}/users/${enc(id)}/invite`, {}),
+  revokeInvite: (id: string) => del(`${V1}/users/${enc(id)}/invite`),
+  resetUserPassword: (id: string, mode: 'link' | 'temporary') => post<OneTimeCredential>(`${V1}/users/${enc(id)}/reset-password`, { mode }),
+  unlockUser: (id: string) => post<UserDetail>(`${V1}/users/${enc(id)}/unlock`, {}),
+  resetUserMFA: (id: string) => request<UserDetail>('DELETE', `${V1}/users/${enc(id)}/mfa`),
+  unlinkUserIdentity: (id: string, provider: string) => request<UserDetail>('DELETE', `${V1}/users/${enc(id)}/identities/${enc(provider)}`),
+  /** Link SSO by hand: `subject` (the IdP's user ID) links now, `email` links at their next sign-in. */
+  addUserIdentity: (id: string, body: { provider: string; email?: string; subject?: string }) =>
+    post<UserDetail>(`${V1}/users/${enc(id)}/identities`, body),
+  deleteIdentityClaim: (id: string, provider: string) => request<UserDetail>('DELETE', `${V1}/users/${enc(id)}/identity-claims/${enc(provider)}`),
+  addUserPassword: (id: string, mode: 'invite' | 'temporary') => post<OneTimeCredential>(`${V1}/users/${enc(id)}/password`, { mode }),
+  removeUserPassword: (id: string) => request<UserDetail>('DELETE', `${V1}/users/${enc(id)}/password`),
+  signInSummary: (withoutProviders?: string[]) =>
+    get<SignInSummary>(`${V1}/users/sign-in-summary`, { without: withoutProviders?.length ? withoutProviders.join(',') : undefined }),
+  addGroupMembersToTeam: (id: string) => post<{ added: number; team: Team }>(`${V1}/teams/${enc(id)}/add-group-members`, {}),
+  listRoles: () => get<{ items: RoleInfo[]; admin_registration: SecuritySettings['admin_registration'] }>(`${V1}/roles`),
+  getSecuritySettings: () => get<SecuritySettings>(`${V1}/settings/security`),
+  updateSecuritySettings: (body: Partial<SecuritySettings>) => put<SecuritySettings>(`${V1}/settings/security`, body),
   deleteUser: (id: string) => del(`${V1}/users/${enc(id)}`),
   userAccess: (id: string) => get<UserAccess>(`${V1}/users/${enc(id)}/access`),
   userSessions: (id: string) => get<Session[]>(`${V1}/users/${enc(id)}/sessions`),

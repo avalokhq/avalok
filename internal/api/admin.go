@@ -27,15 +27,6 @@ import (
 
 // ---- users ----
 
-func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
-	page, err := s.Store.ListUsers(r.Context(), store.UserFilter{Q: r.URL.Query().Get("q"), Admin: queryBool(r, "admin"),
-		Disabled: queryBool(r, "disabled")}, pageReq(r))
-	if err != nil {
-		return err
-	}
-	return ok(w, page)
-}
-
 func (s *Server) userByID(ctx context.Context, id string) (*model.User, error) {
 	u, err := s.Store.GetUser(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -66,43 +57,6 @@ func (s *Server) userChanged(id string) {
 	if s.Broker != nil {
 		_ = s.Broker.Publish(broker.EventUserChanged, []byte(`{"id":"`+id+`"}`))
 	}
-}
-
-func (s *Server) patchUser(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	u, err := s.userByID(r.Context(), r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	var body struct {
-		Disabled *bool `json:"disabled"`
-		IsAdmin  *bool `json:"is_admin"`
-	}
-	if err := decode(r, &body); err != nil {
-		return err
-	}
-	isAdmin, disabled := u.IsAdmin, u.Disabled
-	if body.IsAdmin != nil {
-		isAdmin = *body.IsAdmin
-	}
-	if body.Disabled != nil {
-		disabled = *body.Disabled
-	}
-	if u.ID == rc.P.User.ID && (disabled || !isAdmin) {
-		return errForbidden("You cannot disable yourself or remove your own administrator role.").
-			withHint("Ask another administrator to do it.")
-	}
-	if (!isAdmin || disabled) && u.IsAdmin {
-		if err := s.keepAnAdmin(r.Context(), u); err != nil {
-			return err
-		}
-	}
-	out, err := s.Store.UpdateUser(r.Context(), u.ID, isAdmin, disabled)
-	if err != nil {
-		return err
-	}
-	s.audit(r, rc, model.AuditUpdate, "user", u.ID, u.Email, "success", map[string]any{"is_admin": isAdmin, "disabled": disabled})
-	s.userChanged(u.ID)
-	return ok(w, out)
 }
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
@@ -169,7 +123,7 @@ func (s *Server) userAccess(w http.ResponseWriter, r *http.Request, _ *reqCtx) e
 	if sample == nil {
 		sample = []model.Source{}
 	}
-	return ok(w, map[string]any{"admin": sub.Admin, "teams": sub.TeamsSummary(), "policies": policies,
+	return ok(w, map[string]any{"admin": sub.Admin, "role": u.Role, "teams": sub.TeamsSummary(), "policies": policies,
 		"source_count": count, "sample": sample})
 }
 
@@ -280,6 +234,9 @@ func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request, rc *reqCtx, id
 		return err
 	}
 	if err := s.checkPolicyProducts(r.Context(), &t); err != nil {
+		return err
+	}
+	if err := s.checkTeamMembers(r.Context(), &t); err != nil {
 		return err
 	}
 	if id != "" {
@@ -940,7 +897,6 @@ func redactLine(l string) string { return tokenRe.ReplaceAllString(l, "${1}<reda
 
 // ---- export ----
 
-
 func (s *Server) export(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	ctx := r.Context()
 	doc := map[string]any{"version": "avalok/v2", "exported_at": time.Now().UTC().Format(time.RFC3339)}
@@ -1045,4 +1001,25 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, rc *reqCtx) erro
 	enc := yaml.NewEncoder(w)
 	enc.SetIndent(2)
 	return enc.Encode(generic)
+}
+
+// addGroupMembers copies the people a team's IdP groups match today into its direct members.
+func (s *Server) addGroupMembers(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+	t, err := s.Store.GetTeam(r.Context(), r.PathValue("id"))
+	if errors.Is(err, store.ErrNotFound) {
+		return errNotFound("Team")
+	} else if err != nil {
+		return err
+	}
+	n, err := s.Store.AddGroupMembersAsDirect(r.Context(), t.ID)
+	if err != nil {
+		return err
+	}
+	s.audit(r, rc, model.AuditUpdate, "team", t.ID, t.Name, "success", map[string]any{"group_members_added": n})
+	s.policyChanged()
+	t, err = s.Store.GetTeam(r.Context(), t.ID)
+	if err != nil {
+		return err
+	}
+	return ok(w, map[string]any{"added": n, "team": t})
 }

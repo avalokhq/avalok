@@ -81,7 +81,7 @@ All flags are listed in [Install with Docker]({{< relref "/docs/install/docker" 
 2. Sign in with username `admin` and the password from the script output.
 3. Avalok opens the **Catalog**. It is empty, because nothing is connected yet.
 
-Lost the password? Run `docker compose exec avalok /avalok admin reset-password` in the install folder. See [Local admin and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}).
+Lost the password? Run `docker compose exec avalok /avalok admin reset-password` in the install folder. See [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}).
 
 ## Step 3: Connect something to tail
 

@@ -18,13 +18,14 @@ import { useCapabilities, useSession } from '../../lib/session'
 import { formatDateTime } from '../../lib/format'
 import { productTitle } from '../../lib/products'
 import type { Product, ProductInput } from '../../lib/types'
+import PeoplePanel from './PeoplePanel'
 
 interface Props {
   product: Product
   save: (body: ProductInput) => Promise<void>
 }
 
-/** A product's details, owners and (for administrators) rename and delete. */
+/** A product's details, owners, people and (for administrators) rename and delete. */
 export default function AboutPanel({ product, save }: Props) {
   const caps = useCapabilities()
   const { me } = useSession()
@@ -57,6 +58,7 @@ export default function AboutPanel({ product, save }: Props) {
 
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div className="space-y-6">
       <div className="rounded-card border border-line bg-surface p-5 shadow-sm">
         {editing ? (
           <ProductEditor product={product} save={save} onDone={() => setEditing(false)} />
@@ -84,6 +86,8 @@ export default function AboutPanel({ product, save }: Props) {
             </dl>
           </>
         )}
+      </div>
+      <PeoplePanel key={product.updated_at} product={product} save={save} />
       </div>
 
       <aside className="space-y-4">
@@ -168,7 +172,7 @@ function ProductEditor({ product, save, onDone }: { product: Product; save: (b: 
         <LabelEditor value={labels} onChange={setLabels} known={known.data?.keys} />
       </FormField>
       {caps.admin && (
-        <FormField label="Owner teams" help="Members of these teams can change what's in the product, but only add sources they're editors of." error={fe.owner_teams}>
+        <FormField label="Owner teams" help="Product Owners in these teams can change what's in the product (only sources they're editors of) and choose its viewers. Add individual Product Owners under People." error={fe.owner_teams}>
           {teams.error != null && !teams.data && <ErrorAlert error={teams.error} onRetry={teams.refetch} title="Couldn't load teams" />}
           {teams.loading && <Skeleton.Line width="w-48" />}
           {teams.data && (itemsOf(teams.data).length === 0

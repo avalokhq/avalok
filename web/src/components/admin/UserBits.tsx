@@ -32,6 +32,18 @@ export function UserIdentity({ user }: { user: Pick<User, 'name' | 'email'> }) {
 }
 
 /** How the user signs in: "Local", or "OIDC · okta". */
+/** Every way a user can sign in: password (or a pending invite) and their SSO providers. */
+export function SignInMethods({ user }: { user: Pick<User, 'username' | 'has_password' | 'pending' | 'sso_providers'> }) {
+  const sso = user.sso_providers ?? []
+  if (!user.username && sso.length === 0) return <span className="text-xs text-fg-faint">None</span>
+  return (
+    <span className="flex flex-wrap items-center gap-1">
+      {user.username && <Badge tone="neutral">{user.pending ? 'Password (invited)' : 'Password'}</Badge>}
+      {sso.map(p => <Badge key={p} tone="info"><span className="font-mono">{p}</span></Badge>)}
+    </span>
+  )
+}
+
 export function SignInBadge({ user }: { user: Pick<User, 'provider' | 'provider_kind'> }) {
   const kind = PROVIDER_KIND_LABEL[user.provider_kind] ?? user.provider_kind
   return (

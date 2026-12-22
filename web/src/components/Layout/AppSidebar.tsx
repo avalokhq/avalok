@@ -31,7 +31,7 @@ export default function AppSidebar() {
   ]
   const manage: NavItem[] = []
   if (caps.canManageFleet) manage.push({ to: '/fleet', label: 'Fleet', icon: Server })
-  if (caps.admin) manage.push({ to: '/admin', label: 'Admin', icon: Shield })
+  if (caps.adminArea) manage.push({ to: '/admin', label: 'Admin', icon: Shield })
 
   function toggleCollapse() {
     const next = !collapsed

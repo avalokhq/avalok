@@ -28,7 +28,7 @@ This is the contract between the server (`internal/api`), the web UI (`web/`) an
 | GET | `/healthz` | `200 ok` when the process is up (for compose/podman healthchecks) |
 | GET | `/api/v1/version` | `{ "version": "2.0.0", "commit": "abc", "built_at": "..." }` |
 | GET | `/api/v1/auth/options` | `{ "local": true, "providers": [{ "id": "okta", "kind": "oidc", "display_name": "Okta" }], "banner": "optional login banner" }` |
-| POST | `/api/v1/auth/local/login` | Body `{ "username": "admin", "password": "..." }` → `200 { "user": User }` and sets the cookie. Answers `401` on bad credentials and `429` when locked out. |
+| POST | `/api/v1/auth/local/login` | Body `{ "username": "<username or email>", "password": "..." }` → `200 { "step": "", "user": User }` and sets the cookie, or `{ "step": "mfa" | "mfa_setup", "mfa_token" }` for the second factor (`/auth/local/mfa`, `/auth/local/mfa-setup[/confirm]`). Answers `401` on bad credentials and `429` when locked out. |
 | GET | `/auth/sso/{providerID}/login?return_to=/path` | 302 to the IdP |
 | GET | `/auth/sso/{providerID}/callback` | OIDC callback → 302 to `return_to` |
 | POST | `/auth/sso/{providerID}/acs` | SAML assertion consumer → 302 |
@@ -45,7 +45,7 @@ SSO failures redirect to `/login?error=<code>&message=<text>`. Codes: `sso_faile
 |---|---|---|
 | GET | `/api/v1/me` | `{ "user": User, "teams": [{id,name,role}], "permissions": Permissions }` |
 | POST | `/api/v1/auth/logout` | 204 |
-| PUT | `/api/v1/me/password` | Local admin only. Body `{ "current": "...", "new": "..." }` |
+| PUT | `/api/v1/me/password` | Local users only. Body `{ "current": "...", "new": "..." }` |
 | GET | `/api/v1/me/tokens` | Lists the user's `APIToken`s |
 | POST | `/api/v1/me/tokens` | Body `{ "name", "expires_in_days" }` → `{ "token": APIToken, "plaintext": "avk_..." }`. The plaintext is shown once. |
 | DELETE | `/api/v1/me/tokens/{id}` | 204 |
@@ -98,7 +98,7 @@ A product is a named container of sources from anywhere. Membership is computed 
 | GET | `/api/v1/products` | `?q=`. `{ items: Product[], total }` with `stats { sources, services, kinds, health }` over visible sources; rules omitted. Admins see all; others see products with a visible member or owned by one of their teams. |
 | POST | `/api/v1/products` | Admin. `{ name, display_name?, description?, labels?, owner_teams?, rules? }` |
 | GET | `/api/v1/products/{id}` | Product with `rules` (`matches`, `target_name`; names hidden from non-admins when they can't see the target), `stats`, `can_edit`. 404 when not visible. |
-| PATCH | `/api/v1/products/{id}` | Admin or owner-team member. `rules` replaces all rules. Rename and `owner_teams`: admin only. Owners: new rules must not match any source they aren't editor of (`CountOutside`), and `labels` rules are admin only. `If-Match` supported. Clears the subject cache (product policies). |
+| PATCH | `/api/v1/products/{id}` | Admin or Product Owner of it (`owner_users`, or a Product Owner in `owner_teams`). `rules` replaces all rules. Rename, `owner_teams` and `owner_users`: admin only; owners may change `viewer_users`. Owners: new rules must not match any source they aren't editor of (`CountOutside`), and `labels` rules are admin only. `If-Match` supported. Clears the subject cache (product policies). |
 | DELETE | `/api/v1/products/{id}` | Admin. Cascades to rules and to access policies with this `product_id`. |
 | POST | `/api/v1/products/preview` | `{ rules }` → `{ count, sample }` over the caller's visible sources. |
 
@@ -173,18 +173,24 @@ One socket per browser tab carries many subscriptions. Frames are JSON text mess
 
 Access is re-checked every 30s and whenever policies change. Revoked subscriptions receive `closed` with `access_revoked`.
 
-## Administration (admin only)
+## Administration (admin; reads also for auditors via `authz` permissions)
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/v1/users` | `?q=`, `?disabled=`. Returns `Page<User>` |
-| PATCH | `/api/v1/users/{id}` | `{ disabled?, is_admin? }` (`is_admin` is ignored when admin comes from `admin_groups`) |
+| GET | `/api/v1/users` | `?q=`, `?disabled=`, `?role=`, `?kind=password\|sso\|password_only\|sso_only`, `?status=pending\|locked`. Returns `Page<User>` |
+| POST | `/api/v1/users`, `/api/v1/users/bulk` | Create local users (invite link or temporary password). See docs/content/docs/api/rest.md for invites, resets, unlock, 2FA reset and identities. |
+| PATCH | `/api/v1/users/{id}` | `{ role?, disabled?, team_ids?, name?, email? }`. Promotion to admin is checked against `settings/security.admin_registration`. |
 | DELETE | `/api/v1/users/{id}` | |
+| POST/DELETE | `/api/v1/users/{id}/password` | Give an SSO user a password (`{ mode: invite\|temporary, username? }`) or remove it from someone who also has SSO |
+| POST | `/api/v1/users/{id}/identities` | `{ provider, subject }` links now; `{ provider, email }` stores an identity claim, consumed at that email's next sign-in |
+| DELETE | `/api/v1/users/{id}/identity-claims/{provider}` | Cancel a pending claim |
+| GET | `/api/v1/users/sign-in-summary` | `{ password_only, sso_only, both, only_through? }`; `?without=p1,p2` fills `only_through` (lockout warnings) |
 | GET | `/api/v1/users/{id}/access` | `{ "teams": [...], "policies": [...], "source_count": n, "sample": [Source] }` |
 | GET | `/api/v1/users/{id}/sessions` | `[Session]` |
 | DELETE | `/api/v1/sessions/{id}` | Signs out that session |
 | GET/POST | `/api/v1/teams` | Team, with policies embedded |
 | GET/PUT/DELETE | `/api/v1/teams/{id}` | PUT replaces the team, including its policies |
+| POST | `/api/v1/teams/{id}/add-group-members` | Copies the members of the team's IdP groups into `members`. `{ "added": n, "team": Team }` |
 | POST | `/api/v1/access/preview` | `{ "selector": Selector }` → `{ "count": n, "sample": [Source] }`, so the UI can show "this policy matches 42 sources" |
 | GET/POST | `/api/v1/auth-providers` | `AuthProvider` (OIDC/SAML). Providers with `managed: true` are read-only. |
 | GET/PATCH/DELETE | `/api/v1/auth-providers/{id}` | |

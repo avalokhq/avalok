@@ -23,6 +23,18 @@ export function loginErrorText(code: string, message?: string | null): LoginErro
       return { tone: 'warning', title: 'The sign-in link expired', body: 'Sign-in took too long or was opened in another tab. Try again.' }
     case 'provider_disabled':
       return { tone: 'danger', title: 'This sign-in option is turned off', body: 'Use another option below, or ask an Avalok admin.' }
+    case 'link_required':
+      return {
+        tone: 'warning',
+        title: 'You already have an Avalok account',
+        body: 'An account with your email exists, but it can\'t be linked automatically. Sign in with its username and password, then link single sign-on under Profile → Security.',
+      }
+    case 'link_conflict':
+      return {
+        tone: 'danger',
+        title: 'That sign-in belongs to someone else',
+        body: 'This single sign-on account is already linked to another Avalok user. Ask an Avalok admin to unlink it first.',
+      }
     case 'local_disabled':
       return { tone: 'danger', title: 'Local sign-in is turned off', body: 'Use single sign-on instead.' }
     case 'sso_failed':

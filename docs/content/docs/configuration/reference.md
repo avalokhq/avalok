@@ -81,10 +81,12 @@ The broker carries log lines from hubs to API servers.
 |---|---|---|---|---|
 | `AVALOK_AUTH_SESSION_TTL` | `auth.session_ttl` | `12h` | `24h` | The absolute lifetime of a sign-in. After this, users sign in again even if they are active. |
 | `AVALOK_AUTH_IDLE_TIMEOUT` | `auth.idle_timeout` | `2h` | `8h` | Signs users out after this long without any activity. An open live-tail tab counts as activity. |
-| `AVALOK_AUTH_LOCAL` | `auth.local` | `true` | `false` | Enables the built-in `admin` username/password login. Turn it off once SSO works. You can still recover with `avalok admin reset-password`. See [Local admin and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
+| `AVALOK_AUTH_LOCAL` | `auth.local` | `true` | `false` | Enables username/password sign-in for local users (the built-in `admin` and users added under **Admin → Users**). Turn it off once SSO works. You can still recover with `avalok admin reset-password`. See [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
 | `AVALOK_AUTH_BOOTSTRAP_PASSWORD` | `auth.bootstrap_password` | *(empty)* | `AVALOK_AUTH_BOOTSTRAP_PASSWORD_FILE=/run/secrets/admin` | The `admin` password set on the **first start only**. If empty, Avalok generates a random one and prints it once in its log. Changing it later has no effect: use `avalok admin reset-password`. |
 | `AVALOK_AUTH_ADMIN_GROUPS` | `auth.admin_groups` | *(empty)* | `platform-admins,sre-leads` | IdP groups whose members become Avalok **admins** at sign-in. Matching is exact, against the group values your IdP sends (names, or object IDs for Entra ID). Membership is re-checked at every sign-in. See [Groups and admins]({{< relref "/docs/authentication/groups-and-admins" >}}). |
 | `AVALOK_AUTH_ADMIN_EMAILS` | `auth.admin_emails` | *(empty)* | `alice@example.com,bob@example.com` | Email addresses that become admins at SSO sign-in. Useful before group claims are set up, or for a couple of named owners. |
+| `AVALOK_AUTH_AUDITOR_GROUPS` | `auth.auditor_groups` | *(empty)* | `security-audit` | IdP groups whose members get the **Auditor** role at sign-in. See [Roles]({{< relref "/docs/access-control/roles" >}}). |
+| `AVALOK_AUTH_PRODUCT_OWNER_GROUPS` | `auth.product_owner_groups` | *(empty)* | `product-leads` | IdP groups whose members get the **Product Owner** role at sign-in. |
 | `AVALOK_AUTH_AUTO_CREATE_USERS` | `auth.auto_create_users` | `true` | `false` | Creates a user automatically the first time someone signs in with SSO ("just-in-time" provisioning). Users without a matching team see nothing until a team grants access. Turn off to only allow users an admin already created. |
 
 SSO providers (`auth.oidc` and `auth.saml`) have many fields each, so they are configured in the **config file** or the **Helm values**, not as individual environment variables. You can still keep their secrets in environment variables with `${VAR}`. See [OIDC]({{< relref "/docs/authentication/oidc" >}}) and [SAML]({{< relref "/docs/authentication/saml" >}}).
@@ -138,7 +140,8 @@ The `avalok` binary in the image has a few commands besides starting the server.
 | `avalok migrate` | Creates or upgrades the database schema. The Helm chart runs it as an init container. |
 | `avalok doctor` | Runs every startup check without starting the server and explains each problem. See [Database connection]({{< relref "/docs/troubleshooting/database-connection" >}}#read-avalok-doctor). |
 | `avalok healthcheck [URL]` | Exits 0 when the local server answers. Used by the container health check. |
-| `avalok admin reset-password [--password ...]` | Resets the built-in `admin` password. See [Local admin and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
+| `avalok admin reset-password [--password ...] [--reset-mfa]` | Resets the built-in `admin` password; `--reset-mfa` also turns off its two-factor. See [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
+| `avalok admin reset-mfa <username-or-email>` | Turns off two-factor for a local user who lost their authenticator, and clears their lockout. |
 | `avalok admin generate-key` | Prints a new random encryption key for `AVALOK_SECRETS_KEK`. |
 | `avalok admin rotate-kek` | Re-encrypts stored credentials with a new key. See [Security]({{< relref "/docs/operations/security" >}}#rotate-the-encryption-key). |
 | `avalok version` | Prints the version. |

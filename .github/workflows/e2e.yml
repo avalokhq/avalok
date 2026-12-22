@@ -95,8 +95,34 @@ jobs:
 
           echo "== POST /api/v1/auth/local/login"
           curl -fsS -c /tmp/jar -b /tmp/jar "${H[@]}" -H 'Content-Type: application/json' \
-            --data @/tmp/login.json "$BASE/api/v1/auth/local/login" > /dev/null
+            --data @/tmp/login.json "$BASE/api/v1/auth/local/login" > /tmp/login-res.json
           rm -f /tmp/login.json
+
+          # When admins must use two-factor, set it up through the API like the UI does.
+          step=$(jq -r '.step' /tmp/login-res.json)
+          if [ "$step" = "mfa_setup" ]; then
+            MFA_TOKEN=$(jq -r '.mfa_token' /tmp/login-res.json)
+            echo "::add-mask::$MFA_TOKEN"
+            echo "== POST /api/v1/auth/local/mfa-setup"
+            SECRET=$(jq -n --arg t "$MFA_TOKEN" '{mfa_token: $t}' | curl -fsS "${H[@]}" -H 'Content-Type: application/json' \
+              --data @- "$BASE/api/v1/auth/local/mfa-setup" | jq -r '.secret')
+            echo "::add-mask::$SECRET"
+            CODE=$(python3 - "$SECRET" <<'PY'
+          import base64, hashlib, hmac, struct, sys, time
+          key = base64.b32decode(sys.argv[1] + "=" * (-len(sys.argv[1]) % 8))
+          mac = hmac.new(key, struct.pack(">Q", int(time.time()) // 30), hashlib.sha1).digest()
+          o = mac[-1] & 0x0F
+          print("%06d" % ((struct.unpack(">I", mac[o:o + 4])[0] & 0x7FFFFFFF) % 1000000))
+          PY
+            )
+            echo "== POST /api/v1/auth/local/mfa-setup/confirm"
+            jq -n --arg t "$MFA_TOKEN" --arg c "$CODE" '{mfa_token: $t, code: $c}' | curl -fsS -c /tmp/jar -b /tmp/jar "${H[@]}" \
+              -H 'Content-Type: application/json' --data @- "$BASE/api/v1/auth/local/mfa-setup/confirm" \
+              | jq -e '.step == "" and (.recovery_codes | length) == 10' > /dev/null
+          elif [ "$step" != "" ]; then
+            echo "::error::unexpected sign-in step: $step"; exit 1
+          fi
+          rm -f /tmp/login-res.json
 
           echo "== GET /api/v1/me"
           curl -fsS -b /tmp/jar "${H[@]}" "$BASE/api/v1/me" | tee /tmp/me.json; echo

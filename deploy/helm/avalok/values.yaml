@@ -120,7 +120,8 @@ secrets:
 # Sign-in
 # -----------------------------------------------------------------------------
 auth:
-  # Built-in "admin" username/password login. Keep it until SSO works, then set false.
+  # Username/password sign-in for local users (the built-in "admin" and users added under
+  # Admin > Users). Keep it until SSO works; set false to force everyone through SSO.
   # Emergency access: kubectl exec deploy/<fullname> -- /avalok admin reset-password
   local: true
   # Initial admin password. Leave empty to generate a random one (see NOTES after install).
@@ -131,6 +132,11 @@ auth:
   adminGroups: []
   # Emails that become admins on SSO login. Handy before group claims are set up.
   adminEmails: []
+  # IdP groups whose members get the Auditor role (read every log, the audit log and the
+  # Admin area, without changing anything).
+  auditorGroups: []
+  # IdP groups whose members get the Product Owner role (manage the products assigned to them).
+  productOwnerGroups: []
   # Create users on their first SSO login. They see nothing until a team policy matches.
   autoCreateUsers: true
 

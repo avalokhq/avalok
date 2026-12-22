@@ -132,15 +132,23 @@ type handlerFunc func(w http.ResponseWriter, r *http.Request, rc *reqCtx) error
 
 // authed wraps a handler with authentication, CSRF protection and per-user rate limits.
 func (s *Server) authed(h handlerFunc) http.HandlerFunc {
-	return s.guard(false, h)
+	return s.guard("", h)
 }
 
 // adminOnly is authed plus a global-admin check.
 func (s *Server) adminOnly(h handlerFunc) http.HandlerFunc {
-	return s.guard(true, h)
+	return s.guard(permAdmin, h)
 }
 
-func (s *Server) guard(admin bool, h handlerFunc) http.HandlerFunc {
+// need is authed plus a check that the caller's global role includes perm.
+func (s *Server) need(perm authz.Permission, h handlerFunc) http.HandlerFunc {
+	return s.guard(perm, h)
+}
+
+// permAdmin marks admin-only routes in guard.
+const permAdmin authz.Permission = "admin"
+
+func (s *Server) guard(perm authz.Permission, h handlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		ip := s.clientIP(r)
 		p, err := s.Auth.Authenticate(r.Context(), r)
@@ -165,8 +173,12 @@ func (s *Server) guard(admin bool, h handlerFunc) http.HandlerFunc {
 			return
 		}
 		rc := &reqCtx{P: p, Sub: sub, IP: ip}
-		if admin && !sub.Admin {
+		switch {
+		case perm == permAdmin && !sub.Admin:
 			s.fail(w, r, errForbidden("Only administrators can do this."))
+			return
+		case perm != "" && perm != permAdmin && !sub.Has(perm):
+			s.fail(w, r, errForbidden("Your role doesn't allow this.").withHint("Ask an administrator if you need it."))
 			return
 		}
 		if err := h(w, r, rc); err != nil {
@@ -359,10 +371,23 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, err error) {
 		ae = newErr(http.StatusUnauthorized, "unauthenticated", "Wrong username or password.")
 	case errors.Is(err, authn.ErrLocked):
 		ae = newErr(http.StatusTooManyRequests, "rate_limited", "Too many failed attempts. Try again in 15 minutes.").
-			withHint("Locked out for good? Run `avalok admin reset-password` on the server.")
+			withHint("An administrator can unlock your account in Admin → Users. For the built-in admin, run `avalok admin reset-password` on the server.")
 		w.Header().Set("Retry-After", "900")
 	case errors.Is(err, authn.ErrLocalDisabled):
 		ae = newErr(http.StatusForbidden, "forbidden", "Local login is turned off. Use single sign-on.")
+	case errors.Is(err, authn.ErrTokenInvalid):
+		ae = newErr(http.StatusGone, "token_invalid", "This link has expired or was already used.").
+			withHint("Ask an administrator for a new link.")
+	case errors.Is(err, authn.ErrBadMFACode):
+		ae = errInvalid("code", "That code is not correct. Check your authenticator app and try again.")
+	case errors.Is(err, authn.ErrMFANotEnabled):
+		ae = newErr(http.StatusConflict, "conflict", "Two-factor authentication is not on for this account.")
+	case errors.Is(err, authn.ErrMFAAlreadyOn):
+		ae = newErr(http.StatusConflict, "conflict", "Two-factor authentication is already on.")
+	case errors.Is(err, authn.ErrMFANotPending):
+		ae = newErr(http.StatusConflict, "conflict", "Start setting up two-factor authentication first.")
+	case errors.Is(err, authn.ErrNoLocalPassword):
+		ae = newErr(http.StatusConflict, "conflict", "This account signs in with single sign-on and has no local password.")
 	case errors.Is(err, authn.ErrProviderNotFound):
 		ae = errNotFound("Sign-in provider")
 	case errors.As(err, &se):

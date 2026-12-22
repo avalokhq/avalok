@@ -125,7 +125,7 @@ Within about 30 seconds `checkout-api` shows up in the **Catalog**. See [Kuberne
 
 1. [Configure OIDC]({{< relref "/docs/authentication/oidc" >}}) or [SAML]({{< relref "/docs/authentication/saml" >}}) in values (`auth.oidc`, `auth.saml`) or in the UI, and set `auth.adminGroups` to your platform team's group.
 2. [Create teams and policies]({{< relref "/docs/access-control/teams-and-policies" >}}).
-3. When SSO works, consider [turning off the local admin login]({{< relref "/docs/authentication/local-admin-and-recovery" >}}) with `auth.local: false`.
+3. When SSO works, consider [turning off local sign-in]({{< relref "/docs/authentication/local-admin-and-recovery" >}}) with `auth.local: false`.
 
 ## Common customisations
 

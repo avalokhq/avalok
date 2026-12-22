@@ -5,6 +5,7 @@ import AppShell from './components/Layout/AppShell'
 import RequireAccess from './components/Layout/RequireAccess'
 import Spinner from './components/ui/Spinner'
 import LoginPage from './pages/LoginPage'
+import PasswordLinkPage from './pages/PasswordLinkPage'
 import CatalogPage from './pages/CatalogPage'
 import ServicePage from './pages/ServicePage'
 import ProfilePage from './pages/ProfilePage'
@@ -26,6 +27,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<LoginPage />} />
+      <Route path="/invite/:token" element={<PasswordLinkPage kind="invite" />} />
+      <Route path="/reset/:token" element={<PasswordLinkPage kind="reset" />} />
       <Route
         element={
           <SessionGate>

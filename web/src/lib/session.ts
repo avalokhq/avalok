@@ -1,6 +1,6 @@
 // Signed-in user context. The provider lives in components/Layout/SessionGate.tsx.
 import { createContext, useContext } from 'react'
-import type { Me, Role } from './types'
+import type { GlobalRole, Me, Permission, Role } from './types'
 
 export interface SessionValue {
   me: Me
@@ -27,6 +27,11 @@ export function roleAtLeast(have: Role | '' | undefined, need: Role): boolean {
 
 export interface Capabilities {
   admin: boolean
+  role: GlobalRole
+  /** The caller's global role includes p (admins have every permission). */
+  can: (p: Permission) => boolean
+  /** Can open the Admin area (read at least one part of it). */
+  adminArea: boolean
   /** Signed in but not in any team and not an admin: nothing to see yet. */
   noAccess: boolean
   canManageFleet: boolean
@@ -36,8 +41,13 @@ export interface Capabilities {
 
 export function capabilities(me: Me): Capabilities {
   const p = me.permissions
+  const perms = new Set<Permission>(p.perms ?? [])
+  const can = (x: Permission) => p.admin || perms.has(x)
   return {
     admin: p.admin,
+    role: p.role ?? (p.admin ? 'admin' : 'observer'),
+    can,
+    adminArea: p.admin || can('users.read') || can('teams.read') || can('audit.read'),
     noAccess: !p.admin && !p.max_role,
     canManageFleet: p.admin || p.can_create_sources,
     canCreateServices: p.admin || p.can_create_services,

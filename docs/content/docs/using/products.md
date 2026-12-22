@@ -67,10 +67,11 @@ Every rule shows how many sources you can see that it adds, and the dialog previ
 
 | Who | Can |
 |---|---|
-| Administrators | Create, rename and delete products, choose **owner teams**, and change anything in them, including label rules. |
-| Members of an owner team | Change the display name, description, labels and rules. A rule they add may only cover sources they're **editors** of, and they can't add label rules, because those can match sources that appear later anywhere. |
+| Administrators | Create, rename and delete products, choose **Product Owners** and **owner teams**, and change anything in them, including label rules. |
+| [Product Owners]({{< relref "/docs/access-control/roles#product-owners" >}}) of the product (added under **About → People**, or Product Owners in an owner team) | Get **operator** on its sources. Change the display name, description, labels and rules: a rule they add may only cover sources they're **editors** of, and they can't add label rules, because those can match sources that appear later anywhere. Add and remove its **Viewers**. |
+| Viewers of the product | Get **viewer** on its sources. |
 | Everyone else | See a product once they can see at least one of its sources, and only the sources they can see. |
 
-Products don't give access by themselves: you still only see sources your teams' policies allow. To grant access through a product, see [Grant access to a product]({{< relref "/docs/access-control/teams-and-policies#grant-access-to-a-product" >}}).
+Apart from Product Owners and Viewers, products don't give access by themselves: you only see sources your teams' policies allow. To grant access through a product, see [Grant access to a product]({{< relref "/docs/access-control/teams-and-policies#grant-access-to-a-product" >}}).
 
 Deleting a product removes only the product. Its sources, services and connections stay, but team policies that grant access through it are removed.

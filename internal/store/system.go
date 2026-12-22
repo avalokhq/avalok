@@ -141,10 +141,13 @@ func (s *Store) PruneAudit(ctx context.Context, retention time.Duration) (int64,
 	}
 }
 
-// PruneExpired removes expired sessions, SSO states and stale hub members.
+// PruneExpired removes expired sessions, one-time user tokens, SSO states and stale hub members.
 func (s *Store) PruneExpired(ctx context.Context, idle time.Duration) error {
 	if _, err := s.pool.Exec(ctx, "DELETE FROM sessions WHERE expires_at < now() OR last_seen_at < now() - $1::interval",
 		fmt.Sprintf("%d seconds", int(idle.Seconds()))); err != nil {
+		return err
+	}
+	if _, err := s.pool.Exec(ctx, "DELETE FROM user_tokens WHERE expires_at < now()"); err != nil {
 		return err
 	}
 	if _, err := s.pool.Exec(ctx, "DELETE FROM sso_states WHERE expires_at < now()"); err != nil {
