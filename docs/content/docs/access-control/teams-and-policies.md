@@ -10,7 +10,7 @@ icon: "policy"
 {{% alert context="info" %}}
 **What you'll need**
 
-- An admin account.
+- An admin account. Auditors can look at teams but not change them.
 - SSO working, and the exact names (or IDs) of the IdP groups you want to use. Check them on your own profile page after signing in.
 - Sources with useful labels, such as `env`, `team` or `tier`. See [Labels]({{< relref "/docs/getting-started/concepts" >}}#labels).
 {{% /alert %}}
@@ -20,9 +20,13 @@ icon: "policy"
 1. Go to **Admin → Teams → New team**.
 2. **Name:** a human name, for example `Payments`.
 3. **IdP groups:** the groups whose members belong to this team, for example `payments-devs` and `payments-oncall`. Must match what the IdP sends exactly (case-sensitive; GUIDs for Entra ID).
-4. **Members** (optional): individual users, for people who aren't in the right group yet, or for IdPs that send no groups (Google).
+4. **Direct members** (optional): individual users, however they sign in. Use it for [local users]({{< relref "/docs/authentication/local-admin-and-recovery" >}}), for people who aren't in the right group yet, or for IdPs that send no groups (Google).
 5. **Policies:** add one or more, as below.
 6. Click **Save**.
+
+A team can mix both: people from its IdP groups and people added by hand. Group membership is re-checked at every sign-in; direct members stay until you remove them.
+
+**Moving off SSO groups?** Open the team and choose **Add current group members as direct members**. Everyone whose last sign-in put them in one of the team's saved groups is added by hand, so they stay in the team after they switch to a password or the IdP stops sending groups.
 
 ## Add a policy
 
@@ -40,7 +44,12 @@ Instead of a selector, a policy can grant its role on **a product**: switch the 
 
 - A product with nothing in it grants nothing.
 - Deleting the product deletes the policy, so it can never fall back to an empty selector, which would match everything.
-- Changing what's in a product changes what the policy grants, right away. That's why owner teams can only add sources they're editors of, and only administrators can add label rules.
+- Changing what's in a product changes what the policy grants, right away. That's why Product Owners can only add sources they're editors of, and only administrators can add label rules.
+- To give one person access to one product, you don't need a team: add them as a **Viewer** (or, for Product Owners, an owner) under **Product → About → People**.
+
+{{% alert context="info" %}}
+A policy never lifts someone above their [built-in role]({{< relref "/docs/access-control/roles" >}}): Observers get at most **viewer** and Auditors at most **operator**, whatever the policy says. People who need **operator** or **editor** through a team must have the Product Owner (or Admin) role.
+{{% /alert %}}
 
 ## How selectors work
 

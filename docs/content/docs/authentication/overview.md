@@ -7,14 +7,14 @@ icon: "login"
 
 # How sign-in works
 
-Avalok has no user registration and no password database for your colleagues. People sign in with your company's identity provider (IdP), and Avalok creates their account automatically the first time they arrive.
+Most people sign in with your company's identity provider (IdP), and Avalok creates their account automatically the first time they arrive. For people outside your IdP, admins can add **local users** with a password and two-factor authentication. There is no self-registration.
 
 There are three ways in:
 
 | Way in | Who uses it | Set up on |
 |---|---|---|
 | **Single sign-on (SSO)** with OIDC or SAML | Everyone | [OIDC]({{< relref "/docs/authentication/oidc" >}}), [SAML]({{< relref "/docs/authentication/saml" >}}) |
-| **The local `admin` account** | You, during setup, and in emergencies | [Local admin and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}) |
+| **Local users** (username or email, password, authenticator app) | The built-in `admin` during setup and in emergencies; people an admin adds under **Admin → Users** | [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}) |
 | **API tokens** (`avk_...`) | Scripts and automation | [API tokens]({{< relref "/docs/authentication/api-tokens" >}}) |
 
 ## What happens when someone signs in with SSO
@@ -49,7 +49,7 @@ sequenceDiagram
 4. Make your own SSO account an admin with `AVALOK_AUTH_ADMIN_EMAILS` or `AVALOK_AUTH_ADMIN_GROUPS` ([Groups and admins]({{< relref "/docs/authentication/groups-and-admins" >}})).
 5. Sign in with SSO in a private window and check you're an admin.
 6. Create teams and policies so people see their logs.
-7. Turn off the local admin login (`AVALOK_AUTH_LOCAL=false`).
+7. Turn off local sign-in (`AVALOK_AUTH_LOCAL=false`) if nobody needs a local account.
 
 ## Two places to configure SSO
 

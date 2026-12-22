@@ -1,5 +1,5 @@
 // Settings tab form state: numbers are edited as strings so a half-typed value doesn't jump.
-import type { Settings } from '../../lib/types'
+import type { SecuritySettings, Settings } from '../../lib/types'
 
 export interface SettingsDraft {
   org_name: string
@@ -19,6 +19,19 @@ export const SETTING_IDS = {
   idle_timeout_minutes: 'idle-timeout',
   local_login_enabled: 'local-login',
 } as const satisfies Record<keyof Settings, string>
+
+/** Row ids of the Security section (saved through /settings/security). */
+export const SECURITY_SETTING_IDS = {
+  admin_registration: 'admin-registration',
+  require_mfa_roles: 'require-mfa',
+  link_by_email: 'link-by-email',
+} as const satisfies Record<keyof SecuritySettings, string>
+
+export function sameSecurity(a: SecuritySettings, b: SecuritySettings): boolean {
+  return a.admin_registration === b.admin_registration
+    && a.link_by_email === b.link_by_email
+    && [...a.require_mfa_roles].sort().join() === [...b.require_mfa_roles].sort().join()
+}
 
 export const NUMBER_LIMITS = {
   default_tail_lines: { min: 1, max: 5000 },
@@ -70,8 +83,8 @@ export function validateSettings(d: SettingsDraft): Partial<Record<keyof Setting
 /** Maps legacy/alias deep-link ids onto the anchors above. */
 export function resolveSettingId(raw: string | null): string | null {
   if (!raw) return null
-  const ids = Object.values(SETTING_IDS) as string[]
-  if (ids.includes(raw)) return raw
-  const byKey = (SETTING_IDS as Record<string, string>)[raw]
+  const all: Record<string, string> = { ...SETTING_IDS, ...SECURITY_SETTING_IDS }
+  if (Object.values(all).includes(raw)) return raw
+  const byKey = all[raw]
   return byKey ?? null
 }

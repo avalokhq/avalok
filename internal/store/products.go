@@ -17,7 +17,7 @@ import (
 // selectors over effective labels (model.ProductRule.Compile), so SQL filtering here and
 // access checks in authz use the same matcher.
 
-const productCols = `p.id, p.name, p.display_name, p.description, p.labels, p.owner_teams, p.created_by, p.created_at, p.updated_at`
+const productCols = `p.id, p.name, p.display_name, p.description, p.labels, p.owner_teams, p.owner_users, p.viewer_users, p.created_by, p.created_at, p.updated_at`
 
 // maxProducts caps the product list (it is not paginated).
 const maxProducts = 1000
@@ -28,16 +28,14 @@ const MaxProductRules = 500
 func scanProduct(row pgx.Row) (*model.Product, error) {
 	var p model.Product
 	var labels []byte
-	if err := row.Scan(&p.ID, &p.Name, &p.DisplayName, &p.Description, &labels, &p.OwnerTeams, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.DisplayName, &p.Description, &labels, &p.OwnerTeams, &p.OwnerUsers, &p.ViewerUsers, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		return nil, mapErr(err)
 	}
 	_ = json.Unmarshal(labels, &p.Labels)
 	if p.Labels == nil {
 		p.Labels = model.Labels{}
 	}
-	if p.OwnerTeams == nil {
-		p.OwnerTeams = []string{}
-	}
+	normalizeProductPeople(&p)
 	p.Rules = []model.ProductRule{}
 	return &p, nil
 }
@@ -46,8 +44,10 @@ func scanProduct(row pgx.Row) (*model.Product, error) {
 type ProductFilter struct {
 	Q   string
 	Vis Visibility
-	// Teams are the caller's teams: products they own are listed even with no visible members.
-	Teams []string
+	// Teams are the caller's teams and UserID the caller: products they own or are assigned
+	// to are listed even with no visible members.
+	Teams  []string
+	UserID string
 }
 
 // ListProducts returns the products the caller can see (admins: all; others: products with a
@@ -80,7 +80,7 @@ func (s *Store) ListProducts(ctx context.Context, f ProductFilter) ([]model.Prod
 	}
 	out := []model.Product{}
 	for _, p := range all {
-		if f.Vis.All || p.Stats.Sources > 0 || overlaps(p.OwnerTeams, f.Teams) {
+		if f.Vis.All || p.Stats.Sources > 0 || overlaps(p.OwnerTeams, f.Teams) || (f.UserID != "" && (contains(p.OwnerUsers, f.UserID) || contains(p.ViewerUsers, f.UserID))) {
 			out = append(out, *p)
 		}
 	}
@@ -166,13 +166,11 @@ func (s *Store) CreateProduct(ctx context.Context, p *model.Product) error {
 	if p.ID == "" {
 		p.ID = NewID("prod")
 	}
-	if p.OwnerTeams == nil {
-		p.OwnerTeams = []string{}
-	}
+	normalizeProductPeople(p)
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `INSERT INTO products (id, name, display_name, description, labels, owner_teams, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING created_at, updated_at`,
-			p.ID, p.Name, p.DisplayName, p.Description, toJSON(p.Labels), p.OwnerTeams, p.CreatedBy).Scan(&p.CreatedAt, &p.UpdatedAt)
+		err := tx.QueryRow(ctx, `INSERT INTO products (id, name, display_name, description, labels, owner_teams, owner_users, viewer_users, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING created_at, updated_at`,
+			p.ID, p.Name, p.DisplayName, p.Description, toJSON(p.Labels), p.OwnerTeams, p.OwnerUsers, p.ViewerUsers, p.CreatedBy).Scan(&p.CreatedAt, &p.UpdatedAt)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -182,12 +180,12 @@ func (s *Store) CreateProduct(ctx context.Context, p *model.Product) error {
 
 // UpdateProduct replaces the product's fields and rules.
 func (s *Store) UpdateProduct(ctx context.Context, p *model.Product) error {
-	if p.OwnerTeams == nil {
-		p.OwnerTeams = []string{}
-	}
+	normalizeProductPeople(p)
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `UPDATE products SET name=$2, display_name=$3, description=$4, labels=$5, owner_teams=$6, updated_at=now()
-			WHERE id=$1 RETURNING updated_at`, p.ID, p.Name, p.DisplayName, p.Description, toJSON(p.Labels), p.OwnerTeams).Scan(&p.UpdatedAt)
+		err := tx.QueryRow(ctx, `UPDATE products SET name=$2, display_name=$3, description=$4, labels=$5, owner_teams=$6,
+			owner_users=$7, viewer_users=$8, updated_at=now()
+			WHERE id=$1 RETURNING updated_at`, p.ID, p.Name, p.DisplayName, p.Description, toJSON(p.Labels), p.OwnerTeams,
+			p.OwnerUsers, p.ViewerUsers).Scan(&p.UpdatedAt)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -345,4 +343,58 @@ func overlaps(a, b []string) bool {
 		}
 	}
 	return false
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeProductPeople(p *model.Product) {
+	if p.OwnerTeams == nil {
+		p.OwnerTeams = []string{}
+	}
+	if p.OwnerUsers == nil {
+		p.OwnerUsers = []string{}
+	}
+	if p.ViewerUsers == nil {
+		p.ViewerUsers = []string{}
+	}
+}
+
+// ProductAssignment is a product a user is assigned to, and whether as an owner.
+type ProductAssignment struct {
+	ProductID string
+	Name      string
+	Owner     bool
+}
+
+// AssignedProducts returns the products userID may view (viewer_users) and, when owners is
+// set, the products they own directly or through one of their teams.
+func (s *Store) AssignedProducts(ctx context.Context, userID string, teams []string, owners bool) ([]ProductAssignment, error) {
+	if teams == nil {
+		teams = []string{}
+	}
+	rows, err := s.pool.Query(ctx, `SELECT id, CASE WHEN display_name <> '' THEN display_name ELSE name END,
+			$3 AND ($1 = ANY(owner_users) OR owner_teams && $2::text[])
+		FROM products
+		WHERE $1 = ANY(viewer_users) OR ($3 AND ($1 = ANY(owner_users) OR owner_teams && $2::text[]))
+		ORDER BY name`, userID, teams, owners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ProductAssignment
+	for rows.Next() {
+		var a ProductAssignment
+		if err := rows.Scan(&a.ProductID, &a.Name, &a.Owner); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }

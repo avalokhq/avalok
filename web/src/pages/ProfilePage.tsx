@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { LogOut, ShieldCheck, Users } from 'lucide-react'
 import Page from '../components/Layout/Page'
 import PageHeader from '../components/ui/PageHeader'
@@ -10,16 +10,20 @@ import Alert from '../components/ui/Alert'
 import Tooltip from '../components/ui/Tooltip'
 import ApiTokens from '../components/profile/ApiTokens'
 import PasswordForm from '../components/profile/PasswordForm'
-import { useSession } from '../lib/session'
-import { ROLE_HELP, ROLE_TONE } from '../lib/roles'
+import SecurityPanel from '../components/profile/SecurityPanel'
+import { useCapabilities, useSession } from '../lib/session'
+import { GLOBAL_ROLE_HELP, GLOBAL_ROLE_LABEL, GLOBAL_ROLE_TONE, ROLE_HELP, ROLE_TONE } from '../lib/roles'
 import { formatDateTime, formatRelative } from '../lib/format'
 
-/** Who you are, what you can reach, API tokens and (local admin) password. */
+/** Who you are, what you can reach, security (2FA, linked sign-ins), API tokens and password. */
 export default function ProfilePage() {
   const { me, logout } = useSession()
   const { hash } = useLocation()
+  const [params] = useSearchParams()
+  const caps = useCapabilities()
   const u = me.user
-  const isLocal = u.provider_kind === 'local'
+  const hasPassword = !!u.has_password
+  const ssoNames = (u.identities ?? []).map(i => i.provider)
   const initials = (u.name || u.email || '?').split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(s => s[0]?.toUpperCase()).join('')
 
   // Deep links like /profile#password (getting-started checklist, search) land on the section.
@@ -46,13 +50,19 @@ export default function ProfilePage() {
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h2 className="truncate text-lg font-semibold text-fg">{u.name || u.email}</h2>
-              {u.is_admin && <Badge tone="warning"><ShieldCheck className="size-3" /> Admin</Badge>}
+              <Tooltip content={GLOBAL_ROLE_HELP[caps.role]}>
+                <span tabIndex={0} className="inline-flex rounded-control">
+                  <Badge tone={GLOBAL_ROLE_TONE[caps.role]}>{caps.admin && <ShieldCheck className="size-3" />} {GLOBAL_ROLE_LABEL[caps.role]}</Badge>
+                </span>
+              </Tooltip>
             </div>
             {u.name && u.email && <p className="truncate text-sm text-fg-secondary">{u.email}</p>}
             <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
               <div>
                 <dt className="text-xs text-fg-muted">Signs in with</dt>
-                <dd className="text-fg">{isLocal ? 'Local admin account' : u.provider || 'Single sign-on'}</dd>
+                <dd className="text-fg">
+                  {[hasPassword && `Username and password${u.username ? ` (${u.username})` : ''}`, ...(ssoNames.length ? ssoNames : hasPassword ? [] : [u.provider || 'Single sign-on'])].filter(Boolean).join(' · ')}
+                </dd>
               </div>
               <div>
                 <dt className="text-xs text-fg-muted">Last sign-in</dt>
@@ -60,7 +70,7 @@ export default function ProfilePage() {
                   {u.last_login_at ? formatRelative(u.last_login_at) : 'This session'}
                 </dd>
               </div>
-              {!isLocal && (
+              {!hasPassword && (
                 <div className="sm:col-span-2">
                   <dt className="text-xs text-fg-muted">Groups from your identity provider</dt>
                   <dd className="mt-1 flex flex-wrap gap-1">
@@ -76,12 +86,16 @@ export default function ProfilePage() {
 
         <Section title="Teams" description="Your access comes from these teams. Each team's role applies to the services and sources its policies match.">
           {me.teams.length === 0 ? (
-            u.is_admin ? (
+            caps.admin ? (
               <Alert tone="info">You're not in any team, but as an admin you can see and manage everything.</Alert>
-            ) : (
+            ) : caps.role === 'auditor' ? (
+              <Alert tone="info">You're not in any team, but as an auditor you can read every log.</Alert>
+            ) : caps.noAccess ? (
               <Alert tone="warning" title="You're not in any team yet">
-                Ask an Avalok admin to map one of your groups to a team, or to add you to one.
+                Ask an Avalok admin to add you to a team or a product.
               </Alert>
+            ) : (
+              <Alert tone="info">You're not in any team. Your access comes from the products you're assigned to.</Alert>
             )
           ) : (
             <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-sm">
@@ -98,10 +112,19 @@ export default function ProfilePage() {
           )}
         </Section>
 
+        <SecurityPanel justLinked={params.get('linked') === '1'} />
+
         <div id="tokens" className="scroll-mt-6"><ApiTokens /></div>
 
-        {isLocal ? (
-          <PasswordForm />
+        {hasPassword ? (
+          <>
+            {me.must_change_password && (
+              <Alert tone="warning" title="Choose your own password">
+                You signed in with a temporary password from an admin. Replace it now.
+              </Alert>
+            )}
+            <PasswordForm />
+          </>
         ) : (
           <Section title="Password" description={`You sign in with ${u.provider || 'single sign-on'}, so your password is managed there.`}>
             <span id="password" />

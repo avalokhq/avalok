@@ -71,7 +71,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
 
   const items = useMemo<Item[]>(() => {
     const go = (to: string) => () => { onClose(); navigate(to) }
-    const isLocal = me.user.provider_kind === 'local'
+    const isLocal = me.user.has_password
     const statics = STATIC_ENTRIES
       .filter(e => allowed(e, caps, isLocal))
       .map(e => ({ e, score: q.trim() ? scoreEntry(q, e) : 1 }))
@@ -127,7 +127,7 @@ export default function SearchDialog({ onClose }: { onClose: () => void }) {
       }
     }
     return [...out, ...statics]
-  }, [q, fresh, remote, caps, me.user.provider_kind, navigate, onClose, logout])
+  }, [q, fresh, remote, caps, me.user.has_password, navigate, onClose, logout])
 
   const current = Math.min(active, Math.max(0, items.length - 1))
 

@@ -1,13 +1,13 @@
 ---
 weight: 130
 title: "Concepts"
-description: "Connections, sources, services, labels, teams and policies, agents and the hub."
+description: "Fleet, sources, services, products, labels, teams and policies, roles, agents and the hub."
 icon: "school"
 ---
 
 # Concepts
 
-Avalok has a small vocabulary. Once you know these eight words, the rest of the docs and the UI will make sense.
+Avalok has a small vocabulary, built in layers. The **fleet** (connections and agents) reaches where logs live; **sources** are the things you tail or read there; **services** group sources into applications; **products** group everything one product runs on. On top, **teams**, **policies** and **built-in roles** decide who sees what. Once you know these words, the rest of the docs and the UI will make sense.
 
 ```mermaid
 flowchart TB
@@ -28,7 +28,9 @@ flowchart TB
     SRC1 --> S
     SRC2 --> S
     SRC3 --> S
+    S --> P["Product<br/>Online shop"]
     T["Team payments<br/>(IdP group: grp-payments)"] -- "policy: operator on<br/>team=payments" --> S
+    PO["Product Owner<br/>(built-in role)"] -- "owns, chooses viewers" --> P
 ```
 
 ## Connection
@@ -98,9 +100,9 @@ Labels come from Kubernetes annotations, EC2 and Azure instance tags reported by
 
 ## Teams and policies
 
-A **team** maps one or more **IdP groups** (groups from Entra ID, Okta, Google and so on) to a set of **policies**. A **policy** says:
+A **team** brings people together, through **IdP groups** (groups from Entra ID, Okta, Google and so on) or as **direct members** (local users, or anyone not in the right group), and gives them a set of **policies**. A **policy** says:
 
-> Members of this team have **role R** on every source whose effective labels match **selector S**.
+> Members of this team have **role R** on every source whose effective labels match **selector S** (or on every source of a **product**).
 
 For example, team `payments` (group `grp-payments`) gets `operator` on `team=payments`, and `viewer` on `team=platform, env!=prod`.
 
@@ -108,14 +110,26 @@ Access is **deny by default**: a user who matches no team sees nothing, and gets
 
 ## Roles
 
+Access has two layers.
+
+**Source roles** are what policies (and products) grant on sources. A user's role on a source is the **highest** one that matches it:
+
 | Role | Can do |
 |---|---|
 | `viewer` | Live tail and read files |
 | `operator` | Viewer, plus download and search files |
 | `editor` | Operator, plus edit the services and sources the policy matches |
-| admin (global) | Everything, including connections, agents, teams, SSO and settings |
 
-A user's role on a source is the **highest** role from any policy that matches it. See [Roles]({{< relref "/docs/access-control/roles" >}}).
+**Built-in roles**: every user has exactly one. It decides what they can do in Avalok itself, and caps what teams can grant them:
+
+| Built-in role | Can do | Most a team can grant |
+|---|---|---|
+| **Admin** | Everything: every log, the fleet, users, teams, sign-in, settings | — |
+| **Auditor** | Reads every log and the audit log; sees the Admin area read-only | operator |
+| **Product Owner** | Works with the logs of the products they own, edits them and chooses their viewers | editor |
+| **Observer** | Views only what a team or product assigns to them (the default) | viewer |
+
+See [Roles]({{< relref "/docs/access-control/roles" >}}).
 
 ## Agents
 

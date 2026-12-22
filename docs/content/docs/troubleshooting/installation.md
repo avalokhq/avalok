@@ -87,7 +87,7 @@ Reset it from the command line:
 docker compose exec avalok /avalok admin reset-password
 ```
 
-Details for every platform are in [Local admin and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). Changing `AVALOK_AUTH_BOOTSTRAP_PASSWORD` after the first start does nothing.
+Details for every platform are in [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). Changing `AVALOK_AUTH_BOOTSTRAP_PASSWORD` after the first start does nothing.
 
 ## Public URL
 

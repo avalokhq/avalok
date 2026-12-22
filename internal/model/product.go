@@ -9,16 +9,22 @@ import (
 // Windows hosts). Membership is defined by rules, not stored on sources, so one source can
 // belong to any number of products and new sources join automatically when a rule matches.
 type Product struct {
-	ID          string        `json:"id"`
-	Name        string        `json:"name"`
-	DisplayName string        `json:"display_name,omitempty"`
-	Description string        `json:"description,omitempty"`
-	Labels      Labels        `json:"labels"`
-	OwnerTeams  []string      `json:"owner_teams"`
-	Rules       []ProductRule `json:"rules"`
-	CreatedBy   string        `json:"created_by,omitempty"`
-	CreatedAt   time.Time     `json:"created_at"`
-	UpdatedAt   time.Time     `json:"updated_at"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	DisplayName string   `json:"display_name,omitempty"`
+	Description string   `json:"description,omitempty"`
+	Labels      Labels   `json:"labels"`
+	OwnerTeams  []string `json:"owner_teams"`
+	// OwnerUsers are Product Owners assigned directly; ViewerUsers are people (usually
+	// Observers) who may view the product's logs.
+	OwnerUsers  []string `json:"owner_users"`
+	ViewerUsers []string `json:"viewer_users"`
+	// People resolves OwnerUsers and ViewerUsers for display (read-only).
+	People    []UserRef     `json:"people,omitempty"`
+	Rules     []ProductRule `json:"rules"`
+	CreatedBy string        `json:"created_by,omitempty"`
+	CreatedAt time.Time     `json:"created_at"`
+	UpdatedAt time.Time     `json:"updated_at"`
 
 	// Read-only, computed for the caller (only sources they can see are counted).
 	Stats *ProductStats `json:"stats,omitempty"`

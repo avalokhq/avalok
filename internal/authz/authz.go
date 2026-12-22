@@ -1,9 +1,15 @@
-// Package authz decides what a user may do on a source.
+// Package authz decides what a user may do.
 //
-// Users get access only through teams: a team matches a user by IdP group or direct
+// Every user has one built-in global role (admin, auditor, product_owner, observer). The
+// global role decides the permissions outside of sources (the Admin area, products) and caps
+// what policies can grant on sources.
+//
+// Access to sources comes from grants: a team matches a user by IdP group or direct
 // membership, and each team policy grants a role on every source whose effective labels match
-// the policy's label selector. There is no implicit access: deny by default. Global admins
-// (from admin_groups/admin_emails or set in the UI) can do everything.
+// the policy's label selector (or on a product's sources). Products also grant directly: their
+// viewer_users get viewer, and Product Owners get operator on the products they own. Auditors
+// get operator on everything. There is no other implicit access: deny by default. Admins can
+// do everything.
 package authz
 
 import (
@@ -30,10 +36,118 @@ type Grant struct {
 type Subject struct {
 	UserID string
 	Email  string
+	Role   model.GlobalRole
 	Admin  bool
 	Grants []Grant
 	// Teams are the ids of the user's teams (product ownership).
 	Teams []string
+}
+
+// Permission is something a global role allows outside of sources.
+type Permission string
+
+const (
+	PermUsersRead     Permission = "users.read"     // list users, their access and sessions
+	PermUsersManage   Permission = "users.manage"   // create, invite, change, disable, delete users
+	PermUsersLookup   Permission = "users.lookup"   // search people by name (pickers)
+	PermTeamsRead     Permission = "teams.read"     // see teams and policies
+	PermTeamsManage   Permission = "teams.manage"   // change teams and policies
+	PermSSORead       Permission = "sso.read"       // see sign-in providers (no secrets)
+	PermSSOManage     Permission = "sso.manage"     // change sign-in providers
+	PermAuditRead     Permission = "audit.read"     // read and export the audit log
+	PermSettingsRead  Permission = "settings.read"  // see settings
+	PermSettingsWrite Permission = "settings.write" // change settings
+	PermDiagnostics   Permission = "diagnostics.read"
+	PermProductsAdmin Permission = "products.admin" // create and delete products, choose owners
+	PermProductsOwn   Permission = "products.own"   // edit owned products, assign their viewers
+	PermFleetManage   Permission = "fleet.manage"   // connections, agents, enrollment tokens
+	PermSystem        Permission = "system"         // support bundle, export
+)
+
+var rolePerms = map[model.GlobalRole][]Permission{
+	model.GlobalAuditor: {PermUsersRead, PermUsersLookup, PermTeamsRead, PermSSORead, PermAuditRead,
+		PermSettingsRead, PermDiagnostics},
+	model.GlobalProductOwner: {PermUsersLookup, PermProductsOwn},
+	model.GlobalObserver:     {},
+}
+
+// RoleHas reports whether a global role includes a permission. Admins have every permission.
+func RoleHas(r model.GlobalRole, p Permission) bool {
+	if r == model.GlobalAdmin {
+		return true
+	}
+	for _, x := range rolePerms[r] {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+// RolePermissions lists the permissions of a role (for the roles reference in the UI).
+func RolePermissions(r model.GlobalRole) []Permission {
+	if r == model.GlobalAdmin {
+		return []Permission{PermUsersRead, PermUsersManage, PermUsersLookup, PermTeamsRead, PermTeamsManage,
+			PermSSORead, PermSSOManage, PermAuditRead, PermSettingsRead, PermSettingsWrite, PermDiagnostics,
+			PermProductsAdmin, PermProductsOwn, PermFleetManage, PermSystem}
+	}
+	return append([]Permission{}, rolePerms[r]...)
+}
+
+// Has reports whether the subject's global role includes p.
+func (s *Subject) Has(p Permission) bool {
+	if s == nil {
+		return false
+	}
+	if s.Admin {
+		return true
+	}
+	return RoleHas(s.Role, p)
+}
+
+// RoleCap is the highest source role a global role can hold, whatever policies grant.
+func RoleCap(r model.GlobalRole) model.Role {
+	switch r {
+	case model.GlobalAdmin:
+		return model.RoleAdmin
+	case model.GlobalAuditor:
+		return model.RoleOperator
+	case model.GlobalProductOwner:
+		return model.RoleEditor
+	case model.GlobalObserver:
+		return model.RoleViewer
+	}
+	return "" // unknown roles get nothing (fail closed)
+}
+
+// CapGrants lowers every grant to at most max and drops grants when max is "".
+func CapGrants(gs []Grant, max model.Role) []Grant {
+	out := make([]Grant, 0, len(gs))
+	for _, g := range gs {
+		if max == "" {
+			continue
+		}
+		if model.RoleRank(g.Role) > model.RoleRank(max) {
+			g.Role = max
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
+// OwnsProduct reports whether the subject may edit the product: admins, and Product Owners
+// assigned to it directly or through an owner team.
+func (s *Subject) OwnsProduct(p *model.Product) bool {
+	if s == nil {
+		return false
+	}
+	if s.Admin {
+		return true
+	}
+	if s.Role != model.GlobalProductOwner {
+		return false
+	}
+	return contains(p.OwnerUsers, s.UserID) || s.InTeam(p.OwnerTeams)
 }
 
 // InTeam reports whether the subject belongs to any of the teams.
@@ -240,6 +354,9 @@ func contains(list []string, v string) bool {
 func (s *Subject) TeamsSummary() []TeamRole {
 	best := map[string]TeamRole{}
 	for _, g := range s.Grants {
+		if g.TeamID == "" {
+			continue // granted by a product assignment or the global role, not a team
+		}
 		cur, ok := best[g.TeamID]
 		if !ok || model.RoleRank(g.Role) > model.RoleRank(cur.Role) {
 			best[g.TeamID] = TeamRole{ID: g.TeamID, Name: g.TeamName, Role: g.Role}

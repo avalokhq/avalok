@@ -42,11 +42,13 @@ var (
 	ErrDisabled         = errors.New("this account is disabled")
 	ErrLocalDisabled    = errors.New("local login is turned off")
 	ErrProviderNotFound = errors.New("unknown sign-in provider")
+	ErrMFARequired      = errors.New("enter the code from your authenticator app")
+	ErrBadMFACode       = errors.New("that code is not correct")
 )
 
 // SSOError is a failed SSO login; Code is shown to the login page (/login?error=<code>).
 type SSOError struct {
-	Code    string // sso_failed | no_access | disabled | state_mismatch
+	Code    string // sso_failed | no_access | disabled | state_mismatch | link_required
 	Message string
 	Err     error
 }
@@ -217,22 +219,28 @@ func (s *Service) ResetLocalAdmin(ctx context.Context, password string) (string,
 		return "", err
 	}
 	if u, err := s.st.GetUser(ctx, cred.UserID); err == nil && u.Disabled {
-		if _, err := s.st.UpdateUser(ctx, u.ID, true, false); err != nil {
+		f := false
+		if _, err := s.st.UpdateUser(ctx, u.ID, store.UserUpdate{Disabled: &f}); err != nil {
 			return "", err
 		}
+	}
+	// The built-in account is the way back in: make sure it is still an admin.
+	if err := s.st.MakeAdmin(ctx, cred.UserID); err != nil {
+		return "", err
 	}
 	return password, nil
 }
 
 // ---- local login ----
 
-// LoginLocal checks the local admin password with lockout. mustChange is true when the
-// password was generated and has to be replaced.
+// LoginLocal checks a local password (by username or email) with lockout. mustChange is true
+// when the password was generated or set by an admin and has to be replaced. The caller
+// decides about the second factor (see NextStep) before starting a session.
 func (s *Service) LoginLocal(ctx context.Context, username, password string) (user *model.User, mustChange bool, err error) {
 	if !s.cfg.Local {
 		return nil, false, ErrLocalDisabled
 	}
-	cred, err := s.st.GetLocalCredential(ctx, strings.TrimSpace(username))
+	cred, err := s.st.FindLocalCredential(ctx, strings.TrimSpace(username))
 	if errors.Is(err, store.ErrNotFound) {
 		// Spend comparable time so usernames can't be probed by timing.
 		VerifyPassword(password, dummyHash)
@@ -243,7 +251,10 @@ func (s *Service) LoginLocal(ctx context.Context, username, password string) (us
 	if cred.LockedUntil != nil && cred.LockedUntil.After(time.Now()) {
 		return nil, false, ErrLocked
 	}
-	if !VerifyPassword(password, cred.PasswordHash) {
+	if cred.PasswordHash == "" || !VerifyPassword(password, cred.PasswordHash) {
+		if cred.PasswordHash == "" {
+			VerifyPassword(password, dummyHash) // invited, no password yet: same timing as a wrong one
+		}
 		if err := s.st.RecordLoginFailure(ctx, cred.UserID, maxLoginFailures, lockoutDuration); err != nil {
 			s.log.Error("record login failure", "error", err)
 		}
@@ -256,8 +267,6 @@ func (s *Service) LoginLocal(ctx context.Context, username, password string) (us
 	if u.Disabled {
 		return nil, false, ErrDisabled
 	}
-	_ = s.st.ResetLoginFailures(ctx, u.ID)
-	_ = s.st.TouchLogin(ctx, u.ID)
 	return u, cred.MustChange, nil
 }
 
@@ -405,16 +414,29 @@ func (s *Service) Options(ctx context.Context) ([]ProviderOption, error) {
 
 // BeginSSO redirects the browser to the provider's login page.
 func (s *Service) BeginSSO(w http.ResponseWriter, r *http.Request, providerID, returnTo string) error {
-	ctx := r.Context()
-	if s.publicURL == nil {
-		return ssoFail("sso_failed", "AVALOK_PUBLIC_URL is not set, so the identity provider has nowhere to send you back", nil)
-	}
-	ap, cp, err := s.provider(ctx, providerID)
+	target, err := s.startSSO(r.Context(), w, providerID, map[string]string{"return_to": SafeReturnTo(returnTo)})
 	if err != nil {
 		return err
 	}
+	http.Redirect(w, r, target, http.StatusFound)
+	return nil
+}
+
+// BeginLink starts an SSO flow that links the provider's account to userID (who is signed in
+// and re-confirmed who they are). It returns the URL to send the browser to.
+func (s *Service) BeginLink(ctx context.Context, w http.ResponseWriter, providerID, userID string) (string, error) {
+	return s.startSSO(ctx, w, providerID, map[string]string{"return_to": "/profile?linked=1#security", "link_user": userID})
+}
+
+func (s *Service) startSSO(ctx context.Context, w http.ResponseWriter, providerID string, data map[string]string) (string, error) {
+	if s.publicURL == nil {
+		return "", ssoFail("sso_failed", "AVALOK_PUBLIC_URL is not set, so the identity provider has nowhere to send you back", nil)
+	}
+	ap, cp, err := s.provider(ctx, providerID)
+	if err != nil {
+		return "", err
+	}
 	state, _ := NewToken("")
-	data := map[string]string{"return_to": SafeReturnTo(returnTo)}
 	var target string
 	switch ap.Kind {
 	case model.IdPOIDC:
@@ -425,14 +447,13 @@ func (s *Service) BeginSSO(w http.ResponseWriter, r *http.Request, providerID, r
 		err = ErrProviderNotFound
 	}
 	if err != nil {
-		return ssoFail("sso_failed", "could not start sign-in", err)
+		return "", ssoFail("sso_failed", "could not start sign-in", err)
 	}
 	if err := s.st.PutSSOState(ctx, state, providerID, data, ssoStateTTL); err != nil {
-		return err
+		return "", err
 	}
 	s.setStateCookie(w, state, ap.Kind)
-	http.Redirect(w, r, target, http.StatusFound)
-	return nil
+	return target, nil
 }
 
 // setStateCookie binds the login to this browser (prevents login CSRF). SAML posts back
@@ -464,12 +485,12 @@ func (s *Service) takeState(w http.ResponseWriter, r *http.Request, providerID, 
 }
 
 // FinishSSO completes an OIDC callback or SAML ACS post and returns the signed-in user and
-// where to send them. The caller starts the session.
-func (s *Service) FinishSSO(w http.ResponseWriter, r *http.Request, providerID string) (*model.User, string, error) {
+// where to send them. The caller starts the session (unless LinkedOnly).
+func (s *Service) FinishSSO(w http.ResponseWriter, r *http.Request, providerID string) (*SSOResult, error) {
 	ctx := r.Context()
 	ap, cp, err := s.provider(ctx, providerID)
 	if err != nil {
-		return nil, "", ssoFail("sso_failed", "unknown or disabled sign-in provider", err)
+		return nil, ssoFail("sso_failed", "unknown or disabled sign-in provider", err)
 	}
 	var id *identity
 	var data map[string]string
@@ -477,18 +498,18 @@ func (s *Service) FinishSSO(w http.ResponseWriter, r *http.Request, providerID s
 	case model.IdPOIDC:
 		q := r.URL.Query()
 		if e := q.Get("error"); e != "" {
-			return nil, "", ssoFail("sso_failed", "the identity provider refused the sign-in: "+orDefault(q.Get("error_description"), e), nil)
+			return nil, ssoFail("sso_failed", "the identity provider refused the sign-in: "+orDefault(q.Get("error_description"), e), nil)
 		}
 		if data, err = s.takeState(w, r, providerID, q.Get("state"), ap.Kind); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		id, err = cp.oidc.finish(ctx, q.Get("code"), data)
 	case model.IdPSAML:
 		if err := r.ParseForm(); err != nil {
-			return nil, "", ssoFail("sso_failed", "malformed SAML response", err)
+			return nil, ssoFail("sso_failed", "malformed SAML response", err)
 		}
 		if data, err = s.takeState(w, r, providerID, r.PostForm.Get("RelayState"), ap.Kind); err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		id, err = cp.saml.finish(r, data)
 	default:
@@ -497,50 +518,145 @@ func (s *Service) FinishSSO(w http.ResponseWriter, r *http.Request, providerID s
 	if err != nil {
 		var se *SSOError
 		if errors.As(err, &se) {
-			return nil, "", se
+			return nil, se
 		}
-		return nil, "", ssoFail("sso_failed", "sign-in could not be verified", err)
+		return nil, ssoFail("sso_failed", "sign-in could not be verified", err)
 	}
 	if id.Subject == "" {
-		return nil, "", ssoFail("sso_failed", "the identity provider did not send a user identifier", nil)
+		return nil, ssoFail("sso_failed", "the identity provider did not send a user identifier", nil)
 	}
-	user, err := s.st.UpsertLoginUser(ctx, store.UserLogin{Provider: providerID, ProviderKind: ap.Kind, Subject: id.Subject,
-		Email: strings.ToLower(id.Email), Name: id.Name, Groups: id.Groups, IdPAdmin: s.isIdPAdmin(id)}, s.cfg.AutoCreateUsers)
-	if errors.Is(err, store.ErrNotFound) {
-		return nil, "", ssoFail("no_access", "your account has not been added to Avalok yet; ask an administrator", nil)
-	} else if err != nil {
-		return nil, "", err
+	login := store.UserLogin{Provider: providerID, ProviderKind: ap.Kind, Subject: id.Subject,
+		Email: strings.ToLower(id.Email), Name: id.Name, Groups: id.Groups}
+	res := &SSOResult{ReturnTo: data["return_to"]}
+	if linkUser := data["link_user"]; linkUser != "" {
+		// Started from the user's profile: attach this sign-in to their account.
+		if err := s.st.LinkIdentity(ctx, linkUser, login); err != nil {
+			if errors.Is(err, store.ErrConflict) {
+				return nil, ssoFail("link_conflict", "this single sign-on account is already linked to another Avalok user", err)
+			}
+			return nil, err
+		}
+		u, err := s.st.GetUser(ctx, linkUser)
+		if err != nil {
+			return nil, err
+		}
+		res.User, res.LinkedOnly = u, true
+		return res, nil
 	}
+	sec := s.Security(ctx)
+	lr, err := s.st.ResolveLogin(ctx, login, sec.LinkByEmailEnabled(), s.cfg.AutoCreateUsers)
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		return nil, ssoFail("no_access", "your account has not been added to Avalok yet; ask an administrator", nil)
+	case errors.Is(err, store.ErrLinkBlocked):
+		return nil, ssoFail("link_required", "an Avalok account with your email already exists; sign in with its password, then link single sign-on from your profile", nil)
+	case err != nil:
+		return nil, err
+	}
+	user := lr.User
+	res.Linked, res.Created = lr.Linked, lr.Created
 	if user.Disabled {
-		return nil, "", ssoFail("disabled", "your Avalok account is disabled", nil)
+		return nil, ssoFail("disabled", "your Avalok account is disabled", nil)
 	}
-	if !user.IsAdmin {
+	if user, err = s.syncIdPRole(ctx, user, id, sec); err != nil {
+		return nil, err
+	}
+	if user.Role == model.GlobalObserver {
 		sub, err := s.st.SubjectFor(ctx, user)
 		if err != nil {
-			return nil, "", err
+			return nil, err
 		}
 		if len(sub.Grants) == 0 {
-			return nil, "", ssoFail("no_access", "you signed in, but no team gives you access yet; ask an administrator to map one of your groups", nil)
+			return nil, ssoFail("no_access", "you signed in, but nothing is assigned to you yet; ask an administrator to add you to a team or product", nil)
 		}
 	}
-	return user, data["return_to"], nil
+	res.User = user
+	return res, nil
 }
 
-func (s *Service) isIdPAdmin(id *identity) bool {
-	for _, e := range s.cfg.AdminEmails {
-		if strings.EqualFold(strings.TrimSpace(e), id.Email) && id.Email != "" {
-			return true
-		}
-	}
-	for _, g := range s.cfg.AdminGroups {
-		for _, have := range id.Groups {
-			if g == have {
-				return true
+// SSOResult is a finished SSO sign-in.
+type SSOResult struct {
+	User     *model.User
+	ReturnTo string
+	Created  bool // a new account was created
+	Linked   bool // the sign-in was linked to an existing account by email
+	// LinkedOnly: the flow was started from the profile to link this sign-in; the user is
+	// already signed in, so no new session is needed.
+	LinkedOnly bool
+}
+
+// idpRoles returns the built-in roles the IdP assertion maps to, most privileged first.
+func (s *Service) idpRoles(id *identity) []model.GlobalRole {
+	in := func(groups []string) bool {
+		for _, g := range groups {
+			for _, have := range id.Groups {
+				if strings.TrimSpace(g) != "" && g == have {
+					return true
+				}
 			}
 		}
+		return false
 	}
-	return false
+	var out []model.GlobalRole
+	admin := in(s.cfg.AdminGroups)
+	for _, e := range s.cfg.AdminEmails {
+		if id.Email != "" && strings.EqualFold(strings.TrimSpace(e), id.Email) {
+			admin = true
+		}
+	}
+	if admin {
+		out = append(out, model.GlobalAdmin)
+	}
+	if in(s.cfg.AuditorGroups) {
+		out = append(out, model.GlobalAuditor)
+	}
+	if in(s.cfg.ProductOwnerGroups) {
+		out = append(out, model.GlobalProductOwner)
+	}
+	return out
 }
+
+// syncIdPRole applies the role the IdP maps the user to. A role an admin set by hand is kept
+// unless the IdP grants a higher one; a role that came from the IdP follows it (and falls back
+// to observer when the groups go away). With admin registration blocked, the IdP can't make
+// anyone an admin who isn't one already (except when no admin exists at all).
+func (s *Service) syncIdPRole(ctx context.Context, u *model.User, id *identity, sec model.SecuritySettings) (*model.User, error) {
+	roles := s.idpRoles(id)
+	if len(roles) > 0 && roles[0] == model.GlobalAdmin && sec.AdminRegistrationBlocked() && u.Role != model.GlobalAdmin {
+		n, err := s.st.CountAdmins(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if n > 0 {
+			s.log.Warn("ignored admin group/email for a user who is not an admin: admin registration is blocked",
+				"user", u.Email, "hint", "promote the user in Admin → Users, or allow admin registration in Admin → Settings")
+			roles = roles[1:]
+		}
+	}
+	want, fromIdP := u.Role, u.RoleFromIdP
+	switch {
+	case len(roles) > 0 && (u.RoleFromIdP || model.GlobalRoleRank(roles[0]) > model.GlobalRoleRank(u.Role)):
+		want, fromIdP = roles[0], true
+	case len(roles) == 0 && u.RoleFromIdP:
+		want, fromIdP = model.GlobalObserver, false
+	}
+	if want == u.Role && fromIdP == u.RoleFromIdP {
+		return u, nil
+	}
+	return s.st.SetRoleFromIdP(ctx, u.ID, want, fromIdP)
+}
+
+// Security returns the sign-in policies (defaults until an admin saves them).
+func (s *Service) Security(ctx context.Context) model.SecuritySettings {
+	sec := model.DefaultSecuritySettings()
+	if _, err := s.st.GetSetting(ctx, SecuritySettingsKey, &sec); err != nil {
+		s.log.Debug("reading security settings failed; using defaults", "error", err)
+	}
+	return sec
+}
+
+// SecuritySettingsKey is the settings row holding model.SecuritySettings.
+const SecuritySettingsKey = "security"
 
 // SAMLMetadata returns the SP metadata XML for a SAML provider (give this URL to the IdP).
 func (s *Service) SAMLMetadata(ctx context.Context, providerID string) ([]byte, error) {

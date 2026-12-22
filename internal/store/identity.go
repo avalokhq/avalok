@@ -3,9 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,249 +11,6 @@ import (
 	"github.com/avalokhq/avalok/internal/authz"
 	"github.com/avalokhq/avalok/internal/model"
 )
-
-// ---- users ----
-
-const userCols = `id, email, name, provider, provider_kind, subject, groups, is_admin, disabled, created_at, last_login_at`
-
-func scanUser(row pgx.Row) (*model.User, error) {
-	var u model.User
-	if err := row.Scan(&u.ID, &u.Email, &u.Name, &u.Provider, &u.ProviderKind, &u.Subject, &u.Groups, &u.IsAdmin, &u.Disabled, &u.CreatedAt, &u.LastLoginAt); err != nil {
-		return nil, mapErr(err)
-	}
-	if u.Groups == nil {
-		u.Groups = []string{}
-	}
-	return &u, nil
-}
-
-// GetUser returns a user by id.
-func (s *Store) GetUser(ctx context.Context, id string) (*model.User, error) {
-	return scanUser(s.pool.QueryRow(ctx, "SELECT "+userCols+" FROM users WHERE id=$1", id))
-}
-
-// UserLogin is the identity asserted by an IdP at login.
-type UserLogin struct {
-	Provider     string
-	ProviderKind model.IdentityProviderKind
-	Subject      string
-	Email        string
-	Name         string
-	Groups       []string
-	// IdPAdmin is true when admin_groups/admin_emails match. Admin granted this way is
-	// re-evaluated at every login; admin set in the UI is kept.
-	IdPAdmin bool
-}
-
-// UpsertLoginUser creates or refreshes the user for an IdP login. create=false refuses
-// unknown users (auto_create_users off) with ErrNotFound.
-func (s *Store) UpsertLoginUser(ctx context.Context, in UserLogin, create bool) (*model.User, error) {
-	if in.Groups == nil {
-		in.Groups = []string{}
-	}
-	u, err := scanUser(s.pool.QueryRow(ctx, `UPDATE users SET email=$3, name=$4, groups=$5,
-			is_admin = CASE WHEN $6 THEN true WHEN admin_from_idp THEN false ELSE is_admin END,
-			admin_from_idp = CASE WHEN $6 THEN true WHEN admin_from_idp THEN false ELSE admin_from_idp END,
-			last_login_at = now()
-		WHERE provider=$1 AND subject=$2 RETURNING `+userCols, in.Provider, in.Subject, in.Email, in.Name, in.Groups, in.IdPAdmin))
-	if err == nil || !errors.Is(err, ErrNotFound) {
-		return u, err
-	}
-	if !create {
-		return nil, ErrNotFound
-	}
-	return scanUser(s.pool.QueryRow(ctx, `INSERT INTO users (id, email, name, provider, provider_kind, subject, groups, is_admin, admin_from_idp, last_login_at)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$8,now())
-		ON CONFLICT (provider, subject) DO UPDATE SET last_login_at = now()
-		RETURNING `+userCols, NewID("usr"), in.Email, in.Name, in.Provider, in.ProviderKind, in.Subject, in.Groups, in.IdPAdmin))
-}
-
-// UserFilter filters ListUsers.
-type UserFilter struct {
-	Q        string
-	Admin    *bool
-	Disabled *bool
-}
-
-// ListUsers lists users ordered by email.
-func (s *Store) ListUsers(ctx context.Context, f UserFilter, p PageReq) (*model.Page[model.User], error) {
-	b := &sqlBuilder{}
-	searchFilter(b, "(lower(email) || ' ' || lower(name))", f.Q)
-	if f.Admin != nil {
-		b.add("is_admin = " + b.arg(*f.Admin))
-	}
-	if f.Disabled != nil {
-		b.add("disabled = " + b.arg(*f.Disabled))
-	}
-	total, err := s.count(ctx, "users", b)
-	if err != nil {
-		return nil, err
-	}
-	var afterEmail, afterID string
-	if decodeCursor(p.Cursor, &afterEmail, &afterID) {
-		b.add("(lower(email), id) > (" + b.arg(afterEmail) + ", " + b.arg(afterID) + ")")
-	}
-	rows, err := s.pool.Query(ctx, "SELECT "+userCols+" FROM users"+b.clause()+" ORDER BY lower(email), id LIMIT "+fmt.Sprint(p.limit()+1), b.args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	page := &model.Page[model.User]{Items: []model.User{}, Total: total}
-	for rows.Next() {
-		u, err := scanUser(rows)
-		if err != nil {
-			return nil, err
-		}
-		page.Items = append(page.Items, *u)
-	}
-	if len(page.Items) > p.limit() {
-		page.Items = page.Items[:p.limit()]
-		last := page.Items[len(page.Items)-1]
-		page.NextCursor = encodeCursor(strings.ToLower(last.Email), last.ID)
-	}
-	return page, rows.Err()
-}
-
-// UpdateUser sets admin/disabled flags. Disabling deletes the user's sessions and tokens.
-func (s *Store) UpdateUser(ctx context.Context, id string, isAdmin, disabled bool) (*model.User, error) {
-	var u *model.User
-	err := s.tx(ctx, func(tx pgx.Tx) error {
-		var err error
-		u, err = scanUser(tx.QueryRow(ctx, `UPDATE users SET is_admin=$2, admin_from_idp = admin_from_idp AND $2, disabled=$3 WHERE id=$1 RETURNING `+userCols, id, isAdmin, disabled))
-		if err != nil {
-			return err
-		}
-		if disabled {
-			if _, err := tx.Exec(ctx, "DELETE FROM sessions WHERE user_id=$1", id); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	return u, err
-}
-
-// DeleteUser removes a user and everything they own (sessions, tokens, local credentials).
-func (s *Store) DeleteUser(ctx context.Context, id string) error {
-	return s.tx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, "UPDATE teams SET members = array_remove(members, $1) WHERE $1 = ANY(members)", id); err != nil {
-			return err
-		}
-		tag, err := tx.Exec(ctx, "DELETE FROM users WHERE id=$1", id)
-		if err == nil && tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-		return err
-	})
-}
-
-// CountAdmins counts enabled admins (to refuse removing the last one).
-func (s *Store) CountAdmins(ctx context.Context) (int, error) {
-	var n int
-	err := s.pool.QueryRow(ctx, "SELECT count(*) FROM users WHERE is_admin AND NOT disabled").Scan(&n)
-	return n, err
-}
-
-// ---- local credentials ----
-
-// LocalCredential is a username/password for the built-in local provider.
-type LocalCredential struct {
-	UserID         string
-	Username       string
-	PasswordHash   string
-	MustChange     bool
-	FailedAttempts int
-	LockedUntil    *time.Time
-}
-
-// GetLocalCredential looks up a local login by username.
-func (s *Store) GetLocalCredential(ctx context.Context, username string) (*LocalCredential, error) {
-	var c LocalCredential
-	err := s.pool.QueryRow(ctx, `SELECT user_id, username, password_hash, must_change, failed_attempts, locked_until
-		FROM local_credentials WHERE username=$1`, username).Scan(&c.UserID, &c.Username, &c.PasswordHash, &c.MustChange, &c.FailedAttempts, &c.LockedUntil)
-	if err != nil {
-		return nil, mapErr(err)
-	}
-	return &c, nil
-}
-
-// GetLocalCredentialByUser looks up a local login by user id.
-func (s *Store) GetLocalCredentialByUser(ctx context.Context, userID string) (*LocalCredential, error) {
-	var c LocalCredential
-	err := s.pool.QueryRow(ctx, `SELECT user_id, username, password_hash, must_change, failed_attempts, locked_until
-		FROM local_credentials WHERE user_id=$1`, userID).Scan(&c.UserID, &c.Username, &c.PasswordHash, &c.MustChange, &c.FailedAttempts, &c.LockedUntil)
-	if err != nil {
-		return nil, mapErr(err)
-	}
-	return &c, nil
-}
-
-// EnsureLocalAdmin creates the local admin user + credential if the username doesn't exist.
-// Returns created=true when it was created.
-func (s *Store) EnsureLocalAdmin(ctx context.Context, username, email, hash string, mustChange bool) (bool, error) {
-	if _, err := s.GetLocalCredential(ctx, username); err == nil {
-		return false, nil
-	} else if !errors.Is(err, ErrNotFound) {
-		return false, err
-	}
-	created := false
-	err := s.tx(ctx, func(tx pgx.Tx) error {
-		id := NewID("usr")
-		tag, err := tx.Exec(ctx, `INSERT INTO users (id, email, name, provider, provider_kind, subject, is_admin)
-			VALUES ($1,$2,$3,'local','local',$3,true) ON CONFLICT (provider, subject) DO NOTHING`, id, email, username)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			if err := tx.QueryRow(ctx, "SELECT id FROM users WHERE provider='local' AND subject=$1", username).Scan(&id); err != nil {
-				return err
-			}
-		}
-		tag, err = tx.Exec(ctx, `INSERT INTO local_credentials (user_id, username, password_hash, must_change) VALUES ($1,$2,$3,$4)
-			ON CONFLICT DO NOTHING`, id, username, hash, mustChange)
-		created = err == nil && tag.RowsAffected() > 0
-		return err
-	})
-	return created, err
-}
-
-// SetPassword replaces a local password hash, clears lockout, and (optionally) revokes sessions.
-func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange, revokeSessions bool) error {
-	return s.tx(ctx, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE local_credentials SET password_hash=$2, must_change=$3, failed_attempts=0, locked_until=NULL, updated_at=now()
-			WHERE user_id=$1`, userID, hash, mustChange)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-		if revokeSessions {
-			_, err = tx.Exec(ctx, "DELETE FROM sessions WHERE user_id=$1", userID)
-		}
-		return err
-	})
-}
-
-// RecordLoginFailure increments failures and locks the account for lockFor after max attempts.
-func (s *Store) RecordLoginFailure(ctx context.Context, userID string, max int, lockFor time.Duration) error {
-	_, err := s.pool.Exec(ctx, `UPDATE local_credentials SET failed_attempts = failed_attempts + 1,
-		locked_until = CASE WHEN failed_attempts + 1 >= $2 THEN now() + $3::interval ELSE locked_until END
-		WHERE user_id=$1`, userID, max, fmt.Sprintf("%d seconds", int(lockFor.Seconds())))
-	return err
-}
-
-// ResetLoginFailures clears the failure counter after a successful login.
-func (s *Store) ResetLoginFailures(ctx context.Context, userID string) error {
-	_, err := s.pool.Exec(ctx, "UPDATE local_credentials SET failed_attempts=0, locked_until=NULL WHERE user_id=$1", userID)
-	return err
-}
-
-// TouchLogin records the login time.
-func (s *Store) TouchLogin(ctx context.Context, userID string) error {
-	_, err := s.pool.Exec(ctx, "UPDATE users SET last_login_at=now() WHERE id=$1", userID)
-	return err
-}
 
 // ---- sessions ----
 
@@ -272,16 +27,14 @@ func (s *Store) CreateSession(ctx context.Context, sess *model.Session, tokenHas
 // SessionByToken returns a live (not expired, not idle) session and its user.
 func (s *Store) SessionByToken(ctx context.Context, tokenHash string, idle time.Duration) (*model.Session, *model.User, error) {
 	var sess model.Session
-	row := s.pool.QueryRow(ctx, `SELECT se.id, se.user_id, se.created_at, se.expires_at, se.last_seen_at, se.ip, se.user_agent,
-			u.id, u.email, u.name, u.provider, u.provider_kind, u.subject, u.groups, u.is_admin, u.disabled, u.created_at, u.last_login_at
-		FROM sessions se JOIN users u ON u.id = se.user_id
+	row := s.pool.QueryRow(ctx, `SELECT `+userCols+`, se.id, se.user_id, se.created_at, se.expires_at, se.last_seen_at, se.ip, se.user_agent
+		FROM sessions se JOIN users u ON u.id = se.user_id`+userJoins+`
 		WHERE se.token_hash=$1 AND se.expires_at > now() AND se.last_seen_at > now() - $2::interval`, tokenHash, fmt.Sprintf("%d seconds", int(idle.Seconds())))
-	var u model.User
-	if err := row.Scan(&sess.ID, &sess.UserID, &sess.CreatedAt, &sess.ExpiresAt, &sess.LastSeenAt, &sess.IP, &sess.UserAgent,
-		&u.ID, &u.Email, &u.Name, &u.Provider, &u.ProviderKind, &u.Subject, &u.Groups, &u.IsAdmin, &u.Disabled, &u.CreatedAt, &u.LastLoginAt); err != nil {
-		return nil, nil, mapErr(err)
+	u, err := scanUser(row, &sess.ID, &sess.UserID, &sess.CreatedAt, &sess.ExpiresAt, &sess.LastSeenAt, &sess.IP, &sess.UserAgent)
+	if err != nil {
+		return nil, nil, err
 	}
-	return &sess, &u, nil
+	return &sess, u, nil
 }
 
 // TouchSession bumps last_seen_at at most once a minute (to limit write load).
@@ -373,18 +126,15 @@ func (s *Store) ListAPITokens(ctx context.Context, userID string) ([]model.APITo
 // APITokenByHash resolves a token to its user (rejects expired tokens and disabled users).
 func (s *Store) APITokenByHash(ctx context.Context, hash string) (*model.APIToken, *model.User, error) {
 	var t model.APIToken
-	var u model.User
-	err := s.pool.QueryRow(ctx, `SELECT t.id, t.user_id, t.name, t.prefix, t.expires_at, t.last_used_at, t.created_at,
-			u.id, u.email, u.name, u.provider, u.provider_kind, u.subject, u.groups, u.is_admin, u.disabled, u.created_at, u.last_login_at
-		FROM api_tokens t JOIN users u ON u.id = t.user_id
-		WHERE t.hash=$1 AND (t.expires_at IS NULL OR t.expires_at > now())`, hash).Scan(
-		&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.ExpiresAt, &t.LastUsedAt, &t.CreatedAt,
-		&u.ID, &u.Email, &u.Name, &u.Provider, &u.ProviderKind, &u.Subject, &u.Groups, &u.IsAdmin, &u.Disabled, &u.CreatedAt, &u.LastLoginAt)
+	u, err := scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+`, t.id, t.user_id, t.name, t.prefix, t.expires_at, t.last_used_at, t.created_at
+		FROM api_tokens t JOIN users u ON u.id = t.user_id`+userJoins+`
+		WHERE t.hash=$1 AND (t.expires_at IS NULL OR t.expires_at > now())`, hash),
+		&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.ExpiresAt, &t.LastUsedAt, &t.CreatedAt)
 	if err != nil {
-		return nil, nil, mapErr(err)
+		return nil, nil, err
 	}
 	_, _ = s.pool.Exec(ctx, "UPDATE api_tokens SET last_used_at=now() WHERE id=$1 AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')", t.ID)
-	return &t, &u, nil
+	return &t, u, nil
 }
 
 // DeleteAPIToken revokes a token owned by userID ("" = any owner, admin use).
@@ -628,20 +378,51 @@ func (s *Store) TeamsOf(ctx context.Context, userID string, groups []string) ([]
 
 // SubjectFor builds the authorization subject for a user.
 func (s *Store) SubjectFor(ctx context.Context, u *model.User) (*authz.Subject, error) {
-	sub := &authz.Subject{UserID: u.ID, Email: u.Email, Admin: u.IsAdmin}
+	admin := u.Role == model.GlobalAdmin
+	sub := &authz.Subject{UserID: u.ID, Email: u.Email, Role: u.Role, Admin: admin}
 	teams, err := s.TeamsOf(ctx, u.ID, u.Groups)
 	if err != nil {
 		return nil, err
 	}
 	sub.Teams = teams
-	if u.IsAdmin {
+	if admin {
 		return sub, nil
 	}
 	g, err := s.GrantsFor(ctx, u.ID, u.Groups)
 	if err != nil {
 		return nil, err
 	}
-	sub.Grants = g
+	// Products assigned to the user: viewers see the product's sources, Product Owners operate
+	// the products they own.
+	owner := u.Role == model.GlobalProductOwner
+	assigned, err := s.AssignedProducts(ctx, u.ID, teams, owner)
+	if err != nil {
+		return nil, err
+	}
+	if len(assigned) > 0 {
+		ids := make([]string, len(assigned))
+		for i, a := range assigned {
+			ids[i] = a.ProductID
+		}
+		sels, err := s.ProductSelectors(ctx, ids)
+		if err != nil {
+			return nil, err
+		}
+		for _, a := range assigned {
+			role := model.RoleViewer
+			if a.Owner {
+				role = model.RoleOperator
+			}
+			for _, sel := range sels[a.ProductID] {
+				g = append(g, authz.Grant{TeamName: a.Name, Role: role, Selector: sel, ProductID: a.ProductID})
+			}
+		}
+	}
+	if u.Role == model.GlobalAuditor {
+		// Auditors read every source; the empty selector matches everything.
+		g = append(g, authz.Grant{TeamName: "Auditor role", Role: model.RoleOperator})
+	}
+	sub.Grants = authz.CapGrants(g, authz.RoleCap(u.Role))
 	return sub, nil
 }
 
@@ -1000,4 +781,41 @@ func (s *Store) CredentialAlive(ctx context.Context, sessionID, tokenID string) 
 	var alive bool
 	err := s.pool.QueryRow(ctx, q, id).Scan(&alive)
 	return alive, err
+}
+
+// AddGroupMembersAsDirect makes everyone currently matched by a team's IdP groups (as of their
+// last sign-in) a direct member, so they keep the team when the groups stop arriving (an IdP
+// being retired). Returns how many people were added.
+func (s *Store) AddGroupMembersAsDirect(ctx context.Context, teamID string) (int, error) {
+	var added int
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		var members, groups []string
+		if err := tx.QueryRow(ctx, "SELECT members, idp_groups FROM teams WHERE id=$1 FOR UPDATE", teamID).Scan(&members, &groups); err != nil {
+			return mapErr(err)
+		}
+		rows, err := tx.Query(ctx, "SELECT id FROM users WHERE groups && $1::text[] AND NOT (id = ANY($2)) ORDER BY id", groups, members)
+		if err != nil {
+			return err
+		}
+		var ids []string
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err != nil {
+				rows.Close()
+				return err
+			}
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		added = len(ids)
+		if added == 0 {
+			return nil
+		}
+		_, err = tx.Exec(ctx, "UPDATE teams SET members = members || $2::text[], updated_at = now() WHERE id=$1", teamID, ids)
+		return err
+	})
+	return added, err
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"os"
 	"testing"
 	"time"
 
@@ -17,10 +16,7 @@ import (
 //	docker run -d -e POSTGRES_PASSWORD=x -p 5432:5432 postgres:17
 //	AVALOK_TEST_DATABASE_URL=postgres://postgres:x@localhost:5432/postgres go test ./internal/store -run Products
 func TestProductsPostgres(t *testing.T) {
-	url := os.Getenv("AVALOK_TEST_DATABASE_URL")
-	if url == "" {
-		t.Skip("AVALOK_TEST_DATABASE_URL not set")
-	}
+	url := freshDB(t) // a throwaway database, so reruns start clean
 	ctx := context.Background()
 	key := make([]byte, 32)
 	_, _ = rand.Read(key)
@@ -182,7 +178,7 @@ func TestProductsPostgres(t *testing.T) {
 	if len(grants) != 3 || grants[0].ProductID != dev.ID {
 		t.Fatalf("grants: %+v", grants)
 	}
-	sub, err := s.SubjectFor(ctx, &model.User{ID: "user_1"})
+	sub, err := s.SubjectFor(ctx, &model.User{ID: "user_1", Role: model.GlobalObserver})
 	must(err)
 	if len(sub.Teams) != 1 || !sub.Can(got.EffectiveLabels, model.RoleViewer) {
 		t.Fatalf("subject: %+v", sub)

@@ -16,7 +16,7 @@ Avalok holds credentials for your clusters, clouds and VMs, so treat it like any
 | 1 | Serve Avalok over **HTTPS** only. | Session cookies are marked `Secure` and use the `__Host-` prefix over HTTPS. | `ingress.tls.enabled: true`, or TLS on your reverse proxy. |
 | 2 | Set the **public URL** exactly. | Sign-in redirects and cross-site request protection check it. | `publicUrl` / `AVALOK_PUBLIC_URL` |
 | 3 | Turn on **SSO** and add your admins by group. | Central off-boarding and MFA. | [Authentication]({{< relref "/docs/authentication/overview" >}}) |
-| 4 | Turn off the **local admin login** once SSO works. | One less password to protect. It can be turned back on for recovery. | `auth.local: false` / `AVALOK_AUTH_LOCAL=false`. See [Local admin and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
+| 4 | Turn off **local sign-in** once SSO works, or keep two-factor required for every local role. | Fewer passwords to protect. It can be turned back on for recovery. | `auth.local: false` / `AVALOK_AUTH_LOCAL=false`, or **Admin → Settings → Security**. See [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
 | 5 | Give teams the **smallest role** they need. | Access is denied by default; download and search need **operator**. | [Access control]({{< relref "/docs/access-control" >}}) |
 | 6 | Use **workload identity** instead of stored keys. | No long-lived secrets to leak or rotate. | IRSA / Pod Identity, Entra Workload ID, GKE Workload Identity |
 | 7 | Grant **read-only** access to sources. | Avalok never writes to your systems. | The policies in each [source guide]({{< relref "/docs/sources/overview" >}}) |
@@ -153,7 +153,7 @@ If you use `secrets.existingSecret`, make the same changes in your secret store 
 
 | What | How |
 |---|---|
-| Admin password | Change it in the UI, or reset it with `avalok admin reset-password`. See [Local admin and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
+| Admin password | Change it in the UI, or reset it with `avalok admin reset-password`. See [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
 | SSO client secret | Update the Kubernetes Secret referenced in `auth.oidc[].clientSecret`, then restart the pods. |
 | Database password | Change it in PostgreSQL first, then in the Secret or `.env`, then restart Avalok. |
 | An agent's identity | Revoke the agent in **Fleet → Agents**, then enroll it again with a new token. |

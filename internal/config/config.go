@@ -100,15 +100,19 @@ type AuthConfig struct {
 	// SessionTTL is the absolute session lifetime; IdleTimeout logs out inactive sessions.
 	SessionTTL  time.Duration `yaml:"session_ttl" env:"AUTH_SESSION_TTL"`
 	IdleTimeout time.Duration `yaml:"idle_timeout" env:"AUTH_IDLE_TIMEOUT"`
-	// Local enables the built-in admin login (username "admin"). On first start a random
-	// password is generated and printed to the log unless BootstrapPassword is set.
-	// Turn off once SSO works; `avalok admin reset-password` re-enables access in emergencies.
+	// Local enables username/password sign-in: the built-in admin (username "admin") and the
+	// local users admins create. On first start a random admin password is generated and
+	// printed to the log unless BootstrapPassword is set. `avalok admin reset-password`
+	// re-enables access in emergencies.
 	Local             bool   `yaml:"local" env:"AUTH_LOCAL"`
 	BootstrapPassword string `yaml:"bootstrap_password" env:"AUTH_BOOTSTRAP_PASSWORD"`
 	// AdminGroups: IdP groups whose members become Avalok admins.
 	AdminGroups []string `yaml:"admin_groups" env:"AUTH_ADMIN_GROUPS"`
 	// AdminEmails: emails that become admins on SSO login (useful before groups are mapped).
 	AdminEmails []string `yaml:"admin_emails" env:"AUTH_ADMIN_EMAILS"`
+	// AuditorGroups / ProductOwnerGroups: IdP groups whose members get those built-in roles.
+	AuditorGroups      []string `yaml:"auditor_groups" env:"AUTH_AUDITOR_GROUPS"`
+	ProductOwnerGroups []string `yaml:"product_owner_groups" env:"AUTH_PRODUCT_OWNER_GROUPS"`
 	// AutoCreateUsers creates users on first SSO login (JIT). With no team match they see nothing.
 	AutoCreateUsers bool `yaml:"auto_create_users" env:"AUTH_AUTO_CREATE_USERS"`
 

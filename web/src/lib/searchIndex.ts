@@ -2,7 +2,7 @@
 // deep-linking to the exact tab or setting (never just the page).
 import type { Capabilities } from './session'
 
-export type Need = 'admin' | 'fleet' | 'local'
+export type Need = 'admin' | 'adminArea' | 'fleet' | 'local'
 
 export interface StaticEntry {
   id: string
@@ -23,7 +23,7 @@ const setting = (key: string, title: string, keywords: string): StaticEntry => (
   section: 'Admin › Settings',
   to: `/admin?tab=settings&focus=${key}`,
   keywords,
-  need: 'admin',
+  need: 'adminArea',
   kind: 'setting',
 })
 
@@ -39,29 +39,40 @@ export const STATIC_ENTRIES: StaticEntry[] = [
   { id: 'fleet-enroll', title: 'Enroll agent', section: 'Fleet › Agents', to: '/fleet?tab=agents&enroll=1', keywords: 'install add vm host token', need: 'admin', kind: 'action' },
   { id: 'fleet-sources', title: 'Sources', section: 'Fleet', to: '/fleet?tab=sources', keywords: 'log source manage', need: 'fleet', kind: 'page' },
 
-  { id: 'admin-users', title: 'Users', section: 'Admin', to: '/admin?tab=users', keywords: 'people accounts disable sessions', need: 'admin', kind: 'page' },
-  { id: 'admin-teams', title: 'Teams', section: 'Admin', to: '/admin?tab=teams', keywords: 'rbac roles groups policies access', need: 'admin', kind: 'page' },
+  { id: 'admin-users', title: 'Users', section: 'Admin', to: '/admin?tab=users', keywords: 'people accounts disable sessions local', need: 'adminArea', kind: 'page' },
+  { id: 'admin-add-user', title: 'Add user', section: 'Admin › Users', to: '/admin?tab=users&add=1', keywords: 'invite create local account password new person onboard', need: 'admin', kind: 'action' },
+  { id: 'admin-import-users', title: 'Import users', section: 'Admin › Users', to: '/admin?tab=users&add=bulk', keywords: 'bulk csv invite many onboard', need: 'admin', kind: 'action' },
+  { id: 'admin-users-password-only', title: 'Users with only a password', section: 'Admin › Users', to: '/admin?tab=users&kind=password_only', keywords: 'local sign-in no sso migrate lockout', need: 'adminArea', kind: 'page' },
+  { id: 'admin-users-sso-only', title: 'Users with only single sign-on', section: 'Admin › Users', to: '/admin?tab=users&kind=sso_only', keywords: 'sso oidc saml no password migrate lockout', need: 'adminArea', kind: 'page' },
+  { id: 'admin-teams', title: 'Teams', section: 'Admin', to: '/admin?tab=teams', keywords: 'rbac roles groups policies access', need: 'adminArea', kind: 'page' },
+  { id: 'admin-roles', title: 'Built-in roles', section: 'Admin › Teams & access', to: '/admin?tab=teams&roles=1', keywords: 'admin auditor product owner observer permissions rbac', need: 'adminArea', kind: 'page' },
   { id: 'admin-sso', title: 'SSO settings', section: 'Admin', to: '/admin?tab=sso', keywords: 'single sign-on oidc saml okta entra azure ad google identity provider login', need: 'admin', kind: 'page' },
-  { id: 'admin-audit', title: 'Audit log', section: 'Admin', to: '/admin?tab=audit', keywords: 'history events who did', need: 'admin', kind: 'page' },
+  { id: 'admin-audit', title: 'Audit log', section: 'Admin', to: '/admin?tab=audit', keywords: 'history events who did', need: 'adminArea', kind: 'page' },
   { id: 'admin-settings', title: 'Settings', section: 'Admin', to: '/admin?tab=settings', keywords: 'configuration preferences', need: 'admin', kind: 'page' },
-  { id: 'admin-diagnostics', title: 'Diagnostics', section: 'Admin', to: '/admin?tab=diagnostics', keywords: 'health support bundle version debug', need: 'admin', kind: 'page' },
+  { id: 'admin-diagnostics', title: 'Diagnostics', section: 'Admin', to: '/admin?tab=diagnostics', keywords: 'health support bundle version debug', need: 'adminArea', kind: 'page' },
 
   setting('org_name', 'Organization name', 'company title branding'),
   setting('login_banner', 'Login banner', 'notice message legal warning sign-in'),
   setting('default_tail_lines', 'Default tail lines', 'history recent lines'),
   setting('session_ttl_hours', 'Session lifetime', 'ttl expiry hours timeout'),
   setting('idle_timeout_minutes', 'Idle timeout', 'inactivity sign out minutes'),
-  setting('local_login_enabled', 'Local admin login', 'password break glass disable'),
+  setting('local_login_enabled', 'Local sign-in', 'password break glass disable local users'),
+  setting('admin_registration', 'Admin registration', 'block new admins invite promote security'),
+  setting('require_mfa_roles', 'Require two-factor authentication', '2fa mfa totp authenticator otp security'),
+  setting('link_by_email', 'Link SSO accounts by email', 'merge identities local sso gitlab ldap'),
 
   { id: 'profile', title: 'Your profile', section: 'Account', to: '/profile', keywords: 'me account teams', kind: 'page' },
   { id: 'profile-tokens', title: 'API tokens', section: 'Account', to: '/profile#tokens', keywords: 'token key ci automation curl', kind: 'page' },
   { id: 'profile-password', title: 'Change password', section: 'Account', to: '/profile#password', keywords: 'local admin', need: 'local', kind: 'setting' },
+  { id: 'profile-mfa', title: 'Two-factor authentication', section: 'Account', to: '/profile#security', keywords: '2fa mfa totp authenticator recovery codes', need: 'local', kind: 'setting' },
+  { id: 'profile-sso-link', title: 'Linked sign-ins', section: 'Account', to: '/profile#security', keywords: 'link sso single sign-on account', kind: 'setting' },
   { id: 'shortcuts', title: 'Keyboard shortcuts', section: 'Help', action: 'shortcuts', keywords: 'keys hotkeys help', kind: 'action' },
   { id: 'logout', title: 'Sign out', section: 'Account', action: 'logout', keywords: 'log out logout', kind: 'action' },
 ]
 
 export function allowed(e: StaticEntry, caps: Capabilities, isLocal: boolean): boolean {
   if (e.need === 'admin') return caps.admin
+  if (e.need === 'adminArea') return caps.adminArea
   if (e.need === 'fleet') return caps.canManageFleet
   if (e.need === 'local') return isLocal
   return true

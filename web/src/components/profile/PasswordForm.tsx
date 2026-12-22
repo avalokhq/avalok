@@ -7,10 +7,11 @@ import { PasswordInput } from '../ui/Input'
 import { useToast } from '../ui/feedbackContext'
 import { api, ApiError, errorMessage } from '../../lib/api'
 import { PASSWORD_CHANGED_KEY } from '../../lib/setup'
+import { useSession } from '../../lib/session'
 
 const MIN_LENGTH = 12
 
-/** Change the local admin password. SSO users manage passwords at their identity provider. */
+/** Change your local password. SSO-only users manage passwords at their identity provider. */
 export default function PasswordForm() {
   const [current, setCurrent] = useState('')
   const [next, setNext] = useState('')
@@ -18,6 +19,7 @@ export default function PasswordForm() {
   const [error, setError] = useState<unknown>(null)
   const [pending, setPending] = useState(false)
   const toast = useToast()
+  const { refresh } = useSession()
 
   const fields = error instanceof ApiError ? error.fieldErrors : {}
   const mismatch = again.length > 0 && next !== again
@@ -38,6 +40,7 @@ export default function PasswordForm() {
       setNext('')
       setAgain('')
       toast.success('Password changed')
+      void refresh()
     } catch (err) {
       setError(err)
     } finally {
@@ -46,7 +49,7 @@ export default function PasswordForm() {
   }
 
   return (
-    <Section title="Password" description="For the local admin account. Use a long, unique password; it unlocks everything.">
+    <Section title="Password" description="For signing in with your username or email. Use a long, unique password.">
       <form id="password" onSubmit={submit} className="max-w-md scroll-mt-6 space-y-4 rounded-card border border-line bg-surface p-5 shadow-sm">
         {general && <Alert>{general}</Alert>}
         <FormField label="Current password" htmlFor="pw-current" error={currentError}>

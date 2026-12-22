@@ -100,7 +100,7 @@ auth:
 3. Copy the **Value** now (not the Secret ID). It is only shown once.
 
 {{% alert context="warning" %}}
-Entra client secrets expire. Put a reminder in your calendar, or SSO will stop working on that day. The local admin account is your way back in if that happens.
+Entra client secrets expire. Put a reminder in your calendar, or SSO will stop working on that day. The built-in local `admin` account is your way back in if that happens.
 {{% /alert %}}
 
 ### Step 3: Send groups in the token

@@ -131,10 +131,12 @@ Back up the encryption key. Without it, every stored credential is unreadable. S
 
 | Value | Default | What it does |
 |---|---|---|
-| `auth.local` | `true` | The built-in `admin` login. Set `false` once SSO works. |
+| `auth.local` | `true` | Username/password sign-in for local users, including the built-in `admin`. Set `false` once SSO works to force everyone through SSO. |
 | `auth.bootstrapPassword` | `""` | Initial admin password. Empty = random (shown in the install notes). Used only on first start. |
 | `auth.adminGroups` | `[]` | IdP groups whose members are admins. Entra ID sends group object IDs unless configured otherwise. |
 | `auth.adminEmails` | `[]` | Emails that become admins on SSO sign-in. |
+| `auth.auditorGroups` | `[]` | IdP groups whose members get the **Auditor** role. |
+| `auth.productOwnerGroups` | `[]` | IdP groups whose members get the **Product Owner** role. |
 | `auth.autoCreateUsers` | `true` | Create users on first SSO sign-in. They see nothing until a team policy matches. |
 | `auth.oidc` | `[]` | OIDC providers. See [OIDC]({{< relref "/docs/authentication/oidc" >}}). |
 | `auth.saml` | `[]` | SAML providers. See [SAML]({{< relref "/docs/authentication/saml" >}}). |

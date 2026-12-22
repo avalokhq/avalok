@@ -94,10 +94,19 @@ The **Who** column shows the minimum access. "Viewer", "Operator" and "Editor" m
 | `GET /healthz` | Anyone | Liveness for load balancers. |
 | `GET /api/v1/version` | Anyone | `version`, `commit`, `built_at`. |
 | `GET /api/v1/auth/options` | Anyone | Which sign-in methods are offered. |
-| `POST /api/v1/auth/local/login` | Anyone | Local sign-in (rate limited). |
+| `POST /api/v1/auth/local/login` | Anyone | Local sign-in with `username` (or email) and `password` (rate limited). Returns `step`: `""` when signed in, `"mfa"` when a code is needed, or `"mfa_setup"` when the user's role requires two-factor they haven't set up, plus a short-lived `mfa_token`. |
+| `POST /api/v1/auth/local/mfa` | Anyone | Second step: `{"mfa_token", "code"}` (an authenticator or recovery code). |
+| `POST /api/v1/auth/local/mfa-setup`; `POST .../mfa-setup/confirm` | Anyone | Required setup during sign-in: get `secret`, `uri` and `qr_code`, then confirm with `{"mfa_token", "code"}`. The confirm response signs in and has `recovery_codes` **once**. |
+| `GET`, `POST /api/v1/auth/password-links/{token}` | Anyone with the link | Read an invite or reset link (`purpose`, `email`, `username`, `expires_at`), then use it with `{"password"}`. Answers like the login (`step`). `410` when used or expired. |
 | `GET /api/v1/me` | Signed in | Your user, teams and permissions, and the server version. |
 | `POST /api/v1/auth/logout` | Signed in | End the current session. |
 | `PUT /api/v1/me/password` | Local users | Change your password. |
+| `GET /api/v1/me/security` | Signed in | Your two-factor status, recovery codes left, linked SSO sign-ins and the providers you can link. |
+| `POST /api/v1/me/mfa/setup`; `POST /api/v1/me/mfa/confirm` | Local users | Start two-factor setup, then confirm with `{"code"}`; the response has `recovery_codes` **once**. |
+| `POST /api/v1/me/mfa/disable`; `POST /api/v1/me/mfa/recovery-codes` | Local users with two-factor | Turn it off (not when your role requires it) or replace the recovery codes. Body: `{"password", "code"}`. |
+| `POST /api/v1/me/identities/link` | Signed in (browser session) | `{"provider", "password", "code"}` → `{"redirect"}`: sign in to the provider there to link it. |
+| `DELETE /api/v1/me/identities/{provider}` | Signed in | Unlink an SSO sign-in (you must keep at least one way to sign in). |
+| `GET /api/v1/roles` | Signed in | The built-in roles with their permissions, plus `admin_registration`. |
 | `GET /api/v1/me/tokens` | Signed in | Your API tokens. |
 | `POST /api/v1/me/tokens` | Signed in | Create a token: `{"name": "CI", "expires_in_days": 90}` (0 = never). The response has `plaintext` **once**. |
 | `DELETE /api/v1/me/tokens/{id}` | Signed in | Revoke a token. |
@@ -122,10 +131,10 @@ The **Who** column shows the minimum access. "Viewer", "Operator" and "Editor" m
 
 | Method and path | Who | What it does |
 |---|---|---|
-| `GET /api/v1/products` | Signed in | Products you can see (a visible source, or one of your teams owns it), with `stats` over the sources you can see: `sources`, `services`, `kinds`, `health`. Filter: `q`. |
-| `POST /api/v1/products` | Admin | Create a product: `name`, optional `display_name`, `description`, `labels`, `owner_teams` (team ids), `rules`. |
+| `GET /api/v1/products` | Signed in | Products you can see (a visible source, you own it, one of your teams owns it, or you're one of its viewers), with `stats` over the sources you can see: `sources`, `services`, `kinds`, `health`. Filter: `q`. |
+| `POST /api/v1/products` | Admin | Create a product: `name`, optional `display_name`, `description`, `labels`, `owner_teams` (team ids), `owner_users` (Product Owner user ids), `viewer_users` (user ids), `rules`. |
 | `GET /api/v1/products/{id}` | Viewer of a member, or owner | A product with its `rules` (each with `matches` and `target_name`), `stats` and `can_edit`. |
-| `PATCH /api/v1/products/{id}` | Admin or owner team | Change fields and replace `rules`. Only admins rename or change `owner_teams`; owners can only add rules covering sources they're editors of, and no `labels` rules. Supports `If-Match`. |
+| `PATCH /api/v1/products/{id}` | Admin or Product Owner of it | Change fields and replace `rules`. Product Owners can change `viewer_users`; only admins rename or change `owner_teams` and `owner_users`; owners can only add rules covering sources they're editors of, and no `labels` rules. Supports `If-Match`. |
 | `DELETE /api/v1/products/{id}` | Admin | Delete a product and the policies that grant access through it. Sources are untouched. |
 | `POST /api/v1/products/preview` | Signed in | `{"rules": [...]}` → `{count, sample}` of the sources you can see that the rules match. |
 
@@ -177,22 +186,36 @@ Only for sources with files (`object-prefix`, `file`, `iis`).
 
 ### Administration
 
-All admin-only.
+Admins can call all of these. **Auditors** can call the reads (`GET`, and the access preview); everything that changes something is admin-only. **Product Owners** can only use `GET /api/v1/users/lookup`.
 
 | Method and path | What it does |
 |---|---|
-| `GET /api/v1/users`; `PATCH`, `DELETE /api/v1/users/{id}` | List, change (disable, admin) or delete users. |
+| `GET /api/v1/users` | List users. Filters: `q`, `role`, `kind` (`password`, `sso`, `password_only` or `sso_only`), `status` (`pending` or `locked`), `disabled`. |
+| `POST /api/v1/users` | Add a local user: `email`, `name`, `role`, `teams`, `products` (ids or names), `mode` (`invite` or `password`). The response has `invite_url` or `password` **once**. |
+| `POST /api/v1/users/bulk` | Add up to 500 users: `{"users": [...], "mode"}`. Each row reports its result. |
+| `GET /api/v1/users/lookup?q=` | Search people by name or email (for pickers); up to 20, with their role. |
+| `GET`, `PATCH`, `DELETE /api/v1/users/{id}` | Read a user (with teams, products and SSO sign-ins), change `role`, `disabled`, `team_ids`, and for local users `name` and `email`, or delete them. |
+| `POST`, `DELETE /api/v1/users/{id}/invite` | Issue a new invite link (the old one stops working), or revoke it. |
+| `POST /api/v1/users/{id}/reset-password` | `{"mode": "link"}` (24-hour link) or `{"mode": "temporary"}` (signs them out; must change at next sign-in). |
+| `POST`, `DELETE /api/v1/users/{id}/password` | Give an SSO user a password: `{"mode": "invite"}` or `{"mode": "temporary"}`, optional `username` (default: their email); the response has `invite_url` or `password` **once**. `DELETE` removes the password from someone who also has SSO. |
+| `POST /api/v1/users/{id}/unlock` | Clear a sign-in lockout. |
+| `DELETE /api/v1/users/{id}/mfa` | Turn off two-factor (lost device) and end their sessions. |
+| `POST /api/v1/users/{id}/identities` | Add an SSO sign-in: `{"provider", "subject"}` links now; `{"provider", "email"}` links at that email's next sign-in. |
+| `DELETE /api/v1/users/{id}/identities/{provider}` | Unlink an SSO sign-in. |
+| `DELETE /api/v1/users/{id}/identity-claims/{provider}` | Cancel a waiting sign-in added by email. |
+| `GET /api/v1/users/sign-in-summary` | Count enabled users with `password_only`, `sso_only` and `both`. With `?without=p1,p2`, also `only_through`: people who'd have no way in without those providers. |
 | `GET /api/v1/users/{id}/access` | What a user can see, and why. |
 | `GET /api/v1/users/{id}/sessions`; `DELETE /api/v1/sessions/{id}` | List and end sessions. |
-| `GET`, `POST /api/v1/teams`; `GET`, `PUT`, `DELETE /api/v1/teams/{id}` | Teams, their group mappings and policies. A policy has a `selector`, or a `product_id` to grant its role on every source of a product (reads add `product_name`). |
+| `GET`, `POST /api/v1/teams`; `GET`, `PUT`, `DELETE /api/v1/teams/{id}` | Teams, their group mappings and policies. `members` are user ids of existing users. `POST /api/v1/teams/{id}/add-group-members` adds everyone in the team's IdP groups as direct members and returns `added` and the `team`. A policy has a `selector`, or a `product_id` to grant its role on every source of a product (reads add `product_name`). |
 | `POST /api/v1/access/preview` | Preview the effect of a policy before saving. |
 | `GET`, `POST /api/v1/auth-providers`; `GET`, `PATCH`, `DELETE /api/v1/auth-providers/{id}`; `POST .../{id}/test` | SSO providers. |
 | `GET /api/v1/audit` | Audit events. Filters: `action`, `actor`, `target_id`, `outcome`, `q`. |
 | `GET /api/v1/audit/export?format=csv` | Export the audit log (`csv` or `jsonl`). The export itself is audited. |
 | `GET`, `PUT /api/v1/settings` | Runtime settings (session lifetime, idle timeout, default tail lines and so on). |
+| `GET`, `PUT /api/v1/settings/security` | `admin_registration` (`blocked` or `allowed`), `require_mfa_roles`, `link_by_email`. |
 | `GET /api/v1/diagnostics` | The checks from **Admin → Diagnostics**. |
-| `GET /api/v1/diagnostics/bundle` | A redacted support bundle (ZIP). See [Support bundle]({{< relref "/docs/troubleshooting/support-bundle" >}}). |
-| `GET /api/v1/export` | Export connections, services and sources as JSON. Secrets are not exported. |
+| `GET /api/v1/diagnostics/bundle` | A redacted support bundle (ZIP). Admin only. See [Support bundle]({{< relref "/docs/troubleshooting/support-bundle" >}}). |
+| `GET /api/v1/export` | Export connections, services and sources as JSON. Secrets are not exported. Admin only. |
 
 ### Agent and sign-in endpoints
 

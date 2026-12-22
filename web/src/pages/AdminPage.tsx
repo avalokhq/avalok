@@ -1,5 +1,10 @@
 import { Activity, KeyRound, ScrollText, Settings, Users, UsersRound } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
 import { useTabParam } from '../lib/useTabParam'
+import { useCapabilities } from '../lib/session'
+import { GLOBAL_ROLE_LABEL } from '../lib/roles'
+import type { Permission } from '../lib/types'
+import Alert from '../components/ui/Alert'
 import Page from '../components/Layout/Page'
 import PageHeader from '../components/ui/PageHeader'
 import Tabs from '../components/ui/Tabs'
@@ -11,18 +16,23 @@ import SsoTab from '../components/admin/SsoTab'
 import TeamsTab from '../components/admin/TeamsTab'
 import UsersTab from '../components/admin/UsersTab'
 
-const TAB_ITEMS: { id: AdminTab; label: string; icon: React.FC<{ className?: string }> }[] = [
-  { id: 'users', label: 'Users', icon: Users },
-  { id: 'teams', label: 'Teams & access', icon: UsersRound },
-  { id: 'sso', label: 'Single sign-on', icon: KeyRound },
-  { id: 'audit', label: 'Audit log', icon: ScrollText },
-  { id: 'settings', label: 'Settings', icon: Settings },
-  { id: 'diagnostics', label: 'Diagnostics', icon: Activity },
+const TAB_ITEMS: { id: AdminTab; label: string; icon: React.FC<{ className?: string }>; need: Permission }[] = [
+  { id: 'users', label: 'Users', icon: Users, need: 'users.read' },
+  { id: 'teams', label: 'Teams & access', icon: UsersRound, need: 'teams.read' },
+  { id: 'sso', label: 'Single sign-on', icon: KeyRound, need: 'sso.read' },
+  { id: 'audit', label: 'Audit log', icon: ScrollText, need: 'audit.read' },
+  { id: 'settings', label: 'Settings', icon: Settings, need: 'settings.read' },
+  { id: 'diagnostics', label: 'Diagnostics', icon: Activity, need: 'diagnostics.read' },
 ]
 
 /** /admin: people, access, sign-in, audit and server health. Tabs live in ?tab= so search can deep-link to them. */
 export default function AdminPage() {
-  const [tab, setTab] = useTabParam(ADMIN_TABS)
+  const caps = useCapabilities()
+  const items = TAB_ITEMS.filter(t => caps.can(t.need))
+  const allowedTabs = ADMIN_TABS.filter(id => items.some(t => t.id === id))
+  const [tab, setTab] = useTabParam(allowedTabs.length ? allowedTabs : ADMIN_TABS)
+  // A sign-in filter link (search, lockout warnings) remounts the users list with that filter.
+  const [params] = useSearchParams()
   const label = TAB_ITEMS.find(t => t.id === tab)?.label ?? tab
 
   return (
@@ -31,10 +41,15 @@ export default function AdminPage() {
         eyebrow="Administration"
         title="Admin"
         description="Who can sign in, what each team can see, how people sign in, what happened, and how the server is doing."
-        tabs={<Tabs active={tab} onChange={id => setTab(id as AdminTab)} tabs={TAB_ITEMS} />}
+        tabs={<Tabs active={tab} onChange={id => setTab(id as AdminTab)} tabs={items.map(({ need: _need, ...t }) => t)} />}
       />
+      {!caps.admin && (
+        <Alert tone="info" title={`Read-only for ${GLOBAL_ROLE_LABEL[caps.role]}s`} className="mb-6">
+          You can look at everything here; only administrators can change it.
+        </Alert>
+      )}
       <div role="tabpanel" aria-label={label} className="animate-fade-up" key={tab}>
-        {tab === 'users' && <UsersTab onNavigate={setTab} />}
+        {tab === 'users' && <UsersTab key={params.get('kind') ?? ''} onNavigate={setTab} />}
         {tab === 'teams' && <TeamsTab />}
         {tab === 'sso' && <SsoTab />}
         {tab === 'audit' && <AuditTab />}

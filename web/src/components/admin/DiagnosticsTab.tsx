@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { Boxes, CheckCircle2, Cpu, Download, FileDown, Layers, Network, RefreshCw, ScrollText, Server, Users, XCircle } from 'lucide-react'
+import { useCapabilities } from '../../lib/session'
 import { api } from '../../lib/api'
 import { formatCount, formatDateTime, formatDuration, formatRelative } from '../../lib/format'
 import { useQuery } from '../../lib/query'
@@ -50,12 +51,17 @@ export default function DiagnosticsTab() {
   const { data, error, loading, fetching, refetch } = useQuery(['diagnostics'], api.diagnostics, { refreshMs: 30_000 })
   const checks = useMemo(() => [...(data?.checks ?? [])].sort((a, b) => Number(a.ok) - Number(b.ok)), [data])
   const failing = checks.filter(c => !c.ok).length
+  const isAdmin = useCapabilities().admin
 
   const actions = (
     <>
       <Button variant="secondary" size="sm" leftIcon={<RefreshCw className="size-4" />} loading={fetching && !loading} onClick={refetch}>Refresh</Button>
-      <ButtonLink size="sm" href={api.exportURL()} download leftIcon={<FileDown className="size-4" />}>Export configuration</ButtonLink>
-      <ButtonLink size="sm" variant="primary" href={api.supportBundleURL()} download leftIcon={<Download className="size-4" />}>Download support bundle</ButtonLink>
+      {isAdmin && (
+        <>
+          <ButtonLink size="sm" href={api.exportURL()} download leftIcon={<FileDown className="size-4" />}>Export configuration</ButtonLink>
+          <ButtonLink size="sm" variant="primary" href={api.supportBundleURL()} download leftIcon={<Download className="size-4" />}>Download support bundle</ButtonLink>
+        </>
+      )}
     </>
   )
 
@@ -80,9 +86,9 @@ export default function DiagnosticsTab() {
           ) : <span />}
           <div className="flex flex-wrap items-center gap-2">{actions}</div>
         </div>
-        <p className="mt-4 text-xs text-fg-muted">
+        {isAdmin && <p className="mt-4 text-xs text-fg-muted">
           The support bundle contains redacted configuration, these checks, recent server logs and hub statistics. Secrets are removed, and each download is recorded in the audit log.
-        </p>
+        </p>}
       </Card>
 
       {error ? (

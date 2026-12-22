@@ -15,18 +15,24 @@ import (
 
 // permissions is the /me Permissions object driving UI affordances.
 type permissions struct {
-	Admin              bool       `json:"admin"`
-	CanCreateServices  bool       `json:"can_create_services"`
-	CanCreateSources   bool       `json:"can_create_sources"`
-	CanManageFleet     bool       `json:"can_manage_fleet"`
-	CanViewConnections bool       `json:"can_view_connections"`
-	MaxRole            model.Role `json:"max_role"`
+	Admin              bool               `json:"admin"`
+	Role               model.GlobalRole   `json:"role"`
+	Perms              []authz.Permission `json:"perms"`
+	CanCreateServices  bool               `json:"can_create_services"`
+	CanCreateSources   bool               `json:"can_create_sources"`
+	CanManageFleet     bool               `json:"can_manage_fleet"`
+	CanViewConnections bool               `json:"can_view_connections"`
+	MaxRole            model.Role         `json:"max_role"`
 }
 
 func permissionsFor(sub *authz.Subject) permissions {
 	max := sub.MaxRole()
 	editor := model.RoleRank(max) >= model.RoleRank(model.RoleEditor)
-	return permissions{Admin: sub.Admin, CanCreateServices: editor, CanCreateSources: editor,
+	role := sub.Role
+	if sub.Admin {
+		role = model.GlobalAdmin
+	}
+	return permissions{Admin: sub.Admin, Role: role, Perms: authz.RolePermissions(role), CanCreateServices: editor, CanCreateSources: editor,
 		CanManageFleet: sub.Admin, CanViewConnections: editor, MaxRole: max}
 }
 
@@ -76,14 +82,37 @@ func (s *Server) localLogin(w http.ResponseWriter, r *http.Request) error {
 		}
 		return err
 	}
-	if _, err := s.Auth.StartSession(r.Context(), w, u, ip, r.UserAgent()); err != nil {
+	return s.afterPassword(w, r, u, mustChange, map[string]any{"provider": "local"})
+}
+
+// afterPassword continues a local sign-in once the password is right: ask for the second
+// factor, require setting one up, or start the session.
+func (s *Server) afterPassword(w http.ResponseWriter, r *http.Request, u *model.User, mustChange bool, details map[string]any) error {
+	step, tok, err := s.Auth.NextStep(r.Context(), u)
+	if err != nil {
+		return err
+	}
+	if step != authn.StepDone {
+		return ok(w, map[string]any{"step": step, "mfa_token": tok, "must_change_password": mustChange})
+	}
+	return s.finishLocalLogin(w, r, u, mustChange, details, nil)
+}
+
+// finishLocalLogin starts the session of a fully authenticated local user.
+func (s *Server) finishLocalLogin(w http.ResponseWriter, r *http.Request, u *model.User, mustChange bool, details, extra map[string]any) error {
+	s.Auth.CompleteLogin(r.Context(), u.ID)
+	if _, err := s.Auth.StartSession(r.Context(), w, u, s.clientIP(r), r.UserAgent()); err != nil {
 		return err
 	}
 	if s.Audit != nil {
 		s.Audit.Record(model.AuditEvent{ActorID: u.ID, ActorEmail: u.Email, Action: model.AuditLogin, TargetType: "user",
-			TargetID: u.ID, TargetName: u.Email, IP: ip, Details: map[string]any{"provider": "local"}})
+			TargetID: u.ID, TargetName: u.Email, IP: s.clientIP(r), Details: details})
 	}
-	return ok(w, map[string]any{"user": u, "must_change_password": mustChange})
+	out := map[string]any{"step": authn.StepDone, "user": u, "must_change_password": mustChange || s.Auth.MustChangePassword(r.Context(), u.ID)}
+	for k, v := range extra {
+		out[k] = v
+	}
+	return ok(w, out)
 }
 
 // checkLoginOrigin blocks cross-site login (login CSRF) when the browser sends Origin.
@@ -113,7 +142,7 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request, rc *reqCtx) erro
 
 func (s *Server) me(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	mustChange := false
-	if rc.P.User.ProviderKind == model.IdPLocal {
+	if rc.P.User.HasPassword {
 		mustChange = s.Auth.MustChangePassword(r.Context(), rc.P.User.ID)
 	}
 	st := s.loadSettings(r.Context())
@@ -129,7 +158,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 }
 
 func (s *Server) changePassword(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	if rc.P.User.ProviderKind != model.IdPLocal {
+	if !rc.P.User.HasPassword {
 		return errForbidden("Your password is managed by your single sign-on provider.")
 	}
 	var body struct {
@@ -219,7 +248,7 @@ func (s *Server) ssoLogin(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) ssoFinish(w http.ResponseWriter, r *http.Request) error {
 	provider := r.PathValue("provider")
 	ip := s.clientIP(r)
-	u, returnTo, err := s.Auth.FinishSSO(w, r, provider)
+	res, err := s.Auth.FinishSSO(w, r, provider)
 	if err != nil {
 		s.Log.Warn("sso login failed", "provider", provider, "ip", ip, "error", err)
 		if s.Audit != nil {
@@ -229,14 +258,30 @@ func (s *Server) ssoFinish(w http.ResponseWriter, r *http.Request) error {
 		s.loginRedirect(w, r, err)
 		return nil
 	}
+	u := res.User
+	if res.Linked || res.LinkedOnly {
+		s.userChanged(u.ID)
+		if s.Audit != nil {
+			how := "email match"
+			if res.LinkedOnly {
+				how = "linked from profile"
+			}
+			s.Audit.Record(model.AuditEvent{ActorID: u.ID, ActorEmail: u.Email, Action: model.AuditIdentityLink, TargetType: "user",
+				TargetID: u.ID, TargetName: u.Email, IP: ip, Details: map[string]any{"provider": provider, "how": how}})
+		}
+	}
+	if res.LinkedOnly {
+		http.Redirect(w, r, authn.SafeReturnTo(res.ReturnTo), http.StatusFound)
+		return nil
+	}
 	if _, err := s.Auth.StartSession(r.Context(), w, u, ip, r.UserAgent()); err != nil {
 		return err
 	}
 	if s.Audit != nil {
 		s.Audit.Record(model.AuditEvent{ActorID: u.ID, ActorEmail: u.Email, Action: model.AuditLogin, TargetType: "user",
-			TargetID: u.ID, TargetName: u.Email, IP: ip, Details: map[string]any{"provider": provider}})
+			TargetID: u.ID, TargetName: u.Email, IP: ip, Details: map[string]any{"provider": provider, "created": res.Created}})
 	}
-	http.Redirect(w, r, authn.SafeReturnTo(returnTo), http.StatusFound)
+	http.Redirect(w, r, authn.SafeReturnTo(res.ReturnTo), http.StatusFound)
 	return nil
 }
 

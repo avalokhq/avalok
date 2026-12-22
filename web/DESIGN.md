@@ -145,6 +145,10 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Labels (`key=value`) | `LabelList` (`labels`, `max` with "+N", `hide`, `onSelect` to filter by a label) to show; `LabelEditor` (`value`, `onChange`, `known` keys) to edit | comma strings, hand-built chips |
 | Free-form list of values (groups, highlight terms) | `ChipInput` (`values`, `onChange`, `suggestions`) | comma-separated text fields |
 | Copyable value (ids, URLs, tokens, commands) | `CopyButton` (`value`, `label`, `size`) / `CopyField` (`label`, `block` for multi-line, `secret` for one-time secrets) | `navigator.clipboard` per page |
+| Pick people (product owners, viewers) | `UserPicker` (`value: UserRef[]`, `onChange`, `roles` to limit who can be added, `addLabel`, `empty`, `disabled`): chosen list plus a searching "Add" popover over `/users/lookup` | free-text email fields |
+| Choose a built-in role | `RolePicker` (admin: radio cards with help text; `unavailable` maps a role to the reason it can't be picked) | plain selects without explanation |
+| One-time secret after creating or resetting a user | `OneTimeCredential` (admin: invite/reset link or temporary password, with expiry) | toasts with secrets |
+| Authenticator code, two-factor setup, recovery codes, re-auth | `MfaCodeForm`, `MfaSetupForm`, `RecoveryCodes`, `ReauthForm`, `SecondFactorStep` from `components/auth/` (shared by sign-in, invite links and the profile) | per-page code inputs |
 | Details of one record from a list | `Drawer` (`title`, `description`, `actions`, `footer`, `size`): a centered, fixed-height dialog (tabs inside don't make it jump); portal, Esc, focus trap. Nothing slides in from the side | full-page routes for small records |
 | Navigation or download that looks like a button | `ButtonLink` (`to` for routes, `href` + `download` for files; Button's variants and sizes; `disabled`) | `<a>` wrapping a `<button>` |
 | A query failed | `ErrorAlert` (`error`, `onRetry`, `title`) from `components/forms/QueryState.tsx`: shows the problem+json detail and hint | `Alert` with `String(error)` |

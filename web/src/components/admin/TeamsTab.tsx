@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Pencil, Plus, SearchX, Trash2, UsersRound } from 'lucide-react'
+import { useSearchParams } from 'react-router-dom'
+import { Pencil, Plus, SearchX, ShieldCheck, Trash2, UsersRound } from 'lucide-react'
 import { api, errorMessage, itemsOf } from '../../lib/api'
 import { invalidate, useQuery } from '../../lib/query'
 import type { Team } from '../../lib/types'
@@ -12,6 +13,8 @@ import EmptyState from '../ui/EmptyState'
 import { useConfirm, useToast } from '../ui/feedbackContext'
 import { SearchInput } from '../ui/Input'
 import { compareRoles, highestRole, ROLE_LABEL } from './adminHelpers'
+import { useCapabilities } from '../../lib/session'
+import BuiltInRolesModal from './BuiltInRoles'
 import { RoleHelpButton } from './RoleTable'
 import TeamEditor from './TeamEditor'
 import { Chips } from './UserBits'
@@ -23,6 +26,17 @@ export default function TeamsTab() {
   const teams = useMemo(() => itemsOf(data), [data])
   const [q, setQ] = useState('')
   const [editing, setEditing] = useState<Team | 'new' | null>(null)
+  const canManage = useCapabilities().can('teams.manage')
+  const [params, setParams] = useSearchParams()
+  const showRoles = params.get('roles') === '1'
+  function setShowRoles(v: boolean) {
+    setParams(p => {
+      const n = new URLSearchParams(p)
+      if (v) n.set('roles', '1')
+      else n.delete('roles')
+      return n
+    }, { replace: true })
+  }
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase()
@@ -70,7 +84,7 @@ export default function TeamsTab() {
         return r ? <Badge tone="accent">{ROLE_LABEL[r]}</Badge> : <Badge tone="warning">No access</Badge>
       },
     },
-    {
+    ...(!canManage ? [] : [{
       key: 'actions',
       header: <span className="sr-only">Actions</span>,
       className: 'w-12',
@@ -84,7 +98,7 @@ export default function TeamsTab() {
           ]}
         />
       ),
-    },
+    } satisfies Column<Team>]),
   ]
 
   return (
@@ -92,8 +106,9 @@ export default function TeamsTab() {
       <div className="flex flex-wrap items-center gap-3">
         <SearchInput value={q} onChange={setQ} placeholder="Filter teams or groups…" wrapperClassName="w-full sm:w-72" aria-label="Filter teams" />
         <div className="ml-auto flex items-center gap-2">
+          <Button variant="ghost" size="sm" leftIcon={<ShieldCheck className="size-4" />} onClick={() => setShowRoles(true)}>Built-in roles</Button>
           <RoleHelpButton />
-          <Button leftIcon={<Plus className="size-4" />} onClick={() => setEditing('new')}>New team</Button>
+          {canManage && <Button leftIcon={<Plus className="size-4" />} onClick={() => setEditing('new')}>New team</Button>}
         </div>
       </div>
 
@@ -107,7 +122,7 @@ export default function TeamsTab() {
           loading={loading}
           initialSort={{ key: 'name', dir: 'asc' }}
           onRowClick={t => setEditing(t)}
-          rowLabel={t => `Edit ${t.name}`}
+          rowLabel={t => (canManage ? `Edit ${t.name}` : `View ${t.name}`)}
           empty={teams.length > 0 ? (
             <EmptyState
               compact
@@ -122,7 +137,7 @@ export default function TeamsTab() {
               icon={<UsersRound />}
               title="No teams yet"
               description="Teams decide who sees which logs. Map an IdP group to a team, then add a policy such as “Viewer on env = prod”."
-              action={<Button size="sm" leftIcon={<Plus className="size-4" />} onClick={() => setEditing('new')}>Create the first team</Button>}
+              action={canManage ? <Button size="sm" leftIcon={<Plus className="size-4" />} onClick={() => setEditing('new')}>Create the first team</Button> : undefined}
             />
           )}
         />
@@ -133,8 +148,10 @@ export default function TeamsTab() {
           team={editing === 'new' ? undefined : editing}
           onClose={() => setEditing(null)}
           onSaved={() => setEditing(null)}
+          readOnly={!canManage}
         />
       )}
+      {showRoles && <BuiltInRolesModal onClose={() => setShowRoles(false)} />}
     </div>
   )
 }

@@ -7,7 +7,7 @@ icon: "history"
 
 # Audit log
 
-Avalok records sign-ins, every live tail, every file read, search and download, and every configuration change. Admins find it under **Admin → Audit**.
+Avalok records sign-ins, every live tail, every file read, search and download, and every configuration change. Admins and Auditors find it under **Admin → Audit log**.
 
 ## What's recorded
 
@@ -17,6 +17,13 @@ Avalok records sign-ins, every live tail, every file read, search and download, 
 | `auth.login_failed` | A sign-in failed (wrong password, SSO error, no access). |
 | `auth.logout` | Someone signed out. |
 | `auth.break_glass` | The admin password was reset with `avalok admin reset-password`. |
+| `auth.mfa_enable`, `auth.mfa_disable` | Someone turned two-factor on or off, or an admin reset it. |
+| `auth.mfa_failed` | A wrong two-factor code was entered. |
+| `user.invite`, `user.activate` | An admin added a local user (invite link or temporary password); the user used their invite. |
+| `user.password_reset` | An admin reset a local user's password, or the user used a reset link. |
+| `user.identity_link` | An SSO sign-in was linked to an existing account. |
+| `user.identity_claim` | An admin added an SSO sign-in to an account by email (linked at the next sign-in) or by user ID. |
+| `user.password_add`, `user.password_remove` | An admin gave an SSO user a password, or removed the password from someone who also has SSO. |
 | `stream.open`, `stream.close` | A live tail started or ended, with the sources. |
 | `file.read` | A file was opened. |
 | `file.search` | A search ran, with the pattern. |
