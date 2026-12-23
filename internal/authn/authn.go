@@ -264,7 +264,7 @@ func (s *Service) LoginLocal(ctx context.Context, username, password string) (us
 	if err != nil {
 		return nil, false, err
 	}
-	if u.Disabled {
+	if u.Disabled || u.Expired(time.Now()) {
 		return nil, false, ErrDisabled
 	}
 	return u, cred.MustChange, nil
@@ -555,20 +555,11 @@ func (s *Service) FinishSSO(w http.ResponseWriter, r *http.Request, providerID s
 	}
 	user := lr.User
 	res.Linked, res.Created = lr.Linked, lr.Created
-	if user.Disabled {
-		return nil, ssoFail("disabled", "your Avalok account is disabled", nil)
+	if user.Disabled || user.Expired(time.Now()) {
+		return nil, ssoFail("disabled", "your Avalok account is disabled or has expired", nil)
 	}
 	if user, err = s.syncIdPRole(ctx, user, id, sec); err != nil {
 		return nil, err
-	}
-	if user.Role == model.GlobalObserver {
-		sub, err := s.st.SubjectFor(ctx, user)
-		if err != nil {
-			return nil, err
-		}
-		if len(sub.Grants) == 0 {
-			return nil, ssoFail("no_access", "you signed in, but nothing is assigned to you yet; ask an administrator to add you to a team or product", nil)
-		}
 	}
 	res.User = user
 	return res, nil
@@ -585,7 +576,8 @@ type SSOResult struct {
 	LinkedOnly bool
 }
 
-// idpRoles returns the built-in roles the IdP assertion maps to, most privileged first.
+// idpRoles returns the account types the IdP assertion maps to, most privileged first. Only
+// admin and auditor come from the IdP; product access comes from teams and access grants.
 func (s *Service) idpRoles(id *identity) []model.GlobalRole {
 	in := func(groups []string) bool {
 		for _, g := range groups {
@@ -610,15 +602,12 @@ func (s *Service) idpRoles(id *identity) []model.GlobalRole {
 	if in(s.cfg.AuditorGroups) {
 		out = append(out, model.GlobalAuditor)
 	}
-	if in(s.cfg.ProductOwnerGroups) {
-		out = append(out, model.GlobalProductOwner)
-	}
 	return out
 }
 
-// syncIdPRole applies the role the IdP maps the user to. A role an admin set by hand is kept
-// unless the IdP grants a higher one; a role that came from the IdP follows it (and falls back
-// to observer when the groups go away). With admin registration blocked, the IdP can't make
+// syncIdPRole applies the account type the IdP maps the user to (admin or auditor). A type an
+// admin set by hand is kept unless the IdP grants a higher one; a type that came from the IdP
+// follows it (and falls back to member when the groups go away). With admin registration blocked, the IdP can't make
 // anyone an admin who isn't one already (except when no admin exists at all).
 func (s *Service) syncIdPRole(ctx context.Context, u *model.User, id *identity, sec model.SecuritySettings) (*model.User, error) {
 	roles := s.idpRoles(id)
@@ -638,7 +627,7 @@ func (s *Service) syncIdPRole(ctx context.Context, u *model.User, id *identity, 
 	case len(roles) > 0 && (u.RoleFromIdP || model.GlobalRoleRank(roles[0]) > model.GlobalRoleRank(u.Role)):
 		want, fromIdP = roles[0], true
 	case len(roles) == 0 && u.RoleFromIdP:
-		want, fromIdP = model.GlobalObserver, false
+		want, fromIdP = model.GlobalMember, false
 	}
 	if want == u.Role && fromIdP == u.RoleFromIdP {
 		return u, nil

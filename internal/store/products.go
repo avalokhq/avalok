@@ -17,7 +17,7 @@ import (
 // selectors over effective labels (model.ProductRule.Compile), so SQL filtering here and
 // access checks in authz use the same matcher.
 
-const productCols = `p.id, p.name, p.display_name, p.description, p.labels, p.owner_teams, p.owner_users, p.viewer_users, p.created_by, p.created_at, p.updated_at`
+const productCols = `p.id, p.name, p.display_name, p.description, p.labels, p.created_by, p.created_at, p.updated_at`
 
 // maxProducts caps the product list (it is not paginated).
 const maxProducts = 1000
@@ -28,33 +28,38 @@ const MaxProductRules = 500
 func scanProduct(row pgx.Row) (*model.Product, error) {
 	var p model.Product
 	var labels []byte
-	if err := row.Scan(&p.ID, &p.Name, &p.DisplayName, &p.Description, &labels, &p.OwnerTeams, &p.OwnerUsers, &p.ViewerUsers, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt); err != nil {
+	if err := row.Scan(&p.ID, &p.Name, &p.DisplayName, &p.Description, &labels, &p.CreatedBy, &p.CreatedAt, &p.UpdatedAt); err != nil {
 		return nil, mapErr(err)
 	}
 	_ = json.Unmarshal(labels, &p.Labels)
 	if p.Labels == nil {
 		p.Labels = model.Labels{}
 	}
-	normalizeProductPeople(&p)
 	p.Rules = []model.ProductRule{}
 	return &p, nil
 }
 
 // ProductFilter filters ListProducts.
 type ProductFilter struct {
-	Q   string
+	Q string
+	// Vis limits the sources counted in stats.
 	Vis Visibility
-	// Teams are the caller's teams and UserID the caller: products they own or are assigned
-	// to are listed even with no visible members.
-	Teams  []string
-	UserID string
+	// All lists every product; otherwise only the products in IDs.
+	All bool
+	IDs []string
 }
 
-// ListProducts returns the products the caller can see (admins: all; others: products with a
-// visible member or owned by one of their teams), with rules and stats over visible sources.
+// ListProducts returns the products the caller can access, with rules and stats over the
+// sources they can see.
 func (s *Store) ListProducts(ctx context.Context, f ProductFilter) ([]model.Product, error) {
 	b := &sqlBuilder{}
 	searchFilter(b, "(lower(p.name) || ' ' || lower(p.display_name))", f.Q)
+	if !f.All {
+		if len(f.IDs) == 0 {
+			return []model.Product{}, nil
+		}
+		b.add("p.id = ANY(" + b.arg(f.IDs) + ")")
+	}
 	rows, err := s.pool.Query(ctx, "SELECT "+productCols+" FROM products p"+b.clause()+" ORDER BY p.name LIMIT "+fmt.Sprint(maxProducts), b.args...)
 	if err != nil {
 		return nil, err
@@ -78,11 +83,9 @@ func (s *Store) ListProducts(ctx context.Context, f ProductFilter) ([]model.Prod
 	if err := s.attachStats(ctx, all, f.Vis); err != nil {
 		return nil, err
 	}
-	out := []model.Product{}
+	out := make([]model.Product, 0, len(all))
 	for _, p := range all {
-		if f.Vis.All || p.Stats.Sources > 0 || overlaps(p.OwnerTeams, f.Teams) || (f.UserID != "" && (contains(p.OwnerUsers, f.UserID) || contains(p.ViewerUsers, f.UserID))) {
-			out = append(out, *p)
-		}
+		out = append(out, *p)
 	}
 	return out, nil
 }
@@ -166,11 +169,10 @@ func (s *Store) CreateProduct(ctx context.Context, p *model.Product) error {
 	if p.ID == "" {
 		p.ID = NewID("prod")
 	}
-	normalizeProductPeople(p)
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `INSERT INTO products (id, name, display_name, description, labels, owner_teams, owner_users, viewer_users, created_by)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING created_at, updated_at`,
-			p.ID, p.Name, p.DisplayName, p.Description, toJSON(p.Labels), p.OwnerTeams, p.OwnerUsers, p.ViewerUsers, p.CreatedBy).Scan(&p.CreatedAt, &p.UpdatedAt)
+		err := tx.QueryRow(ctx, `INSERT INTO products (id, name, display_name, description, labels, created_by)
+			VALUES ($1,$2,$3,$4,$5,$6) RETURNING created_at, updated_at`,
+			p.ID, p.Name, p.DisplayName, p.Description, toJSON(p.Labels), p.CreatedBy).Scan(&p.CreatedAt, &p.UpdatedAt)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -180,12 +182,9 @@ func (s *Store) CreateProduct(ctx context.Context, p *model.Product) error {
 
 // UpdateProduct replaces the product's fields and rules.
 func (s *Store) UpdateProduct(ctx context.Context, p *model.Product) error {
-	normalizeProductPeople(p)
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `UPDATE products SET name=$2, display_name=$3, description=$4, labels=$5, owner_teams=$6,
-			owner_users=$7, viewer_users=$8, updated_at=now()
-			WHERE id=$1 RETURNING updated_at`, p.ID, p.Name, p.DisplayName, p.Description, toJSON(p.Labels), p.OwnerTeams,
-			p.OwnerUsers, p.ViewerUsers).Scan(&p.UpdatedAt)
+		err := tx.QueryRow(ctx, `UPDATE products SET name=$2, display_name=$3, description=$4, labels=$5, updated_at=now()
+			WHERE id=$1 RETURNING updated_at`, p.ID, p.Name, p.DisplayName, p.Description, toJSON(p.Labels)).Scan(&p.UpdatedAt)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -196,34 +195,19 @@ func (s *Store) UpdateProduct(ctx context.Context, p *model.Product) error {
 	})
 }
 
-// DeleteProduct deletes a product; its rules and product policies go with it.
+// DeleteProduct deletes a product (its rules go with it) and removes it from grants that
+// picked it; a grant left with no products is deleted.
 func (s *Store) DeleteProduct(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM products WHERE id=$1", id)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
-}
-
-// ProductPolicyCount counts access policies that grant a role on the product.
-func (s *Store) ProductPolicyCount(ctx context.Context, id string) (int, error) {
-	var n int
-	err := s.pool.QueryRow(ctx, "SELECT count(*) FROM access_policies WHERE product_id=$1", id).Scan(&n)
-	return n, err
-}
-
-// CountOutside counts sources matched by sel that are NOT visible through vis (used to stop
-// product owners adding sources they can't edit).
-func (s *Store) CountOutside(ctx context.Context, sel model.Selector, vis Visibility) (int, error) {
-	if vis.All {
-		return 0, nil
-	}
-	b := &sqlBuilder{}
-	match := selectorSQL(b, "s.effective_labels", sel)
-	visPred := vis.predicate(b, "s.effective_labels")
-	var n int
-	err := s.pool.QueryRow(ctx, "SELECT count(*) FROM sources s WHERE "+match+" AND NOT "+visPred, b.args...).Scan(&n)
-	return n, err
+	return s.tx(ctx, func(tx pgx.Tx) error {
+		if err := dropFromGrants(ctx, tx, "product_ids", id); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, "DELETE FROM products WHERE id=$1", id)
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrNotFound
+		}
+		return err
+	})
 }
 
 func writeRules(ctx context.Context, tx pgx.Tx, productID string, rules []model.ProductRule) error {
@@ -334,67 +318,3 @@ func (s *Store) attachStats(ctx context.Context, ps []*model.Product, vis Visibi
 	return rows.Err()
 }
 
-func overlaps(a, b []string) bool {
-	for _, x := range a {
-		for _, y := range b {
-			if x == y {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-func contains(list []string, v string) bool {
-	for _, x := range list {
-		if x == v {
-			return true
-		}
-	}
-	return false
-}
-
-func normalizeProductPeople(p *model.Product) {
-	if p.OwnerTeams == nil {
-		p.OwnerTeams = []string{}
-	}
-	if p.OwnerUsers == nil {
-		p.OwnerUsers = []string{}
-	}
-	if p.ViewerUsers == nil {
-		p.ViewerUsers = []string{}
-	}
-}
-
-// ProductAssignment is a product a user is assigned to, and whether as an owner.
-type ProductAssignment struct {
-	ProductID string
-	Name      string
-	Owner     bool
-}
-
-// AssignedProducts returns the products userID may view (viewer_users) and, when owners is
-// set, the products they own directly or through one of their teams.
-func (s *Store) AssignedProducts(ctx context.Context, userID string, teams []string, owners bool) ([]ProductAssignment, error) {
-	if teams == nil {
-		teams = []string{}
-	}
-	rows, err := s.pool.Query(ctx, `SELECT id, CASE WHEN display_name <> '' THEN display_name ELSE name END,
-			$3 AND ($1 = ANY(owner_users) OR owner_teams && $2::text[])
-		FROM products
-		WHERE $1 = ANY(viewer_users) OR ($3 AND ($1 = ANY(owner_users) OR owner_teams && $2::text[]))
-		ORDER BY name`, userID, teams, owners)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []ProductAssignment
-	for rows.Next() {
-		var a ProductAssignment
-		if err := rows.Scan(&a.ProductID, &a.Name, &a.Owner); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
-}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/avalokhq/avalok/internal/authz"
 	"github.com/avalokhq/avalok/internal/broker"
 	"github.com/avalokhq/avalok/internal/connector"
 	"github.com/avalokhq/avalok/internal/connector/agentconn"
@@ -17,14 +18,14 @@ import (
 	"github.com/avalokhq/avalok/internal/store"
 )
 
-// canViewFleet: admins, and editors (who need connections/agents to create sources).
+// canViewFleet: admins and auditors.
 func canViewFleet(rc *reqCtx) bool {
-	return rc.admin() || model.RoleRank(rc.Sub.MaxRole()) >= model.RoleRank(model.RoleEditor)
+	return rc.Sub.Has(authz.PermFleetRead)
 }
 
 func requireFleetView(rc *reqCtx) error {
 	if !canViewFleet(rc) {
-		return errForbidden("Connections and agents are visible to administrators and editors only.")
+		return errForbidden("Connections and agents are visible to administrators and auditors only.")
 	}
 	return nil
 }
@@ -530,10 +531,6 @@ func (s *Server) importItems(w http.ResponseWriter, r *http.Request, rc *reqCtx,
 				sv, err := s.Store.GetServiceByName(r.Context(), svcName)
 				if errors.Is(err, store.ErrNotFound) {
 					sv = &model.Service{Name: svcName, Labels: model.Labels{}.Merge(body.Labels), Origin: model.OriginManual}
-					if !rc.admin() && !rc.Sub.Can(serviceLabelsFor(sv), model.RoleEditor) {
-						skipped = append(skipped, skip{src.Name, "you cannot create service " + svcName})
-						continue
-					}
 					err = s.Store.CreateService(r.Context(), sv)
 				}
 				if err != nil {
@@ -549,7 +546,7 @@ func (s *Server) importItems(w http.ResponseWriter, r *http.Request, rc *reqCtx,
 			skipped = append(skipped, skip{src.Name, errText(err)})
 			continue
 		}
-		if err := s.requireEditorOn(r.Context(), rc, &src); err != nil {
+		if err := requireCatalogAdmin(rc); err != nil {
 			skipped = append(skipped, skip{src.Name, errText(err)})
 			continue
 		}

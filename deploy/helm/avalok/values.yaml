@@ -135,9 +135,8 @@ auth:
   # IdP groups whose members get the Auditor role (read every log, the audit log and the
   # Admin area, without changing anything).
   auditorGroups: []
-  # IdP groups whose members get the Product Owner role (manage the products assigned to them).
-  productOwnerGroups: []
-  # Create users on their first SSO login. They see nothing until a team policy matches.
+  # Create users on their first SSO login. They see nothing until an access grant covers them
+  # (through a team their IdP groups map to, or directly).
   autoCreateUsers: true
 
   # OIDC providers (Entra ID, Okta, Google, Keycloak, Auth0, Dex...). They appear on the login

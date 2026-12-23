@@ -14,13 +14,9 @@ import (
 )
 
 // Products are named containers of sources picked from anywhere. Who may do what:
-//   - administrators create, rename, delete products and choose owner teams and owners;
-//   - Product Owners assigned to a product (directly or through an owner team) assign its
-//     viewers and edit the display name, description, labels and rules, but a
-//     rule they add may only cover sources they are editors of, and label rules are
-//     administrator-only (they can match sources that appear later anywhere);
-//   - everyone else sees a product when they can see at least one of its sources, and only
-//     the sources they can see.
+//   - administrators create, change (name, labels, rules) and delete products;
+//   - everyone else sees the products their access grants cover (auditors: all), and only the
+//     sources of those products. Owners also manage viewer access (see access.go).
 
 // GroupByProduct is the pseudo label key that groups the catalog by product.
 const GroupByProduct = "avalok.io/product"
@@ -32,41 +28,37 @@ type productBody struct {
 	DisplayName *string              `json:"display_name"`
 	Description *string              `json:"description"`
 	Labels      *model.Labels        `json:"labels"`
-	OwnerTeams  *[]string            `json:"owner_teams"`
-	OwnerUsers  *[]string            `json:"owner_users"`
-	ViewerUsers *[]string            `json:"viewer_users"`
 	Rules       *[]model.ProductRule `json:"rules"`
 }
 
-func productTitleOf(p *model.Product) string {
-	if p.DisplayName != "" {
-		return p.DisplayName
+func canEditProduct(rc *reqCtx) bool { return rc.admin() }
+
+// decorate sets the caller-specific fields of a product.
+func decorate(rc *reqCtx, p *model.Product) {
+	if !rc.Sub.AllProducts() {
+		p.Access = rc.Sub.ProductLevel(p.ID)
 	}
-	return p.Name
+	p.CanEdit = canEditProduct(rc)
+	p.CanManageAccess = rc.Sub.OwnsProduct(p.ID)
 }
 
-func canEditProduct(rc *reqCtx, p *model.Product) bool {
-	return rc.Sub.OwnsProduct(p)
-}
-
-// isProductMember reports whether the caller is assigned to the product (owner or viewer).
-func isProductMember(rc *reqCtx, p *model.Product) bool {
-	for _, id := range append(append([]string{}, p.OwnerUsers...), p.ViewerUsers...) {
-		if id == rc.Sub.UserID {
-			return true
-		}
+// accessibleProducts is the product filter for the caller.
+func accessibleProducts(rc *reqCtx, f store.ProductFilter) store.ProductFilter {
+	f.All = rc.Sub.AllProducts()
+	for id := range rc.Sub.Products {
+		f.IDs = append(f.IDs, id)
 	}
-	return rc.Sub.InTeam(p.OwnerTeams)
+	return f
 }
 
 func (s *Server) listProducts(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	ps, err := s.Store.ListProducts(r.Context(), store.ProductFilter{Q: r.URL.Query().Get("q"),
-		Vis: store.VisibleTo(rc.Sub, model.RoleViewer), Teams: rc.Sub.Teams, UserID: rc.Sub.UserID})
+	ps, err := s.Store.ListProducts(r.Context(), accessibleProducts(rc, store.ProductFilter{Q: r.URL.Query().Get("q"),
+		Vis: store.VisibleTo(rc.Sub, model.RoleRead)}))
 	if err != nil {
 		return err
 	}
 	for i := range ps {
-		ps[i].CanEdit = canEditProduct(rc, &ps[i])
+		decorate(rc, &ps[i])
 		ps[i].Rules = []model.ProductRule{} // the list shows stats; rules come with GET /products/{id}
 	}
 	return ok(w, map[string]any{"items": ps, "total": len(ps)})
@@ -74,6 +66,9 @@ func (s *Server) listProducts(w http.ResponseWriter, r *http.Request, rc *reqCtx
 
 // visibleProduct loads a product with stats for the caller; products they can't see are 404.
 func (s *Server) visibleProduct(ctx context.Context, rc *reqCtx, id string) (*model.Product, error) {
+	if !rc.Sub.CanAccessProduct(id) {
+		return nil, errNotFound("Product")
+	}
 	p, err := s.Store.GetProduct(ctx, id)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -81,16 +76,10 @@ func (s *Server) visibleProduct(ctx context.Context, rc *reqCtx, id string) (*mo
 		}
 		return nil, err
 	}
-	if err := s.Store.ProductStats(ctx, p, store.VisibleTo(rc.Sub, model.RoleViewer)); err != nil {
+	if err := s.Store.ProductStats(ctx, p, store.VisibleTo(rc.Sub, model.RoleRead)); err != nil {
 		return nil, err
 	}
-	p.CanEdit = canEditProduct(rc, p)
-	if !rc.admin() && !p.CanEdit && p.Stats.Sources == 0 && !isProductMember(rc, p) {
-		return nil, errNotFound("Product")
-	}
-	if p.People, err = s.Store.UserRefs(ctx, append(append([]string{}, p.OwnerUsers...), p.ViewerUsers...)); err != nil {
-		return nil, err
-	}
+	decorate(rc, p)
 	if !rc.admin() {
 		// Don't reveal names of services and sources the caller can't see.
 		for i := range p.Rules {
@@ -116,9 +105,9 @@ func (s *Server) createProduct(w http.ResponseWriter, r *http.Request, rc *reqCt
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	p := &model.Product{Labels: model.Labels{}, OwnerTeams: []string{}, Rules: []model.ProductRule{}}
+	p := &model.Product{Labels: model.Labels{}, Rules: []model.ProductRule{}}
 	_, p.CreatedBy = rc.actor() // the creator's email, for display
-	if err := s.applyProduct(r.Context(), rc, p, &body, nil); err != nil {
+	if err := s.applyProduct(r.Context(), p, &body); err != nil {
 		return err
 	}
 	if err := s.Store.CreateProduct(r.Context(), p); err != nil {
@@ -127,7 +116,8 @@ func (s *Server) createProduct(w http.ResponseWriter, r *http.Request, rc *reqCt
 		}
 		return err
 	}
-	s.audit(r, rc, model.AuditCreate, "product", p.ID, p.Name, "success", map[string]any{"rules": len(p.Rules), "owner_teams": p.OwnerTeams})
+	s.audit(r, rc, model.AuditCreate, "product", p.ID, p.Name, "success", map[string]any{"rules": len(p.Rules), "labels": p.Labels})
+	s.policyChanged() // grants matching its labels cover it at once
 	created, err := s.visibleProduct(r.Context(), rc, p.ID)
 	if err != nil {
 		return err
@@ -140,9 +130,6 @@ func (s *Server) patchProduct(w http.ResponseWriter, r *http.Request, rc *reqCtx
 	if err != nil {
 		return err
 	}
-	if !p.CanEdit {
-		return errForbidden("Only administrators and the product's owners can change it.")
-	}
 	if err := checkIfMatch(r, p.UpdatedAt); err != nil {
 		return err
 	}
@@ -150,14 +137,8 @@ func (s *Server) patchProduct(w http.ResponseWriter, r *http.Request, rc *reqCtx
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	// Owners see rules of things they can't see without names; keep those rules as stored.
-	full, err := s.Store.GetProduct(r.Context(), p.ID)
-	if err != nil {
-		return err
-	}
-	oldName, prev := p.Name, full.Rules
-	p.Rules = full.Rules
-	if err := s.applyProduct(r.Context(), rc, p, &body, prev); err != nil {
+	oldName, oldLabels := p.Name, p.Labels
+	if err := s.applyProduct(r.Context(), p, &body); err != nil {
 		return err
 	}
 	if err := s.Store.UpdateProduct(r.Context(), p); err != nil {
@@ -169,8 +150,12 @@ func (s *Server) patchProduct(w http.ResponseWriter, r *http.Request, rc *reqCtx
 		}
 		return err
 	}
-	s.audit(r, rc, model.AuditUpdate, "product", p.ID, p.Name, "success", map[string]any{"previous_name": oldName, "rules": len(p.Rules), "owner_users": p.OwnerUsers, "viewer_users": p.ViewerUsers})
-	s.policyChanged() // product policies grant access through the rules
+	details := map[string]any{"previous_name": oldName, "rules": len(p.Rules)}
+	if body.Labels != nil {
+		details["previous_labels"], details["labels"] = oldLabels, p.Labels
+	}
+	s.audit(r, rc, model.AuditUpdate, "product", p.ID, p.Name, "success", details)
+	s.policyChanged() // labels decide which grants cover it; rules decide its sources
 	updated, err := s.visibleProduct(r.Context(), rc, p.ID)
 	if err != nil {
 		return err
@@ -187,20 +172,16 @@ func (s *Server) deleteProduct(w http.ResponseWriter, r *http.Request, rc *reqCt
 		}
 		return err
 	}
-	policies, err := s.Store.ProductPolicyCount(r.Context(), p.ID)
-	if err != nil {
-		return err
-	}
 	if err := s.Store.DeleteProduct(r.Context(), p.ID); err != nil {
 		return err
 	}
-	s.audit(r, rc, model.AuditDelete, "product", p.ID, p.Name, "success", map[string]any{"policies_removed": policies})
+	s.audit(r, rc, model.AuditDelete, "product", p.ID, p.Name, "success", nil)
 	s.policyChanged()
 	return noContent(w)
 }
 
 // previewProduct shows what a set of rules would contain: POST /products/preview {rules}.
-func (s *Server) previewProduct(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
+func (s *Server) previewProduct(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
 	var body struct {
 		Rules []model.ProductRule `json:"rules"`
 	}
@@ -216,7 +197,7 @@ func (s *Server) previewProduct(w http.ResponseWriter, r *http.Request, rc *reqC
 		}
 	}
 	scope := &store.ProductScope{Selectors: model.CompileRules(body.Rules)}
-	page, err := s.Store.ListSources(r.Context(), store.SourceFilter{Vis: store.VisibleTo(rc.Sub, model.RoleViewer), Product: scope, Sort: "service"},
+	page, err := s.Store.ListSources(r.Context(), store.SourceFilter{Vis: store.Visibility{All: true}, Product: scope, Sort: "service"},
 		store.PageReq{Limit: 20})
 	if err != nil {
 		return err
@@ -224,17 +205,9 @@ func (s *Server) previewProduct(w http.ResponseWriter, r *http.Request, rc *reqC
 	return ok(w, map[string]any{"count": page.Total, "sample": page.Items})
 }
 
-// applyProduct validates body onto p. prev is the stored rule set (nil on create).
-func (s *Server) applyProduct(ctx context.Context, rc *reqCtx, p *model.Product, b *productBody, prev []model.ProductRule) error {
-	admin := rc.admin()
-	if prev == nil && !admin {
-		return errForbidden("Only administrators can create products.").
-			withHint("Ask an administrator to create the product and add your team as an owner; then you can fill it in.")
-	}
-	if b.Name != nil && strings.TrimSpace(*b.Name) != p.Name {
-		if !admin {
-			return errForbidden("Only administrators can rename a product.")
-		}
+// applyProduct validates body onto p (admins only: the routes enforce it).
+func (s *Server) applyProduct(ctx context.Context, p *model.Product, b *productBody) error {
+	if b.Name != nil {
 		p.Name = strings.TrimSpace(*b.Name)
 	}
 	if p.ID == "" || b.Name != nil {
@@ -263,55 +236,8 @@ func (s *Server) applyProduct(ctx context.Context, rc *reqCtx, p *model.Product,
 			return err
 		}
 	}
-	if b.OwnerTeams != nil {
-		if !admin {
-			return errForbidden("Only administrators can change a product's owner teams.")
-		}
-		teams, err := s.Store.ListTeams(ctx)
-		if err != nil {
-			return err
-		}
-		known := map[string]bool{}
-		for _, t := range teams {
-			known[t.ID] = true
-		}
-		seen := map[string]bool{}
-		owners := []string{}
-		for _, id := range *b.OwnerTeams {
-			if !known[id] {
-				return errInvalid("owner_teams", "One of the owner teams no longer exists. Reload and pick again.")
-			}
-			if !seen[id] {
-				seen[id] = true
-				owners = append(owners, id)
-			}
-		}
-		p.OwnerTeams = owners
-	}
-	if b.OwnerUsers != nil {
-		if !admin {
-			return errForbidden("Only administrators can choose a product's owners.")
-		}
-		ids, err := s.productPeople(ctx, "owner_users", *b.OwnerUsers, func(u model.UserRef) string {
-			if u.Role != model.GlobalProductOwner && u.Role != model.GlobalAdmin {
-				return (u.Name + " " + u.Email) + " is not a Product Owner. Change their role first."
-			}
-			return ""
-		})
-		if err != nil {
-			return err
-		}
-		p.OwnerUsers = ids
-	}
-	if b.ViewerUsers != nil {
-		ids, err := s.productPeople(ctx, "viewer_users", *b.ViewerUsers, func(model.UserRef) string { return "" })
-		if err != nil {
-			return err
-		}
-		p.ViewerUsers = ids
-	}
 	if b.Rules != nil {
-		rules, err := s.validateRules(ctx, rc, *b.Rules, prev)
+		rules, err := s.validateRules(ctx, *b.Rules)
 		if err != nil {
 			return err
 		}
@@ -320,45 +246,22 @@ func (s *Server) applyProduct(ctx context.Context, rc *reqCtx, p *model.Product,
 	return nil
 }
 
-// validateRules cleans rules, drops duplicates and, for non-admins, checks every new rule.
-func (s *Server) validateRules(ctx context.Context, rc *reqCtx, in []model.ProductRule, prev []model.ProductRule) ([]model.ProductRule, error) {
+// validateRules cleans rules and drops duplicates.
+func (s *Server) validateRules(ctx context.Context, in []model.ProductRule) ([]model.ProductRule, error) {
 	if len(in) > store.MaxProductRules {
 		return nil, errInvalid("rules", fmt.Sprintf("Use at most %d rules per product.", store.MaxProductRules))
 	}
-	old := map[string]bool{}
-	for _, r := range prev {
-		old[r.Key()] = true
-	}
 	seen := map[string]bool{}
 	out := make([]model.ProductRule, 0, len(in))
-	editor := store.VisibleTo(rc.Sub, model.RoleEditor)
 	for i := range in {
 		r := in[i]
-		field := fmt.Sprintf("rules.%d", i)
-		if err := s.cleanRule(ctx, &r, field); err != nil {
+		if err := s.cleanRule(ctx, &r, fmt.Sprintf("rules.%d", i)); err != nil {
 			return nil, err
 		}
-		key := r.Key()
-		if seen[key] {
-			continue
+		if key := r.Key(); !seen[key] {
+			seen[key] = true
+			out = append(out, r)
 		}
-		seen[key] = true
-		if !rc.admin() && !old[key] {
-			if r.Kind == model.RuleLabels {
-				return nil, errForbidden("Only administrators can add label rules.").
-					withHint("Add the namespace, connection, agent, service or source instead.")
-			}
-			sel, _ := r.Compile()
-			n, err := s.Store.CountOutside(ctx, sel, editor)
-			if err != nil {
-				return nil, err
-			}
-			if n > 0 {
-				return nil, errForbidden("This rule would add " + plural(n, "source") + " you're not an editor of.").
-					withHint("Pick something your team edits, or ask an administrator to add it.")
-			}
-		}
-		out = append(out, r)
 	}
 	return out, nil
 }
@@ -460,7 +363,7 @@ func (s *Server) productScope(ctx context.Context, id string) (*store.ProductSco
 // productGroups is the catalog grouped by product: one group per product the caller can see
 // with the services (after filters) that have a visible source in it, plus "No product".
 func (s *Server) productGroups(ctx context.Context, rc *reqCtx, f store.ServiceFilter, then string) ([]model.ServiceGroup, error) {
-	ps, err := s.Store.ListProducts(ctx, store.ProductFilter{Vis: f.Vis, Teams: rc.Sub.Teams})
+	ps, err := s.Store.ListProducts(ctx, accessibleProducts(rc, store.ProductFilter{Vis: f.Vis}))
 	if err != nil {
 		return nil, err
 	}
@@ -506,37 +409,4 @@ func (s *Server) groupIn(ctx context.Context, f store.ServiceFilter, in, notIn *
 		g.Children = children
 	}
 	return g, nil
-}
-
-// productPeople validates user ids for owner_users / viewer_users (deduplicated, existing,
-// enabled, and accepted by check).
-func (s *Server) productPeople(ctx context.Context, field string, ids []string, check func(model.UserRef) string) ([]string, error) {
-	if len(ids) > 1000 {
-		return nil, errInvalid(field, "Assign at most 1000 people.")
-	}
-	refs, err := s.Store.UserRefs(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-	byID := map[string]model.UserRef{}
-	for _, r := range refs {
-		byID[r.ID] = r
-	}
-	seen := map[string]bool{}
-	out := []string{}
-	for _, id := range ids {
-		if seen[id] {
-			continue
-		}
-		seen[id] = true
-		u, ok := byID[id]
-		if !ok {
-			return nil, errInvalid(field, "One of the people no longer exists. Reload and pick again.")
-		}
-		if msg := check(u); msg != "" {
-			return nil, errInvalid(field, strings.TrimSpace(msg))
-		}
-		out = append(out, id)
-	}
-	return out, nil
 }

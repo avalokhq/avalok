@@ -254,8 +254,10 @@ type User struct {
 	// RoleFromIdP: the role came from role_groups / admin_emails and follows the IdP.
 	RoleFromIdP bool `json:"role_from_idp"`
 	// IsAdmin is Role == admin (kept for API clients).
-	IsAdmin     bool       `json:"is_admin"`
-	Disabled    bool       `json:"disabled"`
+	IsAdmin  bool `json:"is_admin"`
+	Disabled bool `json:"disabled"`
+	// ExpiresAt disables the account once it passes (required for guests).
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 	CreatedBy   string     `json:"created_by,omitempty"`
 	CreatedAt   time.Time  `json:"created_at"`
 	LastLoginAt *time.Time `json:"last_login_at,omitempty"`
@@ -273,6 +275,11 @@ type User struct {
 	// Identities and IdentityClaims are filled in on single-user reads.
 	Identities     []UserIdentity  `json:"identities,omitempty"`
 	IdentityClaims []IdentityClaim `json:"identity_claims,omitempty"`
+}
+
+// Expired reports whether the account's expiry date has passed at now.
+func (u *User) Expired(now time.Time) bool {
+	return u.ExpiresAt != nil && !u.ExpiresAt.After(now)
 }
 
 // IdentityClaim is an admin's note that a user is Email at Provider: their next SSO sign-in with
@@ -302,32 +309,33 @@ type UserIdentity struct {
 	LastLoginAt  *time.Time           `json:"last_login_at,omitempty"`
 }
 
-// GlobalRole is a user's built-in role. It decides what the user may do outside of sources
-// (the Admin area, products) and caps what team policies can grant on sources.
+// GlobalRole is a user's account type. It decides platform-wide rights only; what someone can
+// do on a product comes from access grants (an AccessLevel per product).
 type GlobalRole string
 
 const (
-	// GlobalAdmin can do everything.
+	// GlobalAdmin can do everything, on every product.
 	GlobalAdmin GlobalRole = "admin"
-	// GlobalAuditor reads every source's logs and the Admin area (users, teams, audit log,
-	// diagnostics) but changes nothing.
+	// GlobalAuditor reads everything (Fleet, Catalog, Admin area, every product's logs) but
+	// changes nothing.
 	GlobalAuditor GlobalRole = "auditor"
-	// GlobalProductOwner has operator access to the products assigned to them, edits those
-	// products and assigns Observers to them.
-	GlobalProductOwner GlobalRole = "product_owner"
-	// GlobalObserver sees only the logs assigned to them (viewer at most).
-	GlobalObserver GlobalRole = "observer"
+	// GlobalMember gets only what access grants give them. A member with no grants has no
+	// access yet.
+	GlobalMember GlobalRole = "member"
+	// GlobalGuest is a third party: only what access grants give them, capped at viewer and
+	// without downloads. Guest accounts must have an expiry date.
+	GlobalGuest GlobalRole = "guest"
 )
 
-// GlobalRoles lists the built-in roles, most privileged first.
-var GlobalRoles = []GlobalRole{GlobalAdmin, GlobalAuditor, GlobalProductOwner, GlobalObserver}
+// GlobalRoles lists the account types, most privileged first.
+var GlobalRoles = []GlobalRole{GlobalAdmin, GlobalAuditor, GlobalMember, GlobalGuest}
 
-// GlobalRoleRank orders built-in roles by privilege (0 for unknown roles).
+// GlobalRoleRank orders account types by privilege (0 for unknown types).
 func GlobalRoleRank(r GlobalRole) int {
 	switch r {
-	case GlobalObserver:
+	case GlobalGuest:
 		return 1
-	case GlobalProductOwner:
+	case GlobalMember:
 		return 2
 	case GlobalAuditor:
 		return 3
@@ -403,58 +411,43 @@ type APIToken struct {
 	Hash       string     `json:"-"`
 }
 
-// Role is what a team may do on the sources a policy matches. Higher roles include lower ones.
+// Role is what someone may do on a source. It is derived from the products they can access,
+// never granted directly. Higher roles include lower ones.
 type Role string
 
 const (
-	RoleViewer   Role = "viewer"   // live tail, read files
-	RoleOperator Role = "operator" // + download and search files
-	RoleEditor   Role = "editor"   // + edit matching services/sources
-	// RoleAdmin is never granted by a policy; it marks global admins in API views.
+	RoleRead Role = "read" // live tail, read, list and search files (guests)
+	RoleFull Role = "full" // + download files
+	// RoleAdmin marks global admins in API views.
 	RoleAdmin Role = "admin"
 )
 
 // RoleRank orders roles for "at least" checks.
 func RoleRank(r Role) int {
 	switch r {
-	case RoleViewer:
+	case RoleRead:
 		return 1
-	case RoleOperator:
+	case RoleFull:
 		return 2
-	case RoleEditor:
-		return 3
 	case RoleAdmin:
-		return 4
+		return 3
 	}
 	return 0
 }
 
-// Team maps IdP groups to access policies.
+// Team is a group of people: members of its IdP groups and members added directly. Teams
+// get access through access grants.
 type Team struct {
 	ID          string    `json:"id"`
 	Name        string    `json:"name"`
 	Description string    `json:"description,omitempty"`
 	IdPGroups   []string  `json:"idp_groups"`
 	Members     []string  `json:"members,omitempty"` // user ids added directly
-	Policies    []Policy  `json:"policies"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
 }
 
-// Policy grants Role on every source whose effective labels match Selector, or, when
-// ProductID is set, on every source of that product (Selector is then empty and ignored).
-type Policy struct {
-	ID        string   `json:"id"`
-	TeamID    string   `json:"team_id"`
-	Role      Role     `json:"role"`
-	Selector  Selector `json:"selector"`
-	ProductID string   `json:"product_id,omitempty"`
-	// ProductName is filled in on reads for display.
-	ProductName string `json:"product_name,omitempty"`
-	Description string `json:"description,omitempty"`
-}
-
-// Selector is a Kubernetes-style label selector. An empty selector matches every source.
+// Selector is a Kubernetes-style label selector. An empty selector matches everything.
 type Selector struct {
 	MatchLabels      map[string]string `json:"match_labels,omitempty"`
 	MatchExpressions []Requirement     `json:"match_expressions,omitempty"`
@@ -527,6 +520,8 @@ const (
 	AuditMFAEnable      = "auth.mfa_enable"
 	AuditMFADisable     = "auth.mfa_disable"
 	AuditMFAFailed      = "auth.mfa_failed"
+	AuditUserExpire     = "user.expire"
+	AuditGrantExpire    = "access.grant_expire"
 )
 
 // Page is a cursor-paginated list response.

@@ -8,7 +8,6 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
-	"github.com/avalokhq/avalok/internal/authz"
 	"github.com/avalokhq/avalok/internal/model"
 )
 
@@ -29,7 +28,8 @@ func (s *Store) SessionByToken(ctx context.Context, tokenHash string, idle time.
 	var sess model.Session
 	row := s.pool.QueryRow(ctx, `SELECT `+userCols+`, se.id, se.user_id, se.created_at, se.expires_at, se.last_seen_at, se.ip, se.user_agent
 		FROM sessions se JOIN users u ON u.id = se.user_id`+userJoins+`
-		WHERE se.token_hash=$1 AND se.expires_at > now() AND se.last_seen_at > now() - $2::interval`, tokenHash, fmt.Sprintf("%d seconds", int(idle.Seconds())))
+		WHERE se.token_hash=$1 AND se.expires_at > now() AND se.last_seen_at > now() - $2::interval
+			AND (u.expires_at IS NULL OR u.expires_at > now())`, tokenHash, fmt.Sprintf("%d seconds", int(idle.Seconds())))
 	u, err := scanUser(row, &sess.ID, &sess.UserID, &sess.CreatedAt, &sess.ExpiresAt, &sess.LastSeenAt, &sess.IP, &sess.UserAgent)
 	if err != nil {
 		return nil, nil, err
@@ -128,7 +128,7 @@ func (s *Store) APITokenByHash(ctx context.Context, hash string) (*model.APIToke
 	var t model.APIToken
 	u, err := scanUser(s.pool.QueryRow(ctx, `SELECT `+userCols+`, t.id, t.user_id, t.name, t.prefix, t.expires_at, t.last_used_at, t.created_at
 		FROM api_tokens t JOIN users u ON u.id = t.user_id`+userJoins+`
-		WHERE t.hash=$1 AND (t.expires_at IS NULL OR t.expires_at > now())`, hash),
+		WHERE t.hash=$1 AND (t.expires_at IS NULL OR t.expires_at > now()) AND (u.expires_at IS NULL OR u.expires_at > now())`, hash),
 		&t.ID, &t.UserID, &t.Name, &t.Prefix, &t.ExpiresAt, &t.LastUsedAt, &t.CreatedAt)
 	if err != nil {
 		return nil, nil, err
@@ -150,28 +150,7 @@ func (s *Store) DeleteAPIToken(ctx context.Context, id, userID string) error {
 	return err
 }
 
-// ---- teams & policies ----
-
-func (s *Store) loadPolicies(ctx context.Context, q querier, teamIDs []string) (map[string][]model.Policy, error) {
-	rows, err := q.Query(ctx, `SELECT ap.id, ap.team_id, ap.role, ap.selector, coalesce(ap.product_id, ''), coalesce(p.name, ''), ap.description
-		FROM access_policies ap LEFT JOIN products p ON p.id = ap.product_id
-		WHERE ap.team_id = ANY($1) ORDER BY ap.team_id, ap.position`, teamIDs)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	out := map[string][]model.Policy{}
-	for rows.Next() {
-		var p model.Policy
-		var sel []byte
-		if err := rows.Scan(&p.ID, &p.TeamID, &p.Role, &sel, &p.ProductID, &p.ProductName, &p.Description); err != nil {
-			return nil, err
-		}
-		_ = json.Unmarshal(sel, &p.Selector)
-		out[p.TeamID] = append(out[p.TeamID], p)
-	}
-	return out, rows.Err()
-}
+// ---- teams ----
 
 const teamCols = `id, name, description, idp_groups, members, created_at, updated_at`
 
@@ -183,176 +162,64 @@ func scanTeam(row pgx.Row) (*model.Team, error) {
 	if t.IdPGroups == nil {
 		t.IdPGroups = []string{}
 	}
-	t.Policies = []model.Policy{}
+	if t.Members == nil {
+		t.Members = []string{}
+	}
 	return &t, nil
 }
 
-// ListTeams returns all teams with policies, ordered by name.
+// ListTeams returns all teams, ordered by name.
 func (s *Store) ListTeams(ctx context.Context) ([]model.Team, error) {
 	rows, err := s.pool.Query(ctx, "SELECT "+teamCols+" FROM teams ORDER BY name")
 	if err != nil {
 		return nil, err
 	}
-	var teams []model.Team
-	var ids []string
+	defer rows.Close()
+	teams := []model.Team{}
 	for rows.Next() {
 		t, err := scanTeam(rows)
 		if err != nil {
-			rows.Close()
 			return nil, err
 		}
 		teams = append(teams, *t)
-		ids = append(ids, t.ID)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	pols, err := s.loadPolicies(ctx, s.pool, ids)
-	if err != nil {
-		return nil, err
-	}
-	for i := range teams {
-		if p := pols[teams[i].ID]; p != nil {
-			teams[i].Policies = p
-		}
-	}
-	if teams == nil {
-		teams = []model.Team{}
-	}
-	return teams, nil
+	return teams, rows.Err()
 }
 
-// GetTeam returns one team with policies.
+// GetTeam returns one team.
 func (s *Store) GetTeam(ctx context.Context, id string) (*model.Team, error) {
-	t, err := scanTeam(s.pool.QueryRow(ctx, "SELECT "+teamCols+" FROM teams WHERE id=$1", id))
-	if err != nil {
-		return nil, err
-	}
-	pols, err := s.loadPolicies(ctx, s.pool, []string{id})
-	if err != nil {
-		return nil, err
-	}
-	if p := pols[id]; p != nil {
-		t.Policies = p
-	}
-	return t, nil
+	return scanTeam(s.pool.QueryRow(ctx, "SELECT "+teamCols+" FROM teams WHERE id=$1", id))
 }
 
-// SaveTeam creates (empty ID) or replaces a team and its policies atomically.
+// SaveTeam creates (empty ID) or replaces a team.
 func (s *Store) SaveTeam(ctx context.Context, t *model.Team) error {
-	create := t.ID == ""
-	if create {
-		t.ID = NewID("team")
-	}
 	if t.IdPGroups == nil {
 		t.IdPGroups = []string{}
 	}
 	if t.Members == nil {
 		t.Members = []string{}
 	}
+	if t.ID == "" {
+		t.ID = NewID("team")
+		return mapErr(s.pool.QueryRow(ctx, `INSERT INTO teams (id, name, description, idp_groups, members) VALUES ($1,$2,$3,$4,$5) RETURNING created_at, updated_at`,
+			t.ID, t.Name, t.Description, t.IdPGroups, t.Members).Scan(&t.CreatedAt, &t.UpdatedAt))
+	}
+	return mapErr(s.pool.QueryRow(ctx, `UPDATE teams SET name=$2, description=$3, idp_groups=$4, members=$5, updated_at=now() WHERE id=$1 RETURNING created_at, updated_at`,
+		t.ID, t.Name, t.Description, t.IdPGroups, t.Members).Scan(&t.CreatedAt, &t.UpdatedAt))
+}
+
+// DeleteTeam deletes a team and removes it from access grants (grants left with nobody go).
+func (s *Store) DeleteTeam(ctx context.Context, id string) error {
 	return s.tx(ctx, func(tx pgx.Tx) error {
-		var err error
-		if create {
-			err = tx.QueryRow(ctx, `INSERT INTO teams (id, name, description, idp_groups, members) VALUES ($1,$2,$3,$4,$5) RETURNING created_at, updated_at`,
-				t.ID, t.Name, t.Description, t.IdPGroups, t.Members).Scan(&t.CreatedAt, &t.UpdatedAt)
-		} else {
-			err = tx.QueryRow(ctx, `UPDATE teams SET name=$2, description=$3, idp_groups=$4, members=$5, updated_at=now() WHERE id=$1 RETURNING created_at, updated_at`,
-				t.ID, t.Name, t.Description, t.IdPGroups, t.Members).Scan(&t.CreatedAt, &t.UpdatedAt)
-		}
-		if err != nil {
-			return mapErr(err)
-		}
-		if _, err := tx.Exec(ctx, "DELETE FROM access_policies WHERE team_id=$1", t.ID); err != nil {
+		if err := dropFromGrants(ctx, tx, "team_ids", id); err != nil {
 			return err
 		}
-		for i := range t.Policies {
-			p := &t.Policies[i]
-			p.ID = NewID("pol")
-			p.TeamID = t.ID
-			if p.ProductID != "" {
-				p.Selector = model.Selector{} // a product policy matches through the product only
-			}
-			if _, err := tx.Exec(ctx, "INSERT INTO access_policies (id, team_id, position, role, selector, product_id, description) VALUES ($1,$2,$3,$4,$5,$6,$7)",
-				p.ID, t.ID, i, p.Role, toJSON(p.Selector), nullable(p.ProductID), p.Description); err != nil {
-				return mapErr(err)
-			}
+		tag, err := tx.Exec(ctx, "DELETE FROM teams WHERE id=$1", id)
+		if err == nil && tag.RowsAffected() == 0 {
+			return ErrNotFound
 		}
-		if t.Policies == nil {
-			t.Policies = []model.Policy{}
-		}
-		return nil
+		return err
 	})
-}
-
-// DeleteTeam deletes a team (policies cascade).
-func (s *Store) DeleteTeam(ctx context.Context, id string) error {
-	tag, err := s.pool.Exec(ctx, "DELETE FROM teams WHERE id=$1", id)
-	if err == nil && tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return err
-}
-
-// GrantsFor returns the policy grants that apply to a user: teams whose idp_groups overlap the
-// user's groups, or that list the user as a direct member.
-func (s *Store) GrantsFor(ctx context.Context, userID string, groups []string) ([]authz.Grant, error) {
-	if groups == nil {
-		groups = []string{}
-	}
-	rows, err := s.pool.Query(ctx, `SELECT t.id, t.name, p.role, p.selector, coalesce(p.product_id, '') FROM teams t
-		JOIN access_policies p ON p.team_id = t.id
-		WHERE t.idp_groups && $1::text[] OR $2 = ANY(t.members)
-		ORDER BY t.name, p.position`, groups, userID)
-	if err != nil {
-		return nil, err
-	}
-	type productGrant struct {
-		g         authz.Grant
-		productID string
-	}
-	var out []authz.Grant
-	var viaProduct []productGrant
-	var productIDs []string
-	for rows.Next() {
-		var g authz.Grant
-		var sel []byte
-		var productID string
-		if err := rows.Scan(&g.TeamID, &g.TeamName, &g.Role, &sel, &productID); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		if productID != "" {
-			viaProduct = append(viaProduct, productGrant{g, productID})
-			productIDs = append(productIDs, productID)
-			continue
-		}
-		if err := json.Unmarshal(sel, &g.Selector); err != nil {
-			continue // corrupted selector: skip (fail closed)
-		}
-		out = append(out, g)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if len(viaProduct) == 0 {
-		return out, nil
-	}
-	// A product policy becomes one grant per product rule; a product without rules grants nothing.
-	sels, err := s.ProductSelectors(ctx, productIDs)
-	if err != nil {
-		return nil, err
-	}
-	for _, pg := range viaProduct {
-		for _, sel := range sels[pg.productID] {
-			g := pg.g
-			g.Selector = sel
-			g.ProductID = pg.productID
-			out = append(out, g)
-		}
-	}
-	return out, nil
 }
 
 // TeamsOf returns the ids of the teams a user belongs to (by IdP group or direct membership).
@@ -374,56 +241,6 @@ func (s *Store) TeamsOf(ctx context.Context, userID string, groups []string) ([]
 		out = append(out, id)
 	}
 	return out, rows.Err()
-}
-
-// SubjectFor builds the authorization subject for a user.
-func (s *Store) SubjectFor(ctx context.Context, u *model.User) (*authz.Subject, error) {
-	admin := u.Role == model.GlobalAdmin
-	sub := &authz.Subject{UserID: u.ID, Email: u.Email, Role: u.Role, Admin: admin}
-	teams, err := s.TeamsOf(ctx, u.ID, u.Groups)
-	if err != nil {
-		return nil, err
-	}
-	sub.Teams = teams
-	if admin {
-		return sub, nil
-	}
-	g, err := s.GrantsFor(ctx, u.ID, u.Groups)
-	if err != nil {
-		return nil, err
-	}
-	// Products assigned to the user: viewers see the product's sources, Product Owners operate
-	// the products they own.
-	owner := u.Role == model.GlobalProductOwner
-	assigned, err := s.AssignedProducts(ctx, u.ID, teams, owner)
-	if err != nil {
-		return nil, err
-	}
-	if len(assigned) > 0 {
-		ids := make([]string, len(assigned))
-		for i, a := range assigned {
-			ids[i] = a.ProductID
-		}
-		sels, err := s.ProductSelectors(ctx, ids)
-		if err != nil {
-			return nil, err
-		}
-		for _, a := range assigned {
-			role := model.RoleViewer
-			if a.Owner {
-				role = model.RoleOperator
-			}
-			for _, sel := range sels[a.ProductID] {
-				g = append(g, authz.Grant{TeamName: a.Name, Role: role, Selector: sel, ProductID: a.ProductID})
-			}
-		}
-	}
-	if u.Role == model.GlobalAuditor {
-		// Auditors read every source; the empty selector matches everything.
-		g = append(g, authz.Grant{TeamName: "Auditor role", Role: model.RoleOperator})
-	}
-	sub.Grants = authz.CapGrants(g, authz.RoleCap(u.Role))
-	return sub, nil
 }
 
 // ---- auth providers ----

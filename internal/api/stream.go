@@ -411,7 +411,7 @@ func (c *wsConn) subscribe(m clientMsg) {
 	}
 
 	ctx, cancel := context.WithTimeout(c.ctx, 15*time.Second)
-	src, err := c.s.sourceFor(ctx, rc, m.SourceID, model.RoleViewer)
+	src, err := c.s.sourceFor(ctx, rc, m.SourceID, model.RoleRead)
 	cancel()
 	if err != nil {
 		var ae *apiError

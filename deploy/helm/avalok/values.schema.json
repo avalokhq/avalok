@@ -95,7 +95,6 @@
         "adminGroups": { "type": "array", "items": { "type": "string" } },
         "adminEmails": { "type": "array", "items": { "type": "string" } },
         "auditorGroups": { "type": "array", "items": { "type": "string" } },
-        "productOwnerGroups": { "type": "array", "items": { "type": "string" } },
         "autoCreateUsers": { "type": "boolean" },
         "oidc": {
           "type": "array",

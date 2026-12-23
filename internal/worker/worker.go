@@ -125,6 +125,7 @@ func (w *Worker) lead(parent context.Context, l *store.Leader) {
 	every("health", positive(w.cfg.HealthInterval, time.Minute), w.checkHealth)
 	every("agents", 30*time.Second, w.agents)
 	every("prune", pruneInterval, w.prune)
+	every("expiry", time.Minute, w.expire)
 
 	t := time.NewTicker(15 * time.Second)
 	defer t.Stop()
@@ -305,4 +306,35 @@ func plural(n int, noun string) string {
 		return "1 " + noun
 	}
 	return strconv.Itoa(n) + " " + noun + "s"
+}
+
+// expire disables accounts and deletes access grants whose expiry date has passed. Access is
+// already refused at the expiry time (sessions, tokens and grant resolution check it); this
+// makes it permanent and records it in the audit log.
+func (w *Worker) expire(ctx context.Context) {
+	var events []model.AuditEvent
+	now := time.Now().UTC()
+	users, err := w.st.ExpireUsers(ctx)
+	if err != nil {
+		w.log.Warn("expire accounts", "error", err)
+	}
+	for _, u := range users {
+		w.log.Info("account expired and was disabled", "user", u.Email)
+		events = append(events, model.AuditEvent{At: now, ActorEmail: "system", Action: model.AuditUserExpire,
+			TargetType: "user", TargetID: u.ID, TargetName: u.Email, Outcome: "success"})
+	}
+	grants, err := w.st.PruneExpiredGrants(ctx)
+	if err != nil {
+		w.log.Warn("prune expired access grants", "error", err)
+	}
+	for _, g := range grants {
+		events = append(events, model.AuditEvent{At: now, ActorEmail: "system", Action: model.AuditGrantExpire,
+			TargetType: "access_grant", TargetID: g.ID, Outcome: "success",
+			Details: map[string]any{"level": g.Level, "scope": g.Scope, "teams": g.TeamIDs, "users": g.UserIDs}})
+	}
+	if len(events) > 0 {
+		if err := w.st.InsertAudit(ctx, events); err != nil {
+			w.log.Warn("record expiries in the audit log", "error", err)
+		}
+	}
 }

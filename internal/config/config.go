@@ -110,9 +110,8 @@ type AuthConfig struct {
 	AdminGroups []string `yaml:"admin_groups" env:"AUTH_ADMIN_GROUPS"`
 	// AdminEmails: emails that become admins on SSO login (useful before groups are mapped).
 	AdminEmails []string `yaml:"admin_emails" env:"AUTH_ADMIN_EMAILS"`
-	// AuditorGroups / ProductOwnerGroups: IdP groups whose members get those built-in roles.
-	AuditorGroups      []string `yaml:"auditor_groups" env:"AUTH_AUDITOR_GROUPS"`
-	ProductOwnerGroups []string `yaml:"product_owner_groups" env:"AUTH_PRODUCT_OWNER_GROUPS"`
+	// AuditorGroups: IdP groups whose members become auditors.
+	AuditorGroups []string `yaml:"auditor_groups" env:"AUTH_AUDITOR_GROUPS"`
 	// AutoCreateUsers creates users on first SSO login (JIT). With no team match they see nothing.
 	AutoCreateUsers bool `yaml:"auto_create_users" env:"AUTH_AUTO_CREATE_USERS"`
 

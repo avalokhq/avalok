@@ -2,10 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
+	"sort"
 	"strings"
 	"time"
 
@@ -39,12 +41,10 @@ type userDetail struct {
 	*model.User
 	InviteExpiresAt *time.Time `json:"invite_expires_at,omitempty"`
 	TeamIDs         []string   `json:"team_ids"`
-	Products        []struct {
-		ID    string `json:"id"`
-		Name  string `json:"name"`
-		Owner bool   `json:"owner"`
-	} `json:"products"`
-	MFARequired bool `json:"mfa_required"`
+	// Products are the products the user can access and their level (empty for admins and
+	// auditors, who cover every product).
+	Products    []userProduct `json:"products"`
+	MFARequired bool          `json:"mfa_required"`
 }
 
 func (s *Server) userDetailOf(ctx context.Context, id string) (*userDetail, error) {
@@ -63,22 +63,19 @@ func (s *Server) userDetailOf(ctx context.Context, id string) (*userDetail, erro
 	if d.TeamIDs, err = s.Store.DirectTeams(ctx, u.ID); err != nil {
 		return nil, err
 	}
-	teams, err := s.Store.TeamsOf(ctx, u.ID, u.Groups)
+	sub, err := s.Store.SubjectFor(ctx, u)
 	if err != nil {
 		return nil, err
 	}
-	assigned, err := s.Store.AssignedProducts(ctx, u.ID, teams, true)
+	names, err := s.productNames(ctx)
 	if err != nil {
 		return nil, err
 	}
-	d.Products = make([]struct {
-		ID    string `json:"id"`
-		Name  string `json:"name"`
-		Owner bool   `json:"owner"`
-	}, len(assigned))
-	for i, a := range assigned {
-		d.Products[i].ID, d.Products[i].Name, d.Products[i].Owner = a.ProductID, a.Name, a.Owner
+	d.Products = []userProduct{}
+	for id, level := range sub.Products {
+		d.Products = append(d.Products, userProduct{ID: id, Name: names[id], Level: level, Owner: level == model.LevelOwner})
 	}
+	sort.Slice(d.Products, func(i, j int) bool { return d.Products[i].Name < d.Products[j].Name })
 	return d, nil
 }
 
@@ -98,7 +95,15 @@ func (s *Server) lookupUsers(w http.ResponseWriter, r *http.Request, _ *reqCtx) 
 	return ok(w, map[string]any{"items": list})
 }
 
-// roleInfo describes a built-in role for the UI.
+// userProduct is a product a user can access, with their level on it.
+type userProduct struct {
+	ID    string            `json:"id"`
+	Name  string            `json:"name"`
+	Level model.AccessLevel `json:"level"`
+	Owner bool              `json:"owner"`
+}
+
+// roleInfo describes an account type for the UI.
 type roleInfo struct {
 	ID          model.GlobalRole   `json:"id"`
 	Name        string             `json:"name"`
@@ -109,10 +114,10 @@ type roleInfo struct {
 }
 
 var roleText = map[model.GlobalRole][2]string{
-	model.GlobalAdmin:        {"Admin", "Full access to everything: all logs, users, teams, sign-in, settings and the fleet."},
-	model.GlobalAuditor:      {"Auditor", "Reads every log and the audit log, and sees users, teams and settings without changing anything."},
-	model.GlobalProductOwner: {"Product Owner", "Works with the logs of the products assigned to them, edits those products and decides who can view them."},
-	model.GlobalObserver:     {"Observer", "Views only the logs assigned to them, through a team or a product."},
+	model.GlobalAdmin:   {"Admin", "Full access to everything: every product, the Fleet, the Catalog, users, teams, access, sign-in and settings."},
+	model.GlobalAuditor: {"Auditor", "Reads every product's logs, the Fleet, the Catalog, the audit log, users, teams and settings, without changing anything."},
+	model.GlobalMember:  {"Member", "Gets only what access grants give them, as owner or viewer of products. With no grants they have no access yet."},
+	model.GlobalGuest:   {"Guest", "A third party with an expiry date. Tails, reads and searches the logs of the products granted to them, without downloads."},
 }
 
 func (s *Server) listRoles(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
@@ -120,7 +125,7 @@ func (s *Server) listRoles(w http.ResponseWriter, r *http.Request, _ *reqCtx) er
 	out := make([]roleInfo, 0, len(model.GlobalRoles))
 	for _, role := range model.GlobalRoles {
 		t := roleText[role]
-		out = append(out, roleInfo{ID: role, Name: t[0], Description: t[1], SourceCap: authz.RoleCap(role),
+		out = append(out, roleInfo{ID: role, Name: t[0], Description: t[1], SourceCap: authz.SourceRole(role),
 			Permissions: authz.RolePermissions(role), MFARequired: sec.MFARequired(role)})
 	}
 	return ok(w, map[string]any{"items": out, "admin_registration": sec.AdminRegistration})
@@ -133,9 +138,12 @@ type newUserBody struct {
 	Name     string           `json:"name"`
 	Username string           `json:"username"`
 	Role     model.GlobalRole `json:"role"`
-	// Teams and Products accept ids or names (bulk import uses names).
+	// Teams and Products accept ids or names (bulk import uses names). Products become a
+	// viewer grant for the new user.
 	Teams    []string `json:"teams"`
 	Products []string `json:"products"`
+	// ExpiresAt disables the account once it passes (required for guests).
+	ExpiresAt *time.Time `json:"expires_at"`
 	// Mode: "invite" (copy a link, the user picks a password) or "password" (temporary
 	// password they must change).
 	Mode string `json:"mode"`
@@ -262,7 +270,7 @@ func (s *Server) createOne(r *http.Request, rc *reqCtx, b newUserBody, l *lookup
 		b.Mode = "invite"
 	}
 	if b.Role == "" {
-		b.Role = model.GlobalObserver
+		b.Role = model.GlobalMember
 	}
 	if a, err := mail.ParseAddress(b.Email); err != nil || a.Address != b.Email {
 		return nil, errInvalid("email", "Enter a valid email address.")
@@ -280,7 +288,10 @@ func (s *Server) createOne(r *http.Request, rc *reqCtx, b newUserBody, l *lookup
 		return nil, errInvalid("mode", "Choose invite or password.")
 	}
 	if !model.ValidGlobalRole(b.Role) {
-		return nil, errInvalid("role", "Choose Admin, Auditor, Product Owner or Observer.")
+		return nil, errInvalid("role", "Choose Admin, Auditor, Member or Guest.")
+	}
+	if err := checkExpiry(b.Role, b.ExpiresAt); err != nil {
+		return nil, err
 	}
 	sec := s.Auth.Security(ctx)
 	if b.Role == model.GlobalAdmin && sec.AdminRegistrationBlocked() {
@@ -310,7 +321,7 @@ func (s *Server) createOne(r *http.Request, rc *reqCtx, b newUserBody, l *lookup
 		return nil, err
 	}
 	_, actor := rc.actor()
-	nu := store.NewLocalUser{Username: b.Username, Email: b.Email, Name: b.Name, Role: b.Role, CreatedBy: actor}
+	nu := store.NewLocalUser{Username: b.Username, Email: b.Email, Name: b.Name, Role: b.Role, CreatedBy: actor, ExpiresAt: b.ExpiresAt}
 	res := &newUserResult{}
 	if b.Mode == "password" {
 		res.Password = authn.GeneratePassword()
@@ -331,12 +342,9 @@ func (s *Server) createOne(r *http.Request, rc *reqCtx, b newUserBody, l *lookup
 		}
 	}
 	if len(products) > 0 {
-		if b.Role == model.GlobalProductOwner {
-			err = s.Store.SetProductOwner(ctx, u.ID, products)
-		} else {
-			err = s.Store.SetProductViewer(ctx, u.ID, products)
-		}
-		if err != nil {
+		g := &model.AccessGrant{Level: model.LevelViewer, Scope: model.ScopeProducts, ProductIDs: products,
+			UserIDs: []string{u.ID}, CreatedBy: actor, Note: "Added when the account was created"}
+		if err := s.Store.CreateAccessGrant(ctx, g); err != nil {
 			return nil, err
 		}
 	}
@@ -420,12 +428,14 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request, rc *reqCtx) e
 		Name     *string           `json:"name"`
 		Email    *string           `json:"email"`
 		TeamIDs  *[]string         `json:"team_ids"`
+		// ExpiresAt: a timestamp sets the account expiry, null clears it.
+		ExpiresAt json.RawMessage `json:"expires_at"`
 	}
 	if err := decode(r, &body); err != nil {
 		return err
 	}
 	if body.Role == nil && body.IsAdmin != nil {
-		role := model.GlobalObserver
+		role := model.GlobalMember
 		if *body.IsAdmin {
 			role = model.GlobalAdmin
 		} else if !u.IsAdmin {
@@ -438,7 +448,7 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request, rc *reqCtx) e
 	changes := map[string]any{}
 	if body.Role != nil && *body.Role != u.Role {
 		if !model.ValidGlobalRole(*body.Role) {
-			return errInvalid("role", "Choose Admin, Auditor, Product Owner or Observer.")
+			return errInvalid("role", "Choose Admin, Auditor, Member or Guest.")
 		}
 		if self {
 			return errForbidden("You cannot change your own role.").withHint("Ask another administrator to do it.")
@@ -466,6 +476,36 @@ func (s *Server) patchUser(w http.ResponseWriter, r *http.Request, rc *reqCtx) e
 			}
 		}
 		changes["disabled"] = *body.Disabled
+	}
+	if len(body.ExpiresAt) > 0 {
+		var exp *time.Time
+		if string(body.ExpiresAt) != "null" {
+			var t time.Time
+			if err := json.Unmarshal(body.ExpiresAt, &t); err != nil {
+				return errInvalid("expires_at", "Use a date and time, e.g. 2027-03-31T00:00:00Z, or null to remove the expiry.")
+			}
+			if !t.After(time.Now()) {
+				return errInvalid("expires_at", "Pick an expiry date in the future.")
+			}
+			exp = &t
+		}
+		if self && exp != nil {
+			return errForbidden("You cannot set an expiry date on your own account.")
+		}
+		up.SetExpiry, up.ExpiresAt = true, exp
+		changes["expires_at"] = exp
+	}
+	{
+		role, exp := u.Role, u.ExpiresAt
+		if up.Role != nil {
+			role = *up.Role
+		}
+		if up.SetExpiry {
+			exp = up.ExpiresAt
+		}
+		if role == model.GlobalGuest && exp == nil {
+			return errInvalid("expires_at", "Guest accounts need an expiry date.")
+		}
 	}
 	local := u.Username != ""
 	if body.Name != nil && strings.TrimSpace(*body.Name) != u.Name {
@@ -936,4 +976,19 @@ func (s *Server) signInSummary(w http.ResponseWriter, r *http.Request, _ *reqCtx
 		out["only_through"] = n
 	}
 	return ok(w, out)
+}
+
+// checkExpiry validates an account expiry for a new account of type role: guests need one, and
+// it must be in the future.
+func checkExpiry(role model.GlobalRole, exp *time.Time) error {
+	if exp == nil {
+		if role == model.GlobalGuest {
+			return errInvalid("expires_at", "Guest accounts need an expiry date.")
+		}
+		return nil
+	}
+	if !exp.After(time.Now()) {
+		return errInvalid("expires_at", "Pick an expiry date in the future.")
+	}
+	return nil
 }
