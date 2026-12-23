@@ -1,6 +1,7 @@
 package kubernetes
 
 import (
+	"errors"
 	"context"
 	"fmt"
 	"strings"
@@ -247,12 +248,28 @@ func podStatus(p *corev1.Pod) model.Status {
 	return status(model.HealthUnknown, string(p.Status.Phase))
 }
 
+// objectGone is true only when the API server says this named object doesn't exist. A 404 for
+// a resource type the cluster doesn't serve, an outage or a permission error is not "gone".
+func objectGone(err error, name string) bool {
+	if !apierrors.IsNotFound(err) {
+		return false
+	}
+	var se apierrors.APIStatus
+	if !errors.As(err, &se) {
+		return false
+	}
+	d := se.Status().Details
+	return d != nil && d.Name == name
+}
+
 // checkWorkload reports ready vs desired replicas of a workload.
 func checkWorkload(ctx context.Context, cs k8s.Interface, w workloadRef) model.Status {
 	get := metav1.GetOptions{}
 	notFound := func(err error) model.Status {
-		if apierrors.IsNotFound(err) {
-			return status(model.HealthDown, w.String()+" not found")
+		if objectGone(err, w.Name) {
+			st := status(model.HealthDown, w.String()+" not found")
+			st.Gone = true
+			return st
 		}
 		return status(model.HealthDown, err.Error())
 	}
@@ -268,6 +285,12 @@ func checkWorkload(ctx context.Context, cs k8s.Interface, w workloadRef) model.S
 			}
 		}
 		if len(pods.Items) == 0 {
+			// Scaled to zero is not gone; a deleted namespace is.
+			if _, err := cs.CoreV1().Namespaces().Get(ctx, w.Namespace, get); w.Namespace != "" && objectGone(err, w.Namespace) {
+				st := status(model.HealthDown, "namespace "+w.Namespace+" not found")
+				st.Gone = true
+				return st
+			}
 			return status(model.HealthDown, "no pods match the selector")
 		}
 		return replicaStatus(ready, int32(len(pods.Items)))

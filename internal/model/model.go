@@ -66,6 +66,12 @@ type Status struct {
 	Health    Health     `json:"health"`
 	Message   string     `json:"message,omitempty"`
 	CheckedAt *time.Time `json:"checked_at,omitempty"`
+	// MissingSince: when checks first found that what the source reads no longer exists. The
+	// background worker removes the source once this is older than worker.missing_grace.
+	MissingSince *time.Time `json:"missing_since,omitempty"`
+	// Gone: this check confirmed it no longer exists (not an outage or a permission error).
+	// Set by connectors, never stored.
+	Gone bool `json:"-"`
 }
 
 // ConnectionKind identifies the connector that talks to a connection.

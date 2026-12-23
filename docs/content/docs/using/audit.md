@@ -28,7 +28,7 @@ Avalok records sign-ins, every live tail, every file read, search and download, 
 | `file.read` | A file was opened. |
 | `file.search` | A search ran, with the pattern. |
 | `file.download` | A file was downloaded. |
-| `config.create`, `config.update`, `config.delete` | A connection, source, service, product, team, access grant, user, SSO provider or setting changed. The target type says which. |
+| `config.create`, `config.update`, `config.delete` | A connection, source, service, product, team, access grant, user, SSO provider or setting changed. The target type says which. Sources and services removed automatically because their workload no longer exists show the actor `system` and the reason. |
 | `user.expire` | An account reached its expiry date and was disabled. |
 | `access.grant_expire` | An access grant reached its expiry date and was removed. |
 | `agent.enroll`, `agent.revoke` | An agent enrolled or was revoked. |

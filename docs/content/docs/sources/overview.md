@@ -52,3 +52,9 @@ Avalok checks every source in the background (every minute by default, `AVALOK_W
 | Grey: **unknown** | Not checked yet. |
 
 Click **Check now** on a source to run its check immediately.
+
+### Removed workloads
+
+When the Kubernetes API says a source's workload (or its namespace) no longer exists, the source is marked missing. If it's still missing after 5 minutes (`AVALOK_WORKER_MISSING_GRACE`), Avalok removes the source, whether it was discovered or added by hand. A service whose last source was removed this way goes too, and so do product rules that pointed at them. Each removal is in the audit log as `config.delete` by `system`.
+
+Only a definite "not found" from the Kubernetes API counts. An unreachable cluster, a permission error or a workload scaled to zero never removes anything. Sources and services managed by Kubernetes custom resources are left to those resources. Other kinds of sources (VM files, object storage) are not removed automatically.

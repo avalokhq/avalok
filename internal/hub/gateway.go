@@ -309,6 +309,14 @@ func (c *agentConn) syncSources(ctx context.Context, log *slog.Logger, decl []ag
 	if res.Created+res.Updated+res.Deleted > 0 {
 		log.Info("agent sources synced", "created", res.Created, "updated", res.Updated, "deleted", res.Deleted)
 	}
+	if len(res.RemovedServices) > 0 {
+		for _, sv := range res.RemovedServices {
+			log.Info("removed automatically", "kind", sv.Kind, "name", sv.Name, "reason", sv.Reason(""))
+		}
+		if err := c.g.store.InsertAudit(ctx, store.RemovalEvents(res.RemovedServices, "")); err != nil {
+			log.Warn("record automatic removals in the audit log", "error", err)
+		}
+	}
 }
 
 func (c *agentConn) dispatch(ctx context.Context, f *agentproto.Frame) {

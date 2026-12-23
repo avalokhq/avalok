@@ -641,10 +641,11 @@ func (s *Server) checkSource(w http.ResponseWriter, r *http.Request, rc *reqCtx)
 		}
 	}
 	st.CheckedAt = &now
-	if err := s.Store.SetSourceStatus(r.Context(), src.ID, st); err != nil {
+	stored, err := s.Store.SetSourceStatus(r.Context(), src.ID, st)
+	if err != nil {
 		return err
 	}
-	return ok(w, st)
+	return ok(w, stored)
 }
 
 // ---- files ----

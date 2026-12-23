@@ -108,6 +108,7 @@ SSO providers (`auth.oidc` and `auth.saml`) have many fields each, so they are c
 | `AVALOK_WORKER_HEALTH_INTERVAL` | `worker.health_interval` | `1m` | `5m` | How often background health checks run for connections and sources. The catalog shows the last result, so it never runs checks on page load. Raise it to reduce load on very large fleets. |
 | `AVALOK_WORKER_HEALTH_CONCURRENCY` | `worker.health_concurrency` | `32` | `8` | How many health checks run at the same time. Lower it if checks put pressure on your API servers or hosts. |
 | `AVALOK_WORKER_DISCOVERY_INTERVAL` | `worker.discovery_interval` | `30s` | `2m` | How often Kubernetes discovery reconciles annotated workloads into the catalog. It is also the longest you wait for a newly annotated workload to appear. |
+| `AVALOK_WORKER_MISSING_GRACE` | `worker.missing_grace` | `5m` | `30m` | How long a Kubernetes workload (or its namespace) can be missing before its source is removed, with its service if that is left empty. A workload that comes back sooner keeps its source. Raise it if you often delete and recreate workloads. |
 | `AVALOK_WORKER_AUDIT_RETENTION` | `worker.audit_retention` | `2160h` (90 days) | `8760h` | Audit events older than this are deleted. `0` keeps them forever. Use [audit export]({{< relref "/docs/using/audit" >}}) to keep a longer history elsewhere. |
 
 ## Logging (Avalok's own logs)
