@@ -65,7 +65,15 @@ Only administrators add and change rules. Every rule shows how many sources it a
 
 ## Using a product
 
-- **Products** in the sidebar shows a card per product you can access: its sources and services, the kinds of places it draws from, and health.
+- **Products** in the sidebar shows a card per product you can access: its sources and services, the kinds of places it draws from, health, and a **Tail** button. Switch to the list layout (top right) for one row per product, as in the catalog.
+- The toolbar works like the catalog's:
+  - search by name, description or label;
+  - **Labels** to filter by product labels (or click a label on a card);
+  - health chips with counts;
+  - **Owner** / **Viewer** chips for your access level (members and guests);
+  - sort by name, health (worst first) or most sources.
+
+  Filters stay in the address, so you can share a filtered view.
 - A product's page lists its **Sources** from everywhere, with where each lives (`aks-nonprod › oauth-nonprod`) and its service.
 - **Tail product** opens every source of the product in one live tail pane (`/tail?product=<id>`). To pick a subset, use the **Product** filter at the top of the source finder in [Live tail]({{< relref "/docs/using/live-tail" >}}) and [Files]({{< relref "/docs/using/files" >}}).
 - In the catalog (admins and auditors), **Group › Product** groups services by product. A service with sources in two products shows under both, and shared sources show **in N products**.

@@ -1,10 +1,12 @@
-import { Link } from 'react-router-dom'
-import { Package } from 'lucide-react'
+import { Link, useNavigate } from 'react-router-dom'
+import { Package, Radio } from 'lucide-react'
+import ButtonLink from '../ui/ButtonLink'
+import HealthBadge from '../ui/HealthBadge'
 import ProviderIcon from '../ui/ProviderIcon'
 import Tooltip from '../ui/Tooltip'
 import LabelList from '../ui/LabelList'
 import { formatCount, plural } from '../../lib/format'
-import { kindSummary, productTitle } from '../../lib/products'
+import { kindSummary, productHealth, productTitle } from '../../lib/products'
 import type { Health, Product } from '../../lib/types'
 import { cn } from '../../lib/cn'
 
@@ -31,26 +33,51 @@ export function HealthSummary({ health, className }: { health: Partial<Record<He
   )
 }
 
+/** Live tail of every source in the product you can read; always visible, disabled when empty. */
+export function ProductTailButton({ product: p }: { product: Product }) {
+  const disabled = (p.stats?.sources ?? 0) === 0
+  const btn = (
+    <ButtonLink
+      to={`/tail?product=${encodeURIComponent(p.id)}`}
+      size="sm"
+      variant="subtle"
+      leftIcon={<Radio />}
+      disabled={disabled}
+      onClick={e => e.stopPropagation()}
+      aria-label={`Live tail ${productTitle(p)}`}
+    >
+      Tail
+    </ButtonLink>
+  )
+  return disabled ? <Tooltip content="No sources you can see in this product yet">{btn}</Tooltip> : btn
+}
+
 /** One product in the products grid: what it holds and how healthy it is. */
-export default function ProductCard({ product: p }: { product: Product }) {
+export default function ProductCard({ product: p, onLabel }: { product: Product; onLabel?: (key: string, value: string) => void }) {
+  const navigate = useNavigate()
   const kinds = kindSummary(p.stats)
   const sources = p.stats?.sources ?? 0
+  const to = `/products/${encodeURIComponent(p.id)}`
   return (
-    <Link
-      to={`/products/${encodeURIComponent(p.id)}`}
-      className="group flex flex-col gap-3 rounded-card border border-line bg-surface p-4 shadow-sm transition-[box-shadow,border-color] hover:border-line-strong hover:shadow-md focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--focus-ring)]"
+    <div
+      role="listitem"
+      onClick={() => navigate(to)}
+      className="flex min-w-0 cursor-pointer flex-col gap-3 rounded-card border border-line bg-surface p-4 shadow-sm transition-[box-shadow,border-color] hover:border-line-strong hover:shadow-md"
     >
       <div className="flex items-start gap-3">
         <span className="flex size-9 shrink-0 items-center justify-center rounded-control border border-line bg-surface-sunken text-fg-muted">
           <Package className="size-4" />
         </span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-sm font-semibold text-fg group-hover:text-accent">{productTitle(p)}</div>
+          <Link to={to} onClick={e => e.stopPropagation()} className="block truncate text-sm font-semibold text-fg hover:text-accent">
+            {productTitle(p)}
+          </Link>
           {p.display_name && <div className="truncate font-mono text-2xs text-fg-muted">{p.name}</div>}
         </div>
+        <HealthBadge status={{ health: productHealth(p) }} size="sm" />
       </div>
       {p.description && <p className="line-clamp-2 text-xs text-fg-secondary">{p.description}</p>}
-      {Object.keys(p.labels).length > 0 && <LabelList labels={p.labels} max={3} className="max-h-5 overflow-hidden" />}
+      {Object.keys(p.labels).length > 0 && <LabelList labels={p.labels} max={3} onSelect={onLabel} className="max-h-5 overflow-hidden" />}
 
       <div className="mt-auto flex flex-col gap-2 border-t border-line pt-3">
         {sources === 0 ? (
@@ -72,10 +99,13 @@ export default function ProductCard({ product: p }: { product: Product }) {
                 ))}
               </span>
             </div>
-            <HealthSummary health={p.stats?.health} />
           </>
         )}
+        <div className="flex items-center justify-between gap-2">
+          <HealthSummary health={p.stats?.health} />
+          <span className="ml-auto"><ProductTailButton product={p} /></span>
+        </div>
       </div>
-    </Link>
+    </div>
   )
 }

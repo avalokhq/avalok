@@ -1,5 +1,5 @@
 // Product helpers shared by the products pages, the rule editor and the source finder.
-import type { Product, ProductRule, ProductStats, SourceKind } from './types'
+import type { Health, Product, ProductRule, ProductStats, SourceKind } from './types'
 import { sourceKindName } from './providers'
 import { selectorText } from '../components/admin/selector'
 
@@ -43,4 +43,19 @@ export function kindSummary(stats: ProductStats | undefined): { kind: SourceKind
     .filter(([, n]) => n > 0)
     .sort((a, b) => b[1] - a[1])
     .map(([kind, count]) => ({ kind, count, label: sourceKindName(kind) }))
+}
+
+/**
+ * A product's overall health from its sources, rolled up like a service's: down when every
+ * source is down, degraded when some are down or degraded, healthy when all are healthy.
+ */
+export function productHealth(p: Pick<Product, 'stats'>): Health {
+  const total = p.stats?.sources ?? 0
+  const h = p.stats?.health ?? {}
+  const down = h.down ?? 0
+  if (total === 0) return 'unknown'
+  if (down === total) return 'down'
+  if (down + (h.degraded ?? 0) > 0) return 'degraded'
+  if ((h.ok ?? 0) === total) return 'ok'
+  return 'unknown'
 }
