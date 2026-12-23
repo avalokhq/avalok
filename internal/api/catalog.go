@@ -145,7 +145,7 @@ func (s *Server) serviceFilter(r *http.Request, rc *reqCtx) (store.ServiceFilter
 		}
 		f.Groups = append(f.Groups, model.GroupFilter{Key: k, Value: v})
 	}
-	scope, err := s.productScope(r.Context(), q.Get("product"))
+	scope, err := s.productScope(r.Context(), rc, q.Get("product"))
 	if err != nil {
 		return f, err
 	}
@@ -159,6 +159,9 @@ func (s *Server) serviceFilter(r *http.Request, rc *reqCtx) (store.ServiceFilter
 func (s *Server) productGroupFilter(ctx context.Context, rc *reqCtx, f *store.ServiceFilter, name string) error {
 	if name != "" {
 		p, err := s.Store.GetProductByName(ctx, name)
+		if err == nil && !rc.Sub.CanAccessProduct(p.ID) {
+			err = store.ErrNotFound // not the caller's: same as unknown
+		}
 		if errors.Is(err, store.ErrNotFound) {
 			f.Product = &store.ProductScope{} // unknown product: no members
 			return nil
@@ -392,7 +395,7 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, rc *reqCtx)
 	if err != nil {
 		return err
 	}
-	scope, err := s.productScope(r.Context(), q.Get("product"))
+	scope, err := s.productScope(r.Context(), rc, q.Get("product"))
 	if err != nil {
 		return err
 	}
@@ -622,7 +625,8 @@ func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request, rc *reqCtx
 }
 
 func (s *Server) checkSource(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleRead)
+	// Full, not read: a check opens a new connection to the target, and guests are read-only.
+	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleFull)
 	if err != nil {
 		return err
 	}

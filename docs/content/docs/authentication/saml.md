@@ -12,7 +12,7 @@ Use SAML 2.0 when your IdP or your security team prefers it over OIDC, for examp
 {{% alert context="info" %}}
 **What you'll need**
 
-- Avalok running with `AVALOK_PUBLIC_URL` set to its final address, for example `https://avalok.example.com`.
+- Avalok running with `AVALOK_PUBLIC_URL` set to its final address, for example `https://avalok.example.com`. Use https: only then can Avalok bind the sign-in to the browser that started it. On plain http it logs a warning.
 - Admin rights in your IdP.
 - A short **provider ID** for Avalok, for example `okta-saml`, `entra-saml` or `adfs`. It becomes part of every SAML URL, so don't change it later.
 
@@ -56,6 +56,7 @@ The same fields appear in **Admin → Single sign-on → Add provider → SAML**
 | `email_attribute` | No | Attribute holding the email. If empty or missing in the assertion, the Name ID is used. | `email` |
 | `name_attribute` | No | Attribute holding the display name. | `displayName` |
 | `groups_attribute` | No | Attribute holding the groups (one value per group). | `groups` |
+| `trust_email` | No | **Trust emails from this provider.** SAML has no "email verified" flag, so without this option emails never [link to existing accounts]({{< relref "/docs/authentication/local-admin-and-recovery#single-sign-on-for-existing-accounts" >}}) or match `admin_emails`. Turn it on only when users can't change their own email at the IdP. | `true` |
 | `sign_requests` | No | Sign the authentication requests Avalok sends. Only needed if the IdP requires signed requests. | `false` |
 | `sp_certificate` | With `sign_requests` | PEM certificate Avalok signs with. Published in the SP metadata. | `-----BEGIN CERTIFICATE-----...` |
 | `sp_private_key` | With `sign_requests` | PEM private key for that certificate. In YAML, use `${VAR}`. | `${SAML_SP_KEY}` |

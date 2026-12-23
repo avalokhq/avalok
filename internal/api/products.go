@@ -349,9 +349,12 @@ func (s *Server) ruleTargetExists(ctx context.Context, field, connID, agentID, s
 }
 
 // productScope resolves ?product=<id> to the product's compiled rules (nil when absent).
-func (s *Server) productScope(ctx context.Context, id string) (*store.ProductScope, error) {
+func (s *Server) productScope(ctx context.Context, rc *reqCtx, id string) (*store.ProductScope, error) {
 	if id == "" {
 		return nil, nil
+	}
+	if !rc.Sub.CanAccessProduct(id) {
+		return &store.ProductScope{}, nil // like an unknown product: no members
 	}
 	sels, err := s.Store.ProductSelectors(ctx, []string{id})
 	if err != nil {

@@ -64,6 +64,8 @@ sequenceDiagram
 
 Revoking a token stops new enrollments only. To remove an agent, revoke the **agent** itself under **Fleet → Agents**.
 
+Revoking an agent is final for that machine and token. The agent stops trying to enroll itself again, and Avalok refuses enrollment from the same machine (same hostname) with the token it originally used while the revoked agent exists. To bring it back, delete the revoked agent under **Fleet → Agents**, then enroll again (or use a new token). If the machine may be compromised, also revoke the enrollment token it used.
+
 ## 2. Install on Linux
 
 ```bash
@@ -207,7 +209,7 @@ Check the file without starting anything: `avalok-agent check-config`.
 | `token` | `AVALOK_AGENT_TOKEN` | Enrollment token. Only used until the agent is enrolled; you can remove it afterwards. | |
 | `name` | `AVALOK_AGENT_NAME` | Name shown in Avalok and in the `avalok.io/agent` label. | hostname |
 | `mode` | `AVALOK_AGENT_MODE` | `vm`, or `cluster` for the Kubernetes agent (the Helm chart sets it). | `vm` |
-| `labels` | `AVALOK_AGENT_LABELS` (`k=v,k2=v2`) | Labels on the agent. All its sources inherit them. Merged with the token's labels. | none |
+| `labels` | `AVALOK_AGENT_LABELS` (`k=v,k2=v2`) | Labels on the agent. All its sources inherit them. Merged with the token's labels; the token's labels win. Keys starting with `avalok.io/` are dropped. | none |
 | `state_dir` | `AVALOK_AGENT_STATE_DIR` | Where `state.json` (agent ID and secret) is kept. | `/var/lib/avalok-agent`, `C:\ProgramData\Avalok\state` |
 | `state_secret` | `AVALOK_AGENT_STATE_SECRET` | Cluster mode only: keep the identity in this Kubernetes Secret. | |
 | `tls.ca_file` | `AVALOK_AGENT_TLS_CA_FILE` | Extra CA bundle, for an Avalok certificate from a private CA. | system CAs |
@@ -247,15 +249,15 @@ Symlinks are resolved and checked again, so a link inside an allowed folder can'
 
 ### Declared sources
 
-Sources listed under `sources:` appear in the catalog automatically when the agent connects. They're the easiest way to roll out standard sources with configuration management (Ansible, Puppet, a golden image). They still have to pass the allow-list.
+Sources listed under `sources:` appear in the catalog automatically when the agent connects. They're the easiest way to roll out standard sources with configuration management (Ansible, Puppet, a golden image). They still have to pass the allow-list. An agent can declare at most 1000 sources, and Avalok applies changes to the list at most every 5 seconds.
 
 | Key | Required | What it is |
 |---|---|---|
 | `name` | Yes | Unique on this agent. Shown in the catalog. |
 | `kind` | Yes | `file`, `journald`, `docker`, `containerd`, `iis` or `eventlog`. |
-| `service` | No | The catalog service to group it under, for example `web`. |
+| `service` | No | The catalog service to group it under, for example `web`. Avalok creates it if needed. An existing service is joined only if it was created by discovery; a service made by hand in Avalok isn't joined (Avalok logs a warning). |
 | `config` | Yes | Kind-specific settings (next table). |
-| `labels` | No | Labels on this source, added to the agent's. |
+| `labels` | No | Labels on this source, added to the agent's. Keys starting with `avalok.io/` are dropped. |
 
 You can also add sources from the UI, without editing the config file: **Fleet → Agents**, open the agent, and click **Browse & add logs**. The agent lists only what its allow-list permits, grouped by kind:
 
@@ -290,7 +292,7 @@ Pick the logs, choose how to group them into services, and click **Add**. The ag
 Every source on an agent carries:
 
 - the reserved label `avalok.io/agent` = the agent's name,
-- the agent's labels (from the token, `--labels`, and `labels:` in the config),
+- the agent's labels (from the token, `--labels`, and `labels:` in the config; the token's labels win),
 - its own labels.
 
 Facts (cloud, region, instance ID, `tag:Team`, ...) are shown on the agent page and are useful when searching the fleet. To use a cloud tag in a product label rule, put the value in the agent's labels too, for example `--labels team=$(...)` in your rollout script.
@@ -383,7 +385,7 @@ curl -fsSL https://avalok.example.com/agent/install.sh | sudo sh -s -- --uninsta
 
 Then revoke the agent under **Fleet → Agents** so its identity can't be reused. Its sources stay in the catalog, marked down, until you delete them.
 
-**Re-enroll** (for example after cloning a VM image that already had an identity, or after revoking): `sudo avalok-agent enroll --token ave_... --force`, then `sudo systemctl restart avalok-agent`.
+**Re-enroll** (for example after cloning a VM image that already had an identity, or after revoking): `sudo avalok-agent enroll --token ave_... --force`, then `sudo systemctl restart avalok-agent`. After revoking, first delete the revoked agent under **Fleet → Agents**, or use a new token.
 
 {{% alert context="warning" %}}
 **Golden images:** don't bake an enrolled agent into an image. Every clone would share one identity. Install the agent in the image without enrolling (no token), then enroll at first boot (cloud-init, SSM, Custom Script Extension) with a multi-use token.
@@ -396,7 +398,7 @@ Then revoke the agent under **Fleet → Agents** so its identity can't be reused
 | Inbound access | None. The agent only connects out. |
 | What Avalok can read | Only what the local allow-list permits, and what the service user can read. |
 | Credentials on the VM | One agent secret in `state.json` (mode 0600). Revoking the agent in Avalok invalidates it. |
-| Token leaks | Tokens are one-time or limited-use and expire. An agent revoked in Avalok can't reconnect. |
+| Token leaks | Tokens are one-time or limited-use and expire. An agent revoked in Avalok can't reconnect, or enroll again from the same machine with the same token. |
 | Process hardening | Unprivileged user, read-only filesystem, no new privileges, no capabilities (or only `CAP_DAC_READ_SEARCH` as root). |
 | Network | TLS to Avalok, proxy support, custom CA. |
 

@@ -49,7 +49,7 @@ export default function PasswordForm() {
   }
 
   return (
-    <Section title="Password" description="For signing in with your username or email. Use a long, unique password.">
+    <Section title="Password" description="For signing in with your username or email. Use a long, unique password. Changing it signs out your other sessions and revokes your API tokens.">
       <form id="password" onSubmit={submit} className="max-w-md scroll-mt-6 space-y-4 rounded-card border border-line bg-surface p-5 shadow-sm">
         {general && <Alert>{general}</Alert>}
         <FormField label="Current password" htmlFor="pw-current" error={currentError}>

@@ -73,7 +73,7 @@ serviceAccount:
 
 rbac:
   # Read-only access to namespaces, pods, pod logs and workloads, so the agent can list and
-  # tail them. Plus get/create/update on its own state Secret in the release namespace.
+  # tail them. Plus get/update on its own state Secret, which the chart creates.
   create: true
   # true: a ClusterRole for every namespace. false: Roles only in "namespaces" below
   # (default: the release namespace).

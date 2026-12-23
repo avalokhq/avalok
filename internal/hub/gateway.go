@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/avalokhq/avalok/internal/agentproto"
 	"github.com/avalokhq/avalok/internal/connector/agentconn"
 	"github.com/avalokhq/avalok/internal/model"
+	"github.com/avalokhq/avalok/internal/netutil"
 	"github.com/avalokhq/avalok/internal/secrets"
 	"github.com/avalokhq/avalok/internal/store"
 )
@@ -37,6 +37,7 @@ type Gateway struct {
 	conns map[string]*agentConn
 
 	enrollLimiter *ipLimiter
+	proxies       netutil.Proxies
 }
 
 // NewGateway creates a gateway.
@@ -89,7 +90,7 @@ func (g *Gateway) ServeEnroll(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	ip := clientIP(r)
+	ip := g.proxies.ClientIP(r)
 	if !g.enrollLimiter.allow(ip) {
 		writeJSONError(w, http.StatusTooManyRequests, "rate_limited", "too many enrollment attempts; wait a minute and retry")
 		return
@@ -114,13 +115,19 @@ func (g *Gateway) ServeEnroll(w http.ResponseWriter, r *http.Request) {
 	if mode != "cluster" {
 		mode = "vm"
 	}
-	a := &model.Agent{Name: name, Mode: mode, Hostname: req.Hostname, OS: req.OS, Arch: req.Arch, Version: req.Version, Labels: req.Labels, Facts: req.Facts}
+	a := &model.Agent{Name: name, Mode: mode, Hostname: req.Hostname, OS: req.OS, Arch: req.Arch, Version: req.Version, Labels: model.Labels(req.Labels).WithoutReserved(), Facts: req.Facts}
 	secret := secrets.RandomToken("", 32)
 	err := g.store.EnrollAgent(r.Context(), secrets.HashToken(req.Token), a, secrets.HashToken(secret))
 	if errors.Is(err, store.ErrNotFound) {
 		g.audit(r.Context(), model.AuditEvent{Action: model.AuditAgentEnroll, TargetName: name, IP: ip, Outcome: "denied",
 			Details: map[string]any{"reason": "invalid, expired or used-up token"}})
 		writeJSONError(w, http.StatusUnauthorized, "invalid_token", "the enrollment token is invalid, expired or has no uses left; create a new one under Fleet → Agents → Enroll agents")
+		return
+	}
+	if errors.Is(err, store.ErrAgentRevoked) {
+		g.audit(r.Context(), model.AuditEvent{Action: model.AuditAgentEnroll, TargetName: name, IP: ip, Outcome: "denied",
+			Details: map[string]any{"reason": "the agent on this machine was revoked", "hostname": req.Hostname}})
+		writeJSONError(w, http.StatusForbidden, "revoked", "the agent on this machine was revoked in Avalok; delete the revoked agent under Fleet → Agents, or use a new enrollment token, to enroll it again")
 		return
 	}
 	if err != nil {
@@ -150,7 +157,8 @@ func (g *Gateway) ServeConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Revoked {
-		writeJSONError(w, http.StatusUnauthorized, "revoked", "this agent was revoked in Avalok; delete its state file and enroll again to reconnect")
+		// 403, not 401: the agent must not try to enroll itself again.
+		writeJSONError(w, http.StatusForbidden, "revoked", "this agent was revoked in Avalok; delete it under Fleet → Agents, then enroll again with a new token to reconnect")
 		return
 	}
 	ws, err := websocket.Accept(w, r, &websocket.AcceptOptions{CompressionMode: websocket.CompressionContextTakeover})
@@ -227,6 +235,23 @@ func (c *agentConn) serve(ctx context.Context, a *model.Agent) {
 	log.Info("agent connected", "version", hello.Version, "mode", a.Mode, "hostname", hello.Hostname)
 	c.syncSources(ctx, log, hello.Sources)
 
+	// Source lists from the agent are applied at most every sourceSyncInterval, newest wins,
+	// so a misbehaving agent can't keep the database busy.
+	syncs := make(chan []agentproto.DeclaredSource, 1)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case srcs := <-syncs:
+				c.syncSources(ctx, log, srcs)
+				if !sleepCtx(ctx, sourceSyncInterval) {
+					return
+				}
+			}
+		}
+	}()
+
 	go c.pingLoop(ctx, log)
 	for {
 		var f agentproto.Frame
@@ -239,7 +264,11 @@ func (c *agentConn) serve(ctx context.Context, a *model.Agent) {
 		case agentproto.TypeSources:
 			var srcs []agentproto.DeclaredSource
 			if json.Unmarshal(f.Data, &srcs) == nil {
-				c.syncSources(ctx, log, srcs)
+				select { // drop a list not applied yet; this one replaces it
+				case <-syncs:
+				default:
+				}
+				syncs <- srcs
 			}
 		default:
 			c.dispatch(ctx, &f)
@@ -282,20 +311,46 @@ func (c *agentConn) pingLoop(ctx context.Context, log *slog.Logger) {
 	}
 }
 
+// sourceSyncInterval is the shortest time between two source lists applied for one agent.
+const sourceSyncInterval = 5 * time.Second
+
+// maxDeclaredSources caps the sources one agent may declare in its local config.
+const maxDeclaredSources = 1000
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-t.C:
+		return true
+	}
+}
+
 // syncSources registers sources declared in the agent's local config.
 func (c *agentConn) syncSources(ctx context.Context, log *slog.Logger, decl []agentproto.DeclaredSource) {
+	if len(decl) > maxDeclaredSources {
+		log.Warn("agent declared too many sources; only the first ones are registered", "declared", len(decl), "max", maxDeclaredSources)
+		decl = decl[:maxDeclaredSources]
+	}
 	items := make([]model.Source, 0, len(decl))
 	for _, d := range decl {
 		if d.Name == "" || d.Kind == "" {
 			continue
 		}
-		src := model.Source{Name: d.Name, Kind: model.SourceKind(d.Kind), AgentID: c.id, Config: d.Config, Labels: d.Labels,
+		src := model.Source{Name: d.Name, Kind: model.SourceKind(d.Kind), AgentID: c.id, Config: d.Config, Labels: model.Labels(d.Labels).WithoutReserved(),
 			DiscoveryKey: "agent:" + d.Kind + ":" + d.Name}
 		if d.Service != "" {
 			sv, err := c.g.store.EnsureService(ctx, d.Service, nil, model.OriginDiscovered)
-			if err != nil {
+			switch {
+			case err != nil:
 				log.Warn("create service for declared source", "service", d.Service, "error", err)
-			} else {
+			case sv.Origin != model.OriginDiscovered:
+				// Agents may only join services created by discovery, never ones made by hand:
+				// otherwise an agent could add its logs to them, or empty and remove them.
+				log.Warn("declared source not added to service: the service was created by hand", "service", d.Service)
+			default:
 				src.ServiceID = sv.ID
 			}
 		}
@@ -492,17 +547,9 @@ func writeJSONError(w http.ResponseWriter, status int, code, msg string) {
 	_ = json.NewEncoder(w).Encode(map[string]any{"status": status, "code": code, "title": http.StatusText(status), "detail": msg})
 }
 
-func clientIP(r *http.Request) string {
-	if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
-		ip, _, _ := strings.Cut(xf, ",")
-		return strings.TrimSpace(ip)
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
-}
+// SetTrustedProxies sets the reverse proxies whose X-Forwarded-For is believed for the
+// per-IP enrolment limit. Without it the direct peer's address is used.
+func (g *Gateway) SetTrustedProxies(p netutil.Proxies) { g.proxies = p }
 
 // ipLimiter is a fixed-window per-IP counter.
 type ipLimiter struct {

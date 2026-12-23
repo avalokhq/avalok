@@ -21,10 +21,10 @@ Avalok holds credentials for your clusters, clouds and VMs, so treat it like any
 | 6 | Use **workload identity** instead of stored keys. | No long-lived secrets to leak or rotate. | IRSA / Pod Identity, Entra Workload ID, GKE Workload Identity |
 | 7 | Give Avalok **read-only** access to sources. | Avalok never writes to your systems. | The permissions in each [source guide]({{< relref "/docs/sources/overview" >}}) |
 | 8 | Prefer the **agent** to SSH and WinRM. | Outbound-only, with a local allow-list the server can't override. | [VM agent]({{< relref "/docs/sources/vm-agent" >}}) |
-| 9 | Turn on **NetworkPolicies**. | Only your ingress reaches Avalok; only Avalok reaches the database. | [Below](#network-policies) |
+| 9 | Turn on **NetworkPolicies**. They are off by default. | Only your ingress reaches Avalok; only Avalok reaches the database. | `networkPolicy.enabled: true`. [Below](#network-policies) |
 | 10 | **Back up the KEK** separately from the database. | Losing it means re-entering every credential. | [Backup and restore]({{< relref "/docs/operations/backup-and-restore" >}}) |
 | 11 | Send the **audit log** to your SIEM. | Longer retention and alerting. | [Audit export]({{< relref "/docs/using/audit" >}}#export) |
-| 12 | Set **trusted proxies**. | Real client IPs in the audit log, and no spoofed `X-Forwarded-For`. | `config.trustedProxies` / `AVALOK_SERVER_TRUSTED_PROXIES` |
+| 12 | Set **trusted proxies**. | Real client IPs in the audit log and in the per-IP agent enrollment limit, and no spoofed `X-Forwarded-For`. `X-Forwarded-For` from anyone else is ignored. | `config.trustedProxies` / `AVALOK_SERVER_TRUSTED_PROXIES` |
 
 ## What Avalok does for you
 
@@ -32,10 +32,13 @@ Avalok holds credentials for your clusters, clouds and VMs, so treat it like any
 |---|---|
 | **Credentials** | Encrypted at rest with envelope encryption: each secret has its own data key, protected by the KEK. Secrets are write-only in the API and UI. They are never returned, logged or included in exports or support bundles. |
 | **Containers** | Distroless image, runs as UID 65532, read-only root filesystem, all capabilities dropped, seccomp `RuntimeDefault`. Compatible with the Pod Security Standard **restricted**. |
-| **Sessions** | HttpOnly cookies, CSRF protection on every change (`Origin` check and the `X-Avalok-Request` header), idle and absolute timeouts, and sign-out of any session by an admin. |
+| **Sessions** | HttpOnly cookies, CSRF protection on every change (`Origin` check and the `X-Avalok-Request` header), idle and absolute timeouts, and sign-out of any session by an admin. After sign-in, Avalok only redirects to paths on its own site (no control characters or backslashes). SAML sign-in is bound to the browser that started it, which needs an https public URL; on plain http Avalok logs a warning. |
+| **Web UI** | Served with `X-Content-Type-Options`, `Referrer-Policy`, `X-Frame-Options`, HSTS over HTTPS, and this Content-Security-Policy: `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`. If your reverse proxy injects scripts or sets its own policy, make sure it doesn't override or break this one. |
+| **Passwords** | Hashed with argon2id (64 MiB each). At most 4 hashes run at a time, so a burst of sign-in attempts can't exhaust memory. A password change revokes the user's API tokens. |
 | **Access** | Deny by default. Access is checked on every request and re-checked every 30 seconds on open live tails, so removing someone from a team or a grant closes their streams. Expired accounts are disabled and expired grants removed automatically, and both are audited. |
 | **Tokens** | API tokens and enrollment tokens are stored as hashes. Tokens never appear in URLs. |
-| **Agents** | Outbound-only WebSocket over TLS. Each agent has its own secret from a one-time enrollment token, and can be revoked instantly. The agent's local allow-list limits what it reads, even if the server is compromised. |
+| **Agents** | Outbound-only WebSocket over TLS. Each agent has its own secret from a one-time enrollment token, and can be revoked instantly; a revoked agent can't enroll again from the same machine with the same token. Labels an agent sends can't use the reserved `avalok.io/` prefix. The agent's local allow-list limits what it reads, even if the server is compromised. |
+| **Connections** | Changing where a connection points (host, port, server, endpoint, storage account, jump host, TLS or host-key checks, CA) requires entering its password or key again: the saved secret is never sent to a new address. Pasted kubeconfigs can't run plugins or read files on the Avalok host. |
 | **Audit** | Sign-ins, live tails, file reads, searches, downloads and configuration changes are recorded. |
 
 ## Network policies
@@ -156,8 +159,8 @@ If you use `secrets.existingSecret`, make the same changes in your secret store 
 | Admin password | Change it in the UI, or reset it with `avalok admin reset-password`. See [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
 | SSO client secret | Update the Kubernetes Secret referenced in `auth.oidc[].clientSecret`, then restart the pods. |
 | Database password | Change it in PostgreSQL first, then in the Secret or `.env`, then restart Avalok. |
-| An agent's identity | Revoke the agent in **Fleet → Agents**, then enroll it again with a new token. |
-| Cloud keys, SSH keys, kubeconfig tokens | Edit the connection and paste the new value. Leaving a secret field empty keeps the current value. |
+| An agent's identity | Revoke the agent in **Fleet → Agents**, delete it, then enroll it again with a new token. If the machine may be compromised, also revoke the enrollment token it used. |
+| Cloud keys, SSH keys, kubeconfig tokens | Edit the connection and paste the new value. Leaving a secret field empty keeps the current value, unless you also change the connection's address. |
 | API tokens | Create a new token, switch your automation to it, then revoke the old one. |
 
 ## Report a vulnerability

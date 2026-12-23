@@ -116,17 +116,22 @@ func Enroll(ctx context.Context, cfg *Config, facts map[string]string) (*State, 
 	if resp.StatusCode >= 300 {
 		msg := strings.TrimSpace(string(b))
 		var e struct {
+			Code    string `json:"code"`
+			Detail  string `json:"detail"`
 			Error   string `json:"error"`
 			Message string `json:"message"`
 		}
 		if json.Unmarshal(b, &e) == nil {
-			if e.Message != "" {
+			switch {
+			case e.Detail != "":
+				msg = e.Detail
+			case e.Message != "":
 				msg = e.Message
-			} else if e.Error != "" {
+			case e.Error != "":
 				msg = e.Error
 			}
 		}
-		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		if e.Code != "revoked" && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {
 			msg += " (the token is invalid, expired or used up; create a new one under Fleet > Agents)"
 		}
 		if resp.StatusCode >= 400 && resp.StatusCode < 500 && resp.StatusCode != http.StatusTooManyRequests {

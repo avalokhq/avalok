@@ -213,16 +213,29 @@ func TestLocalUsersPostgres(t *testing.T) {
 		t.Fatalf("codes left = %d", n)
 	}
 
-	// SSO login with the same email links to the local account (GitLab LDAP style).
-	login := UserLogin{Provider: "okta", ProviderKind: model.IdPOIDC, Subject: "okta-1", Email: "jo@example.com", Name: "Jo SSO", Groups: []string{"devs"}}
-	res, err := s.ResolveLogin(ctx, login, true, true)
-	must(err)
-	if !res.Linked || res.User.ID != jo.ID || res.User.Name != "Jo" {
-		t.Fatalf("link by email: %+v", res)
+	// SSO login with the same email never links to an account with its own password or
+	// two-factor: whoever controls that email at the IdP would take it over.
+	login := UserLogin{Provider: "okta", ProviderKind: model.IdPOIDC, Subject: "okta-1", Email: "jo@example.com", Name: "Jo SSO", Groups: []string{"devs"}, EmailVerified: true}
+	if _, err := s.ResolveLogin(ctx, login, true, true); !errors.Is(err, ErrLinkBlocked) {
+		t.Fatalf("link to an account with a password must be blocked: %v", err)
 	}
-	res, err = s.ResolveLogin(ctx, login, true, true)
+	// An SSO-only member links by a verified email...
+	lee, err := s.ResolveLogin(ctx, UserLogin{Provider: "google", ProviderKind: model.IdPOIDC, Subject: "g-lee", Email: "lee@example.com", EmailVerified: true}, true, true)
 	must(err)
-	if res.Linked || res.Created || res.User.ID != jo.ID {
+	unverified := UserLogin{Provider: "okta", ProviderKind: model.IdPOIDC, Subject: "okta-lee", Email: "Lee@example.com", Groups: []string{"devs"}}
+	if _, err := s.ResolveLogin(ctx, unverified, true, true); !errors.Is(err, ErrLinkBlocked) {
+		t.Fatalf("...never by an unverified one, and no duplicate account either: %v", err)
+	}
+	verified := unverified
+	verified.EmailVerified = true
+	res, err := s.ResolveLogin(ctx, verified, true, true)
+	must(err)
+	if !res.Linked || res.User.ID != lee.User.ID {
+		t.Fatalf("link by verified email: %+v", res)
+	}
+	res, err = s.ResolveLogin(ctx, unverified, true, true)
+	must(err)
+	if res.Linked || res.Created || res.User.ID != lee.User.ID {
 		t.Fatalf("second login uses the identity: %+v", res)
 	}
 	// Linking off: a new account is created instead.
@@ -234,7 +247,7 @@ func TestLocalUsersPostgres(t *testing.T) {
 	// Never auto-link to an admin account.
 	adm, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "boss", Email: "boss@example.com", Role: model.GlobalAdmin})
 	must(err)
-	if _, err := s.ResolveLogin(ctx, UserLogin{Provider: "okta", ProviderKind: model.IdPOIDC, Subject: "okta-3", Email: "boss@example.com"}, true, true); !errors.Is(err, ErrLinkBlocked) {
+	if _, err := s.ResolveLogin(ctx, UserLogin{Provider: "okta", ProviderKind: model.IdPOIDC, Subject: "okta-3", Email: "boss@example.com", EmailVerified: true}, true, true); !errors.Is(err, ErrLinkBlocked) {
 		t.Fatalf("admin link must be blocked: %v", err)
 	}
 	// ...but the admin can link it themselves.
@@ -387,7 +400,7 @@ func TestSignInMethodsPostgres(t *testing.T) {
 	}
 	login := func(provider, subject, email string, groups ...string) *LoginResult {
 		t.Helper()
-		r, err := s.ResolveLogin(ctx, UserLogin{Provider: provider, ProviderKind: model.IdPOIDC, Subject: subject, Email: email, Groups: groups}, true, true)
+		r, err := s.ResolveLogin(ctx, UserLogin{Provider: provider, ProviderKind: model.IdPOIDC, Subject: subject, Email: email, Groups: groups, EmailVerified: true}, true, true)
 		must(err)
 		return r
 	}

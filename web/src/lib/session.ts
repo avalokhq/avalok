@@ -77,6 +77,9 @@ export function currentReturnTo(): string {
 
 /** Only allow same-origin relative paths as a post-login destination. */
 export function safeReturnTo(v: string | null | undefined): string {
-  if (!v || !v.startsWith('/') || v.startsWith('//')) return '/'
+  // Browsers drop tabs and line breaks from URLs ("/\t/evil.com" becomes "//evil.com") and
+  // treat "\\" like "/", so any of them could turn this into a link to another site.
+  // eslint-disable-next-line no-control-regex
+  if (!v || !v.startsWith('/') || v.startsWith('//') || /[\\\u0000-\u001f\u007f]/.test(v)) return '/'
   return v
 }

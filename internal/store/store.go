@@ -32,6 +32,9 @@ var (
 	ErrConflict = errors.New("already exists")
 	// ErrInUse is wrapped by *InUseError.
 	ErrInUse = errors.New("in use")
+	// ErrAgentRevoked: the machine's agent was revoked and may not enroll again with the same
+	// token until the revoked agent is deleted.
+	ErrAgentRevoked = errors.New("agent revoked")
 )
 
 // InUseError says what still references an object being deleted.

@@ -408,6 +408,9 @@ func (s *Store) GetService(ctx context.Context, id string, vis Visibility) (*mod
 	if err != nil {
 		return nil, err
 	}
+	if !vis.All && count == 0 {
+		return nil, ErrNotFound // like ListServices: only services with a visible source
+	}
 	sv.SourceCount = count
 	return sv, nil
 }
@@ -965,7 +968,10 @@ func (s *Store) CountVisible(ctx context.Context, vis Visibility, sample int) (i
 func refreshEffectiveLabels(ctx context.Context, q querier, cond string, args ...any) error {
 	_, err := q.Exec(ctx, `
 		UPDATE sources t SET effective_labels =
-			coalesce(c.labels, '{}') || coalesce(a.labels, '{}') || coalesce(sv.labels, '{}') || s.labels ||
+			((coalesce(c.labels, '{}') || coalesce(a.labels, '{}') || coalesce(sv.labels, '{}') || s.labels) - ARRAY[
+				'`+model.LabelKind+`', '`+model.LabelConnection+`', '`+model.LabelAgent+`', '`+model.LabelService+`',
+				'`+model.LabelSourceID+`', '`+model.LabelConnectionID+`', '`+model.LabelAgentID+`', '`+model.LabelServiceID+`',
+				'`+model.LabelNamespace+`']::text[]) ||
 			jsonb_strip_nulls(jsonb_build_object(
 				'`+model.LabelKind+`', s.kind,
 				'`+model.LabelConnection+`', c.name,

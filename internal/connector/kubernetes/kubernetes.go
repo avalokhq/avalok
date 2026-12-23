@@ -89,7 +89,7 @@ func connectionFields() []connector.Field {
 			}},
 		{Key: "kubeconfig", Label: "Kubeconfig", Type: connector.FieldTextarea, Required: true, Secret: true, ShowIf: onlyKubecfg,
 			Placeholder: "apiVersion: v1\nkind: Config\n...",
-			Help:        "The full kubeconfig file. It is stored encrypted. Exec plugins (aws, gcloud, kubelogin) are not available inside Avalok, so use a token or client certificate."},
+			Help:        "The full kubeconfig file. It is stored encrypted. Exec plugins (aws, gcloud, kubelogin), file paths and proxies are refused: paste a service account token or client-certificate-data and client-key-data inline."},
 		{Key: "context", Label: "Context", Type: connector.FieldText, ShowIf: onlyKubecfg,
 			Help: "Which context of the kubeconfig to use. Leave empty for the file's current context."},
 		{Key: "cluster_name", Label: "Cluster name", Type: connector.FieldText, Placeholder: "prod-eu-1",
@@ -281,6 +281,8 @@ func (f *Factory) ValidateConnection(conn *model.Connection) error {
 			kc, err := clientcmd.Load([]byte(s.Kubeconfig))
 			if err != nil {
 				errs["kubeconfig"] = "not a valid kubeconfig: " + err.Error()
+			} else if err := checkKubeconfig(kc); err != nil {
+				errs["kubeconfig"] = err.Error()
 			} else if s.Context != "" {
 				if _, ok := kc.Contexts[s.Context]; !ok {
 					errs["context"] = fmt.Sprintf("context %q is not in the kubeconfig", s.Context)

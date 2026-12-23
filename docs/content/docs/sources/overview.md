@@ -51,7 +51,7 @@ Avalok checks every source in the background (every minute by default, `AVALOK_W
 | Red: **down** | The check failed. Hover for the reason. |
 | Grey: **unknown** | Not checked yet. |
 
-Click **Check now** on a source to run its check immediately.
+Click **Check now** on a source to run its check immediately. Guests see health but can't run a check.
 
 ### Removed workloads
 

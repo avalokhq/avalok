@@ -46,6 +46,9 @@ type samlProvider struct {
 	emailAttr  string
 	nameAttr   string
 	groupsAttr string
+	// trustEmail: SAML has no email_verified; emails link accounts only when the admin vouches
+	// that users can't change them at this IdP.
+	trustEmail bool
 }
 
 type spKeypair struct {
@@ -137,7 +140,8 @@ func (s *Service) buildSAML(ctx context.Context, ap *model.AuthProvider) (*samlP
 		return nil, errors.New("the IdP metadata has no HTTP-Redirect single sign-on endpoint")
 	}
 	return &samlProvider{sp: sp, emailAttr: cfgString(ap.Config, "email_attribute"),
-		nameAttr: cfgString(ap.Config, "name_attribute"), groupsAttr: cfgString(ap.Config, "groups_attribute")}, nil
+		nameAttr: cfgString(ap.Config, "name_attribute"), groupsAttr: cfgString(ap.Config, "groups_attribute"),
+		trustEmail: cfgBool(ap.Config, "trust_email")}, nil
 }
 
 // begin returns the IdP redirect URL. The request ID is kept to check InResponseTo.
@@ -189,6 +193,7 @@ func (p *samlProvider) finish(r *http.Request, data map[string]string) (*identit
 			id.Email = id.Subject
 		}
 	}
+	id.EmailVerified = id.Email != "" && p.trustEmail
 	if id.Name == "" {
 		id.Name = id.Email
 	}

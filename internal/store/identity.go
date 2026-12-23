@@ -427,7 +427,7 @@ func (s *Store) AgentAuth(ctx context.Context, id string) (*model.Agent, string,
 }
 
 // EnrollAgent consumes an enrollment token (by hash) and creates the agent atomically.
-// Token labels are merged under the agent's own labels.
+// The agent's own labels are merged under the token's labels, which win.
 func (s *Store) EnrollAgent(ctx context.Context, tokenHash string, a *model.Agent, secretHash string) error {
 	return s.tx(ctx, func(tx pgx.Tx) error {
 		var tokLabels []byte
@@ -438,21 +438,29 @@ func (s *Store) EnrollAgent(ctx context.Context, tokenHash string, a *model.Agen
 		if err != nil {
 			return mapErr(err)
 		}
-		merged := model.Labels{}
-		_ = json.Unmarshal(tokLabels, &merged)
-		for k, v := range a.Labels {
-			merged[k] = v
+		// A revoked agent stays revoked: the same machine can't use the token it enrolled with
+		// to come back (the rollback also undoes the use counted above).
+		var revoked bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents
+			WHERE revoked AND enrollment_token_id = $1 AND lower(hostname) = lower($2))`, tokID, a.Hostname).Scan(&revoked); err != nil {
+			return err
 		}
-		a.Labels = merged
+		if revoked {
+			return ErrAgentRevoked
+		}
+		// The token's labels win: an agent must not override labels an admin chose for it.
+		var tok model.Labels
+		_ = json.Unmarshal(tokLabels, &tok)
+		a.Labels = a.Labels.WithoutReserved().Merge(tok)
 		if a.ID == "" {
 			a.ID = NewID("agt")
 		}
 		if a.Allowed == nil {
 			a.Allowed = []string{}
 		}
-		return mapErr(tx.QueryRow(ctx, `INSERT INTO agents (id, name, mode, hostname, os, arch, version, labels, facts, allowed, secret_hash)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING enrolled_at`,
-			a.ID, a.Name, a.Mode, a.Hostname, a.OS, a.Arch, a.Version, toJSON(a.Labels), toJSON(a.Facts), a.Allowed, secretHash).Scan(&a.EnrolledAt))
+		return mapErr(tx.QueryRow(ctx, `INSERT INTO agents (id, name, mode, hostname, os, arch, version, labels, facts, allowed, secret_hash, enrollment_token_id)
+			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING enrolled_at`,
+			a.ID, a.Name, a.Mode, a.Hostname, a.OS, a.Arch, a.Version, toJSON(a.Labels), toJSON(a.Facts), a.Allowed, secretHash, tokID).Scan(&a.EnrolledAt))
 	})
 }
 

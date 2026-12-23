@@ -200,6 +200,27 @@ func (s *Server) createConnection(w http.ResponseWriter, r *http.Request, rc *re
 	return writeJSON(w, http.StatusCreated, c)
 }
 
+// destinationKeys are config fields that decide where a connection's credentials are sent.
+var destinationKeys = []string{"host", "port", "server", "endpoint", "endpoint_suffix", "account_name", "https",
+	"jump_host", "host_key_fingerprint", "jump_host_key_fingerprint", "insecure_skip_verify", "insecure_ignore_host_key", "ca_data"}
+
+// destinationChanged reports whether an update points the connection somewhere else.
+func destinationChanged(old, next map[string]any) bool {
+	norm := func(cfg map[string]any, k string) string {
+		v := strings.TrimSpace(connector.ConfigString(cfg, k))
+		if v == "false" {
+			return "" // an unset switch is off
+		}
+		return v
+	}
+	for _, k := range destinationKeys {
+		if norm(old, k) != norm(next, k) {
+			return true
+		}
+	}
+	return false
+}
+
 // mergedConnection loads a connection with its secret and applies a patch body to a copy.
 func (s *Server) mergedConnection(ctx context.Context, id string, body *connectionBody) (*model.Connection, []string, error) {
 	c, err := s.Store.GetConnection(ctx, id, true)
@@ -222,13 +243,20 @@ func (s *Server) mergedConnection(ctx context.Context, id string, body *connecti
 	if body.Description != nil {
 		c.Description = strings.TrimSpace(*body.Description)
 	}
+	moved := false
 	if body.Config != nil {
+		moved = destinationChanged(c.Config, *body.Config)
 		c.Config = *body.Config
 	}
 	if body.Labels != nil {
 		c.Labels = *body.Labels
 	}
-	c.Secret = secrets.MergeSecret(c.Secret, body.Secret)
+	if moved {
+		// The saved password or key is not sent to a new address: it must be entered again.
+		c.Secret = secrets.MergeSecret(nil, body.Secret)
+	} else {
+		c.Secret = secrets.MergeSecret(c.Secret, body.Secret)
+	}
 	keys := make([]string, 0, len(c.Secret))
 	for k := range c.Secret {
 		keys = append(keys, k)

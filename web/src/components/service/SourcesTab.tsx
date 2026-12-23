@@ -145,9 +145,11 @@ export default function SourcesTab({ owner, list, emptyDescription, showService 
               </div>
               <HealthBadge status={src.status} size="sm" />
               <div className="flex items-center gap-1">
-                <IconButton label="Check now" onClick={() => void check(src)} disabled={checking.has(src.id)}>
-                  <RefreshCw className={checking.has(src.id) ? 'size-4 animate-spin' : 'size-4'} />
-                </IconButton>
+                {src.access !== 'read' && (
+                  <IconButton label="Check now" onClick={() => void check(src)} disabled={checking.has(src.id)}>
+                    <RefreshCw className={checking.has(src.id) ? 'size-4 animate-spin' : 'size-4'} />
+                  </IconButton>
+                )}
                 {browsable && (
                   <ButtonLink
                     to={`/files?source=${encodeURIComponent(src.id)}`}

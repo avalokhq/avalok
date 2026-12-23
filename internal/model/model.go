@@ -6,6 +6,7 @@
 package model
 
 import (
+	"strings"
 	"time"
 )
 
@@ -20,6 +21,22 @@ func (l Labels) Merge(other Labels) Labels {
 	}
 	for k, v := range other {
 		out[k] = v
+	}
+	return out
+}
+
+// ReservedLabelPrefix marks label keys only Avalok sets. Labels from users, agents and
+// workload annotations must not use it.
+const ReservedLabelPrefix = "avalok.io/"
+
+// WithoutReserved returns l without keys under ReservedLabelPrefix. Use it on labels from
+// any source that is not Avalok itself (agents, enrolment, workload annotations).
+func (l Labels) WithoutReserved() Labels {
+	out := make(Labels, len(l))
+	for k, v := range l {
+		if !strings.HasPrefix(k, ReservedLabelPrefix) {
+			out[k] = v
+		}
 	}
 	return out
 }
@@ -276,6 +293,9 @@ type User struct {
 	Pending     bool       `json:"pending"` // invited, has not set a password yet
 	LockedUntil *time.Time `json:"locked_until,omitempty"`
 	MFAEnabled  bool       `json:"mfa_enabled"`
+	// MustChangePassword: signed in with a generated password; until it is changed the
+	// session may only reach the profile (enforced by the API).
+	MustChangePassword bool `json:"-"`
 
 	// SSOProviders lists the providers the user can sign in with (ids).
 	SSOProviders []string `json:"sso_providers"`

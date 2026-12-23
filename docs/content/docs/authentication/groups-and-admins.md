@@ -31,13 +31,13 @@ How the two sources combine, at **every** sign-in:
 Notes:
 
 - Group names must match **exactly** what the IdP sends, including case. Entra ID sends group object IDs (GUIDs), so use the GUID there: `AVALOK_AUTH_ADMIN_GROUPS=8c3e7a10-1b2c-4d5e-8f90-123456789abc`.
-- Email matching is case-insensitive.
+- Email matching is case-insensitive. `admin_emails` only matches an email the provider vouches for: OIDC `email_verified` is true, or the provider has **Trust emails from this provider** on. For SAML and Microsoft Entra ID that means turning the option on.
 
 On Helm, set these as values (`auth.adminGroups`, `auth.adminEmails`, `auth.auditorGroups`; see [Helm values]({{< relref "/docs/configuration/helm-values" >}})). With Docker or Podman, add them to `.env` and run `docker compose up -d`.
 
 ## People who already have a local account
 
-If a local user with the same email exists, the first SSO sign-in links to that account instead of creating a new one (except for admins). See [Single sign-on for existing accounts]({{< relref "/docs/authentication/local-admin-and-recovery#single-sign-on-for-existing-accounts" >}}).
+If a user with the same email exists, the first SSO sign-in links to that account only when the provider vouches for the email and the account is a Member or Guest with no password or two-factor of its own. Otherwise sign-in is refused, and no second account is created. See [Single sign-on for existing accounts]({{< relref "/docs/authentication/local-admin-and-recovery#single-sign-on-for-existing-accounts" >}}).
 
 ## Automatic user creation (JIT)
 
@@ -45,7 +45,7 @@ With `AVALOK_AUTH_AUTO_CREATE_USERS=true` (the default), anyone your IdP lets th
 
 Set it to `false` if you want to approve every user. Then:
 
-1. An admin adds the user ahead of time under **Admin → Users → Add user** (they can then sign in with SSO, which links by email), or
+1. An admin adds the user ahead of time under **Admin → Users → Add user** (they can then sign in with SSO, which links by email as long as they haven't set a password), or
 2. users who aren't known yet see "You don't have access" (`error=no_access`) and nothing is created.
 
 Most organisations keep it `true` and control access with IdP app assignments ("who may use the Avalok app") plus Avalok teams and access grants ("what they can see").

@@ -19,7 +19,8 @@ const userCols = `u.id, u.email, u.name, u.provider, u.provider_kind, u.subject,
 	u.created_by, u.created_at, u.last_login_at,
 	coalesce(lc.username, ''), coalesce(lc.password_hash <> '', false), coalesce(lc.password_hash = '', false),
 	CASE WHEN lc.locked_until > now() THEN lc.locked_until END, coalesce(m.enabled_at IS NOT NULL, false),
-	ARRAY(SELECT i.provider FROM user_identities i WHERE i.user_id = u.id ORDER BY i.provider)`
+	ARRAY(SELECT i.provider FROM user_identities i WHERE i.user_id = u.id ORDER BY i.provider),
+	coalesce(lc.must_change, false)`
 
 const userJoins = ` LEFT JOIN local_credentials lc ON lc.user_id = u.id LEFT JOIN user_mfa m ON m.user_id = u.id`
 
@@ -29,7 +30,7 @@ func scanUser(row pgx.Row, extra ...any) (*model.User, error) {
 	var u model.User
 	dst := append([]any{&u.ID, &u.Email, &u.Name, &u.Provider, &u.ProviderKind, &u.Subject, &u.Groups, &u.Role, &u.RoleFromIdP,
 		&u.Disabled, &u.ExpiresAt, &u.CreatedBy, &u.CreatedAt, &u.LastLoginAt,
-		&u.Username, &u.HasPassword, &u.Pending, &u.LockedUntil, &u.MFAEnabled, &u.SSOProviders}, extra...)
+		&u.Username, &u.HasPassword, &u.Pending, &u.LockedUntil, &u.MFAEnabled, &u.SSOProviders, &u.MustChangePassword}, extra...)
 	if err := row.Scan(dst...); err != nil {
 		return nil, mapErr(err)
 	}
@@ -85,12 +86,17 @@ type UserLogin struct {
 	ProviderKind model.IdentityProviderKind
 	Subject      string
 	Email        string
-	Name         string
-	Groups       []string
+	// EmailVerified: the IdP vouches for the email (OIDC email_verified, or the provider is set
+	// to trust emails). Only verified emails link to existing accounts or match claims.
+	EmailVerified bool
+	Name          string
+	Groups        []string
 }
 
 // ErrLinkBlocked is returned when an SSO login matches an existing user by email but may not
-// be linked automatically (an admin account, or several accounts share the email).
+// be linked automatically: the email isn't verified, the account is an admin or auditor, has a
+// password or two-factor, or several accounts share the email. The user links it from their
+// profile after signing in another way, or an admin links it.
 var ErrLinkBlocked = errors.New("matching account can't be linked automatically")
 
 // LoginResult says how an SSO login was resolved.
@@ -102,9 +108,10 @@ type LoginResult struct {
 
 // ResolveLogin finds the user of an SSO login, like GitLab does for LDAP:
 //  1. a known identity (provider + subject) signs in its user;
-//  2. otherwise, when linkByEmail is on, an existing user with the same email gets the identity
-//     linked (never an admin account: that would let whoever controls the email at the IdP take
-//     it over);
+//  2. otherwise, when linkByEmail is on and the IdP verified the email, an existing member or
+//     guest with that email and no password or two-factor gets the identity linked. Never an
+//     admin, auditor or an account with its own credentials: that would let whoever controls the
+//     email at the IdP take it over. Any other match is ErrLinkBlocked (no duplicate account);
 //  3. otherwise a new user is created as a member (when create is on), or ErrNotFound.
 //
 // Groups (and name/email for users created by this provider) are refreshed on every login.
@@ -127,8 +134,9 @@ func (s *Store) ResolveLogin(ctx context.Context, in UserLogin, linkByEmail, cre
 		if mapErr(err) != ErrNotFound {
 			return err
 		}
-		// An admin said who this is (identity claim): link it, whatever the user's role.
-		if in.Email != "" {
+		// An admin said who this is (identity claim): link it, whatever the user's role. By email
+		// only when the IdP verified it, so nobody can claim the link by setting that email.
+		if in.Email != "" && in.EmailVerified {
 			err := tx.QueryRow(ctx, `DELETE FROM identity_claims WHERE provider=$1 AND email=lower($2) RETURNING user_id`,
 				in.Provider, in.Email).Scan(&userID)
 			if err == nil {
@@ -144,16 +152,20 @@ func (s *Store) ResolveLogin(ctx context.Context, in UserLogin, linkByEmail, cre
 				return err
 			}
 		}
-		if linkByEmail && in.Email != "" {
-			rows, err := tx.Query(ctx, "SELECT id, role FROM users WHERE lower(email) = lower($1)", in.Email)
+		if in.Email != "" {
+			rows, err := tx.Query(ctx, `SELECT u.id, u.role, coalesce(lc.password_hash <> '', false) OR coalesce(m.enabled_at IS NOT NULL, false)
+				FROM users u`+userJoins+` WHERE lower(u.email) = lower($1)`, in.Email)
 			if err != nil {
 				return err
 			}
-			type match struct{ id, role string }
+			type match struct {
+				id, role string
+				creds    bool // has a password or two-factor of its own
+			}
 			var ms []match
 			for rows.Next() {
 				var m match
-				if err := rows.Scan(&m.id, &m.role); err != nil {
+				if err := rows.Scan(&m.id, &m.role, &m.creds); err != nil {
 					rows.Close()
 					return err
 				}
@@ -163,10 +175,10 @@ func (s *Store) ResolveLogin(ctx context.Context, in UserLogin, linkByEmail, cre
 			if err := rows.Err(); err != nil {
 				return err
 			}
+			linkable := len(ms) == 1 && linkByEmail && in.EmailVerified && !ms[0].creds &&
+				(ms[0].role == string(model.GlobalMember) || ms[0].role == string(model.GlobalGuest))
 			switch {
-			case len(ms) > 1:
-				return ErrLinkBlocked
-			case len(ms) == 1 && ms[0].role == string(model.GlobalAdmin):
+			case len(ms) > 0 && !linkable:
 				return ErrLinkBlocked
 			case len(ms) == 1:
 				userID = ms[0].id
@@ -634,7 +646,9 @@ func (s *Store) MakeAdmin(ctx context.Context, userID string) error {
 	return err
 }
 
-// SetPassword replaces a local password hash, clears lockout, and (optionally) revokes sessions.
+// SetPassword replaces a local password hash, clears lockout and revokes the user's API
+// tokens: a token made by whoever knew the old password must not outlive it. With
+// revokeSessions, every session ends too.
 func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange, revokeSessions bool) error {
 	return s.tx(ctx, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE local_credentials SET password_hash=$2, must_change=$3, failed_attempts=0, locked_until=NULL, updated_at=now()
@@ -644,6 +658,9 @@ func (s *Store) SetPassword(ctx context.Context, userID, hash string, mustChange
 		}
 		if tag.RowsAffected() == 0 {
 			return ErrNotFound
+		}
+		if _, err := tx.Exec(ctx, "DELETE FROM api_tokens WHERE user_id=$1", userID); err != nil {
+			return err
 		}
 		if revokeSessions {
 			_, err = tx.Exec(ctx, "DELETE FROM sessions WHERE user_id=$1", userID)

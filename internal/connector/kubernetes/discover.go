@@ -58,7 +58,7 @@ func discovered(w workload, connID, cluster string) connector.Discovered {
 	src := suggestedSource(w, connID, cluster)
 	src.Origin = model.OriginDiscovered
 	src.DiscoveryKey = cluster + "/" + w.Namespace + "/" + w.Kind + "/" + w.Name
-	src.Labels = parseLabelList(w.Annotations[AnnotationLabels]).Merge(src.Labels)
+	src.Labels = parseLabelList(w.Annotations[AnnotationLabels]).WithoutReserved().Merge(src.Labels)
 	switch c := strings.TrimSpace(w.Annotations[AnnotationContainer]); c {
 	case "":
 	case "*":

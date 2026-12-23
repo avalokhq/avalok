@@ -93,7 +93,7 @@ monitoring:
 |---|---|---|
 | `config.logLevel` | `info` | `debug`, `info`, `warn`, `error`. |
 | `config.logFormat` | `json` | `json` for log platforms, `text` for humans. |
-| `config.trustedProxies` | `[]` | CIDRs of proxies whose `X-Forwarded-For` is trusted, so the audit log shows real client IPs. For example `["10.0.0.0/8"]`. |
+| `config.trustedProxies` | `[]` | CIDRs of proxies whose `X-Forwarded-For` is trusted, so the audit log and the per-IP agent enrollment limit use real client IPs. For example `["10.0.0.0/8"]`. |
 | `config.settings` | `{}` | Any other server setting, written into the config file as-is (snake_case, same structure as the [config file]({{< relref "/docs/configuration/config-file" >}})). Environment variables still win. |
 | `extraEnv` | `[]` | Extra environment variables for Avalok containers, for example `HTTPS_PROXY` or any `AVALOK_*` from the [reference]({{< relref "/docs/configuration/reference" >}}). |
 | `extraEnvFrom` | `[]` | For example `[{secretRef: {name: avalok-extra}}]`. |
@@ -140,9 +140,9 @@ Back up the encryption key. Without it, every stored credential is unreadable. S
 | `auth.oidc` | `[]` | OIDC providers. See [OIDC]({{< relref "/docs/authentication/oidc" >}}). |
 | `auth.saml` | `[]` | SAML providers. See [SAML]({{< relref "/docs/authentication/saml" >}}). |
 
-OIDC provider fields: `id` (lowercase letters, digits and dashes, max 31 characters; never change it), `displayName`, `issuer`, `clientId`, `clientSecret.existingSecret` and `clientSecret.key`, `scopes` (default `[openid, profile, email]`), `groupsClaim` (`groups`), `emailClaim` (`email`).
+OIDC provider fields: `id` (lowercase letters, digits and dashes, max 31 characters; never change it), `displayName`, `issuer`, `clientId`, `clientSecret.existingSecret` and `clientSecret.key`, `scopes` (default `[openid, profile, email]`), `groupsClaim` (`groups`), `emailClaim` (`email`), `trustEmail` (`false`; treat the provider's emails as verified, see [OIDC]({{< relref "/docs/authentication/oidc" >}})).
 
-SAML provider fields: `id`, `displayName`, `metadataUrl` or `metadataXml`, `entityId`, `groupsAttribute`, `emailAttribute`, `nameAttribute`, `signRequests`, and `spCertificate.existingSecret` / `certKey` / `keyKey` (a `kubernetes.io/tls` Secret, only with `signRequests: true`).
+SAML provider fields: `id`, `displayName`, `metadataUrl` or `metadataXml`, `entityId`, `groupsAttribute`, `emailAttribute`, `trustEmail` (`false`; without it SAML emails never link to existing accounts), `nameAttribute`, `signRequests`, and `spCertificate.existingSecret` / `certKey` / `keyKey` (a `kubernetes.io/tls` Secret, only with `signRequests: true`).
 
 ## PostgreSQL
 
@@ -298,7 +298,7 @@ helm install avalok-agent oci://ghcr.io/avalokhq/charts/avalok-agent \
 | `token` | `""` | One-time enrollment token. Not needed after enrolling. |
 | `existingSecret`, `existingSecretKey` | `""`, `token` | Your own Secret holding the token (for GitOps). |
 | `labels` | `{}` | Labels on this cluster's sources. Product label rules can select on them to put sources in products; access then comes from grants on those products. |
-| `stateSecretName` | `<release>-state` | Where the agent keeps its identity after enrolling. Deleting it means enrolling again with a new token. |
+| `stateSecretName` | `<release>-state` | Where the agent keeps its identity after enrolling. The chart creates it (empty) and keeps it on uninstall; the agent may only read and update it. Deleting it means running `helm upgrade` to recreate it, then enrolling again with a new token. |
 | `proxy` | `""` | `""` uses `HTTPS_PROXY` / `NO_PROXY` from `extraEnv`; `none` connects directly; or a URL like `http://proxy.corp:3128`. |
 | `tls.caSecret`, `tls.caSecretKey` | `""`, `ca.crt` | A CA certificate (PEM) to trust, when Avalok uses a private CA. |
 | `tls.insecureSkipVerify` | `false` | Testing only. |

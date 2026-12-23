@@ -154,6 +154,7 @@ auth:
   #       scopes: [openid, profile, email]
   #       groupsClaim: groups
   #       emailClaim: email
+  #       trustEmail: false       # treat emails as verified without email_verified (Entra ID); only if users can't change their email
   oidc: []
 
   # SAML 2.0 providers. The ACS URL is <publicUrl>/auth/sso/<id>/acs and the SP metadata is
@@ -168,6 +169,7 @@ auth:
   #       entityId: https://avalok.example.com/auth/sso/okta/metadata
   #       groupsAttribute: groups
   #       emailAttribute: email
+  #       trustEmail: false       # SAML sends no email_verified: only then do emails link to existing accounts
   #       nameAttribute: displayName
   #       signRequests: false
   #       spCertificate:            # only when signRequests: true; a kubernetes.io/tls Secret

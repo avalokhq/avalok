@@ -186,15 +186,11 @@ func (s *fileSource) Check(ctx context.Context) model.Status {
 	readable := 0
 	var lastErr error
 	for _, p := range files {
-		real, _, err := s.guard.resolveFile(p)
+		f, _, err := s.guard.open(p)
 		if err == nil {
-			var f *os.File
-			if f, err = openShared(real); err == nil {
-				f.Close()
-				readable++
-				continue
-			}
-			err = mapFSErr(p, err)
+			f.Close()
+			readable++
+			continue
 		}
 		lastErr = err
 	}

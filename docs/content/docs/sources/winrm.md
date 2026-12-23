@@ -102,7 +102,7 @@ Click **Add sources** to browse folders, IIS sites and event logs, or add by han
 
 | Kind | Fields | Notes |
 |---|---|---|
-| **Log files** | **Path**: a file (`C:\ProgramData\MyApp\logs\app.log`), a folder, or a wildcard in the file name (`C:\app\logs\*.log`). | For folders and wildcards, follows the most recently written file and switches when a newer one appears. Polls every 2 seconds. Files can be browsed, read, searched and downloaded. |
+| **Log files** | **Path**: a file (`C:\ProgramData\MyApp\logs\app.log`), a folder, or a wildcard in the file name (`C:\app\logs\*.log`). | For folders and wildcards, follows the most recently written file and switches when a newer one appears. Polls every 2 seconds. Files can be browsed, read, searched and downloaded. For a single file, that means the file and its rotated copies only (`app.log.1`, `app.log.2.gz`, `app.1.log`, `app-20240131.log`), not other files that start with the same name (`app.config`, `appsettings.json`). |
 | **IIS site logs** | **Site**: the name in IIS Manager (`Default Web Site`) or the site ID. | Finds the `W3SVC<id>` folder automatically and follows the current W3C file across rollovers. |
 | **Windows event log** | **Channel** (default `Application`; any name from `Get-WinEvent -ListLog *`), **Provider** (optional), **Minimum level** (All, Critical, Error, Warning, Information and above). | One event per line. `Security` needs **Event Log Readers**. |
 
