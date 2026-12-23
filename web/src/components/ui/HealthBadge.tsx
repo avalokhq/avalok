@@ -13,7 +13,10 @@ const HEALTH: Record<string, { tone: Tone; label: string }> = {
 /** Health of a connection, service, source or agent. The message and check time go in the tooltip. */
 export default function HealthBadge({ status, size = 'md', className }: { status: Status | undefined; size?: 'sm' | 'md'; className?: string }) {
   const h = HEALTH[status?.health ?? 'unknown'] ?? HEALTH.unknown
-  const title = [status?.message, status?.checked_at && `Checked ${formatRelative(status.checked_at)}`].filter(Boolean).join(' · ')
+  const title = [
+    status?.message,
+    status?.missing_since && `Missing since ${formatRelative(status.missing_since)}, removed automatically unless it comes back`,
+    status?.checked_at &&`Checked ${formatRelative(status.checked_at)}`].filter(Boolean).join(' · ')
   return (
     <Badge tone={h.tone} dot size={size} className={className} title={title || undefined}>
       {h.label}

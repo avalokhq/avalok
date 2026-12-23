@@ -9,6 +9,8 @@ export interface Status {
   health: Health
   message?: string
   checked_at?: string
+  /** Sources: when checks first found what it reads no longer exists. It is removed automatically if it doesn't come back. */
+  missing_since?: string
 }
 
 export type Origin = 'manual' | 'discovered' | 'crd'

@@ -165,7 +165,7 @@ Source fields, if you add or edit one by hand:
 
 ## Automatic discovery with annotations
 
-With **Auto-discover workloads** on (the default), Avalok scans the cluster every 30 seconds (`AVALOK_WORKER_DISCOVERY_INTERVAL`) for workloads annotated `avalok.io/enabled: "true"`, and adds them as sources. Remove the annotation and the source goes away.
+With **Auto-discover workloads** on (the default), Avalok scans the cluster every 30 seconds (`AVALOK_WORKER_DISCOVERY_INTERVAL`) for workloads annotated `avalok.io/enabled: "true"`, and adds them as sources. Remove the annotation and the source goes away, with its service if it was the service's last source. Sources you added by hand are removed when their workload has been deleted for 5 minutes; see [Removed workloads]({{< relref "/docs/sources/overview" >}}#removed-workloads).
 
 Annotations can be on the workload itself or on its pod template; the workload's own annotations win.
 

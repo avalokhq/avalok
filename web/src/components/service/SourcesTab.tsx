@@ -136,7 +136,10 @@ export default function SourcesTab({ owner, list, emptyDescription, showService 
                   {src.status.checked_at && <><span aria-hidden>·</span><span>checked {formatRelative(src.status.checked_at)}</span></>}
                 </div>
                 {src.status.message && src.status.health !== 'ok' && (
-                  <p className="mt-1 text-xs text-warning">{src.status.message}</p>
+                  <p className="mt-1 text-xs text-warning">
+                    {src.status.message}
+                    {src.status.missing_since && <span className="text-fg-muted"> · Removed automatically unless it comes back (missing since {formatRelative(src.status.missing_since)})</span>}
+                  </p>
                 )}
                 <LabelList labels={src.labels} max={4} className="mt-1.5" />
               </div>

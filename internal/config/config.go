@@ -199,6 +199,9 @@ type WorkerConfig struct {
 	HealthInterval    time.Duration `yaml:"health_interval" env:"WORKER_HEALTH_INTERVAL"`
 	HealthConcurrency int           `yaml:"health_concurrency" env:"WORKER_HEALTH_CONCURRENCY"`
 	DiscoveryInterval time.Duration `yaml:"discovery_interval" env:"WORKER_DISCOVERY_INTERVAL"`
+	// MissingGrace: a source whose Kubernetes workload (or namespace) no longer exists is removed
+	// once it has been missing this long, with its service if that is left empty.
+	MissingGrace time.Duration `yaml:"missing_grace" env:"WORKER_MISSING_GRACE"`
 	// AuditRetention deletes audit events older than this (0 keeps forever).
 	AuditRetention time.Duration `yaml:"audit_retention" env:"WORKER_AUDIT_RETENTION"`
 }
@@ -253,6 +256,7 @@ func Default() Config {
 			HealthInterval:    time.Minute,
 			HealthConcurrency: 32,
 			DiscoveryInterval: 30 * time.Second,
+			MissingGrace:      5 * time.Minute,
 			AuditRetention:    90 * 24 * time.Hour,
 		},
 		Log: LogConfig{Level: "info", Format: "json"},

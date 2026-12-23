@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"time"
+
 	"github.com/jackc/pgx/v5"
 
 	"github.com/avalokhq/avalok/internal/model"
@@ -733,18 +735,105 @@ func (s *Store) DeleteSource(ctx context.Context, id string) error {
 	return mapErr(err)
 }
 
-// SetSourceStatus records a health result.
-func (s *Store) SetSourceStatus(ctx context.Context, id string, st model.Status) error {
-	_, err := s.pool.Exec(ctx, "UPDATE sources SET status=$2 WHERE id=$1", id, toJSON(st))
-	return err
+// SetSourceStatus records a health result and returns what was stored. A result that says the
+// thing is gone keeps the first time it was found missing (missing_since); any other result
+// clears it, so something that comes back is never removed.
+func (s *Store) SetSourceStatus(ctx context.Context, id string, st model.Status) (model.Status, error) {
+	var raw []byte
+	err := s.pool.QueryRow(ctx, `UPDATE sources SET status = CASE WHEN $3
+			THEN $2::jsonb || jsonb_build_object('missing_since', coalesce(status->'missing_since', to_jsonb(now())))
+			ELSE $2::jsonb END
+		WHERE id=$1 RETURNING status`, id, toJSON(st), st.Gone).Scan(&raw)
+	if err != nil {
+		return model.Status{}, mapErr(err)
+	}
+	var out model.Status
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return model.Status{}, err
+	}
+	return out, nil
 }
 
-// ReconcileResult reports what discovery changed.
-type ReconcileResult struct{ Created, Updated, Deleted int }
+// Removed is something deleted because what it reads no longer exists.
+type Removed struct {
+	Kind string // "source" or "service"
+	ID   string
+	Name string
+}
+
+// RemoveMissingSources deletes sources that checks have found missing since before cutoff, and
+// the services they leave empty. Sources and services managed by CRDs are left to their
+// resources. Product rules pointing at them go too (foreign keys).
+func (s *Store) RemoveMissingSources(ctx context.Context, cutoff time.Time) ([]Removed, error) {
+	var out []Removed
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `DELETE FROM sources
+			WHERE origin <> 'crd' AND status ? 'missing_since'
+			  AND (status->>'missing_since')::timestamptz <= $1
+			RETURNING id, name, coalesce(service_id, '')`, cutoff)
+		if err != nil {
+			return err
+		}
+		var services []string
+		for rows.Next() {
+			var r Removed
+			var svc string
+			if err := rows.Scan(&r.ID, &r.Name, &svc); err != nil {
+				rows.Close()
+				return err
+			}
+			r.Kind = "source"
+			out = append(out, r)
+			if svc != "" {
+				services = append(services, svc)
+			}
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		gone, err := deleteEmptiedServices(ctx, tx, services)
+		out = append(out, gone...)
+		return err
+	})
+	return out, err
+}
+
+// deleteEmptiedServices deletes those of ids that have no sources left (except CRD-managed ones).
+func deleteEmptiedServices(ctx context.Context, tx pgx.Tx, ids []string) ([]Removed, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	rows, err := tx.Query(ctx, `DELETE FROM services sv
+		WHERE sv.id = ANY($1) AND sv.origin <> 'crd'
+		  AND NOT EXISTS (SELECT 1 FROM sources s WHERE s.service_id = sv.id)
+		RETURNING sv.id, sv.name`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Removed
+	for rows.Next() {
+		r := Removed{Kind: "service"}
+		if err := rows.Scan(&r.ID, &r.Name); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
+// ReconcileResult reports what discovery changed. RemovedServices are services left empty by
+// the deleted sources, which were deleted too.
+type ReconcileResult struct {
+	Created, Updated, Deleted int
+	RemovedServices          []Removed
+}
 
 // ReconcileDiscovered makes the discovered sources of one owner (connection or agent) equal to
 // items: new discovery keys are created (with their services), existing ones updated, and
-// discovered sources whose key disappeared are deleted. Manual sources are never touched.
+// discovered sources whose key disappeared are deleted, with services they leave empty. Manual
+// sources are never touched here; the health worker removes them when they are gone.
 // serviceIDs maps each item index to its service id (may be "").
 func (s *Store) ReconcileDiscovered(ctx context.Context, ownerCol, ownerID string, items []model.Source) (ReconcileResult, error) {
 	if ownerCol != "connection_id" && ownerCol != "agent_id" {
@@ -799,11 +888,30 @@ func (s *Store) ReconcileDiscovered(ctx context.Context, ownerCol, ownerID strin
 			}
 		}
 		if len(stale) > 0 {
-			tag, err := tx.Exec(ctx, "DELETE FROM sources WHERE id = ANY($1)", stale)
+			rows, err := tx.Query(ctx, "DELETE FROM sources WHERE id = ANY($1) RETURNING coalesce(service_id, '')", stale)
 			if err != nil {
 				return err
 			}
-			res.Deleted = int(tag.RowsAffected())
+			var services []string
+			for rows.Next() {
+				var svc string
+				if err := rows.Scan(&svc); err != nil {
+					rows.Close()
+					return err
+				}
+				res.Deleted++
+				if svc != "" {
+					services = append(services, svc)
+				}
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			// A service whose last source disappeared from discovery goes with it.
+			if res.RemovedServices, err = deleteEmptiedServices(ctx, tx, services); err != nil {
+				return err
+			}
 		}
 		if res.Created+res.Updated > 0 {
 			return refreshEffectiveLabels(ctx, tx, "s."+ownerCol+" = $1", ownerID)
@@ -901,4 +1009,25 @@ func sortStrings(in []string) []string {
 		}
 	}
 	return in
+}
+
+// RemovalEvents builds audit events (actor "system") for things removed automatically.
+// sourceReason explains removed sources; services go because their last source went.
+func RemovalEvents(removed []Removed, sourceReason string) []model.AuditEvent {
+	now := time.Now().UTC()
+	out := make([]model.AuditEvent, 0, len(removed))
+	for _, r := range removed {
+		out = append(out, model.AuditEvent{At: now, ActorEmail: "system", Action: model.AuditDelete,
+			TargetType: r.Kind, TargetID: r.ID, TargetName: r.Name, Outcome: "success",
+			Details: map[string]any{"reason": r.Reason(sourceReason), "automatic": true}})
+	}
+	return out
+}
+
+// Reason is why r was removed, given why its sources were.
+func (r Removed) Reason(sourceReason string) string {
+	if r.Kind == "service" {
+		return "its last source was removed automatically"
+	}
+	return sourceReason
 }

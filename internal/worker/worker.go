@@ -7,6 +7,7 @@ import (
 	"context"
 	"log/slog"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -212,6 +213,7 @@ func (w *Worker) discoverOne(ctx context.Context, c *model.Connection, d connect
 	if res.Created+res.Updated+res.Deleted > 0 {
 		log.Info("discovery synced", "found", len(items), "created", res.Created, "updated", res.Updated, "deleted", res.Deleted)
 	}
+	w.auditRemoved(ctx, res.RemovedServices, "")
 	_ = w.st.SetConnectionStatus(ctx, c.ID, model.Status{Health: model.HealthOK, Message: plural(len(items), "workload") + " discovered", CheckedAt: &now})
 }
 
@@ -235,11 +237,14 @@ func (w *Worker) checkHealth(ctx context.Context) {
 			defer func() { <-sem; wg.Done() }()
 			st := w.checkOne(ctx, s)
 			if ctx.Err() == nil {
-				_ = w.st.SetSourceStatus(ctx, s.ID, st)
+				_, _ = w.st.SetSourceStatus(ctx, s.ID, st)
 			}
 		}(s)
 	}
 	wg.Wait()
+	if ctx.Err() == nil {
+		w.removeMissing(ctx)
+	}
 	if err := w.st.RefreshServiceHealth(ctx); err != nil && ctx.Err() == nil {
 		w.log.Warn("health: service rollup", "error", err)
 	}
@@ -336,5 +341,30 @@ func (w *Worker) expire(ctx context.Context) {
 		if err := w.st.InsertAudit(ctx, events); err != nil {
 			w.log.Warn("record expiries in the audit log", "error", err)
 		}
+	}
+}
+
+// removeMissing deletes sources whose workload has been gone for longer than the grace period,
+// and the services they leave empty.
+func (w *Worker) removeMissing(ctx context.Context) {
+	grace := positive(w.cfg.MissingGrace, 5*time.Minute)
+	removed, err := w.st.RemoveMissingSources(ctx, time.Now().Add(-grace))
+	if err != nil {
+		w.log.Warn("remove missing sources", "error", err)
+		return
+	}
+	w.auditRemoved(ctx, removed, "no longer exists (missing for "+strings.TrimSuffix(grace.String(), "0s")+")")
+}
+
+// auditRemoved logs and audits things removed automatically.
+func (w *Worker) auditRemoved(ctx context.Context, removed []store.Removed, sourceReason string) {
+	if len(removed) == 0 {
+		return
+	}
+	for _, r := range removed {
+		w.log.Info("removed automatically", "kind", r.Kind, "name", r.Name, "reason", r.Reason(sourceReason))
+	}
+	if err := w.st.InsertAudit(ctx, store.RemovalEvents(removed, sourceReason)); err != nil {
+		w.log.Warn("record automatic removals in the audit log", "error", err)
 	}
 }

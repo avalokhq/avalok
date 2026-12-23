@@ -10,8 +10,10 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
 
 	"github.com/avalokhq/avalok/internal/connector"
@@ -185,8 +187,34 @@ func TestDiscover(t *testing.T) {
 		t.Fatal("selector does not match pod labels")
 	}
 	st := checkWorkload(context.Background(), cs, workloadRef{Namespace: "shop", Kind: KindDeployment, Name: "gone"})
-	if st.Health != model.HealthDown {
-		t.Fatalf("missing workload: %+v", st)
+	if st.Health != model.HealthDown || !st.Gone {
+		t.Fatalf("missing workload must be gone: %+v", st)
+	}
+	if st := checkWorkload(context.Background(), cs, workloadRef{Namespace: "shop", Kind: KindDeployment, Name: "checkout-api"}); st.Gone {
+		t.Fatalf("an existing workload is not gone: %+v", st)
+	}
+}
+
+func TestGoneOnlyOnDefinitiveNotFound(t *testing.T) {
+	gr := schema.GroupResource{Group: "apps", Resource: "deployments"}
+	if !objectGone(apierrors.NewNotFound(gr, "api"), "api") {
+		t.Fatal("not found for the named object is gone")
+	}
+	if objectGone(apierrors.NewNotFound(gr, ""), "api") {
+		t.Fatal("a 404 without the object name (resource type not served) is not gone")
+	}
+	if objectGone(apierrors.NewForbidden(gr, "api", errors.New("rbac")), "api") || objectGone(errors.New("dial tcp: timeout"), "api") {
+		t.Fatal("permission errors and outages are not gone")
+	}
+
+	ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "shop"}}
+	cs := fake.NewSimpleClientset(ns)
+	ctx := context.Background()
+	if st := checkWorkload(ctx, cs, workloadRef{Namespace: "shop", Selector: "app=x"}); st.Gone {
+		t.Fatalf("no pods in an existing namespace (scaled to zero) is not gone: %+v", st)
+	}
+	if st := checkWorkload(ctx, cs, workloadRef{Namespace: "deleted", Selector: "app=x"}); !st.Gone {
+		t.Fatalf("a deleted namespace is gone: %+v", st)
 	}
 }
 
