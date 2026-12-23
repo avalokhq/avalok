@@ -7,6 +7,7 @@ import { useInfiniteList } from '../../lib/query'
 import type { GlobalRole, User, UserKindFilter } from '../../lib/types'
 import { useCapabilities } from '../../lib/session'
 import { GLOBAL_ROLES, GLOBAL_ROLE_LABEL, GLOBAL_ROLE_TONE } from '../../lib/roles'
+import { ExpiryNote } from './GrantBits'
 import { Select } from '../ui/Input'
 import AddUserModal from './AddUserModal'
 import BulkImportModal from './BulkImportModal'
@@ -40,7 +41,19 @@ const columns: Column<User>[] = [
   { key: 'user', header: 'User', render: u => <UserIdentity user={u} /> },
   { key: 'signin', header: 'Signs in with', render: u => <SignInMethods user={u} /> },
   { key: 'groups', header: 'Groups', render: u => <Chips values={u.groups} max={3} empty="No groups" /> },
-  { key: 'role', header: 'Role', render: u => <Badge tone={GLOBAL_ROLE_TONE[u.role] ?? 'neutral'}>{GLOBAL_ROLE_LABEL[u.role] ?? u.role}</Badge> },
+  {
+    key: 'role',
+    header: 'Role',
+    render: u => (
+      <div className="flex flex-col items-start gap-1">
+        <span className="flex flex-wrap items-center gap-1">
+          <Badge tone={GLOBAL_ROLE_TONE[u.role] ?? 'neutral'}>{GLOBAL_ROLE_LABEL[u.role] ?? u.role}</Badge>
+          {u.no_access && <Badge tone="warning" title="No access grant gives them any product">No access</Badge>}
+        </span>
+        <ExpiryNote at={u.expires_at} prefix="Expires" />
+      </div>
+    ),
+  },
   {
     key: 'status',
     header: 'Status',

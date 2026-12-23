@@ -23,6 +23,9 @@ import { ErrorAlert } from '../forms/QueryState'
 import type { AdminTab } from './adminHelpers'
 import { PROVIDER_KIND_LABEL } from './adminHelpers'
 import { TeamChecklist } from './AssignmentPicker'
+import ExpiryField from './ExpiryField'
+import { defaultGuestExpiry } from '../../lib/expiry'
+import { LevelBadge } from './GrantBits'
 import AddSignInModal from './AddSignInModal'
 import OneTimeCredential from './OneTimeCredential'
 import { Chips, SignInBadge, UserAvatar } from './UserBits'
@@ -108,9 +111,18 @@ export default function UserDrawer({ user, onClose, onChanged, onDeleted, onNavi
       description: 'Admins can see every log and change everything in Avalok, including other admins and sign-in settings.',
       confirmLabel: 'Make admin',
     }))) return
-    await run('role', () => api.updateUser(u.id, { role }), next => {
+    // Guests need an expiry; give one a month out if the account has none.
+    const expiry = role === 'guest' && !u.expires_at ? defaultGuestExpiry() : undefined
+    await run('role', () => api.updateUser(u.id, { role, ...(expiry ? { expires_at: expiry } : {}) }), next => {
       applied(next)
-      toast.success(`${who} is now ${GLOBAL_ROLE_LABEL[role] === 'Admin' ? 'an' : 'a'} ${GLOBAL_ROLE_LABEL[role]}`)
+      toast.success(`${who} is now ${GLOBAL_ROLE_LABEL[role] === 'Admin' ? 'an' : 'a'} ${GLOBAL_ROLE_LABEL[role]}`, expiry ? `The account expires ${formatRelative(expiry)}. Change it under Account expires.` : undefined)
+    })
+  }
+
+  async function setExpiry(at: string) {
+    await run('expiry', () => api.updateUser(u.id, { expires_at: at || null }), next => {
+      applied(next)
+      toast.success(at ? `${who}'s account expires ${formatRelative(at)}` : `${who}'s account no longer expires`)
     })
   }
 
@@ -324,6 +336,31 @@ export default function UserDrawer({ user, onClose, onChanged, onDeleted, onNavi
             )}
           </section>
 
+          <section>
+            <h3 className="mb-1 text-sm font-semibold text-fg">Account expires</h3>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="w-56">
+                <ExpiryField
+                  id="user-expires"
+                  label="Date"
+                  value={u.expires_at ?? ''}
+                  onChange={at => { if (at) void setExpiry(at) }}
+                  required={u.role === 'guest'}
+                  disabled={!canManage || isSelf || busy !== null}
+                />
+              </div>
+              {u.expires_at && u.role !== 'guest' && canManage && !isSelf && (
+                <Button size="sm" variant="ghost" loading={busy === 'expiry'} onClick={() => void setExpiry('')}>Never expire</Button>
+              )}
+            </div>
+            <p className="mt-2 text-xs text-fg-muted">
+              {u.expires_at
+                ? <>The account is disabled {formatRelative(u.expires_at)}: they are signed out and can't sign in until you change the date.</>
+                : 'The account never expires.'}
+              {u.role === 'guest' && ' Guest accounts always have an expiry date.'}
+            </p>
+          </section>
+
           {!local && (
             <section>
               <h3 className="mb-1 text-sm font-semibold text-fg">Password</h3>
@@ -484,7 +521,7 @@ export default function UserDrawer({ user, onClose, onChanged, onDeleted, onNavi
   )
 }
 
-/** Teams (editable) and products (managed on the product) a user is assigned to. */
+/** Teams (editable) and the products access grants give the user. */
 function Assignments({ user, detail, canManage, loadError, onRetry, onSaved }: {
   user: User; detail?: UserDetail; canManage: boolean; loadError: unknown; onRetry: () => void; onSaved: (u: UserDetail) => void
 }) {
@@ -518,14 +555,13 @@ function Assignments({ user, detail, canManage, loadError, onRetry, onSaved }: {
     <div className="flex flex-col gap-6">
       {everything && (
         <Alert tone="info" title={`${GLOBAL_ROLE_LABEL[user.role]} sees every log`}>
-          Teams and products still matter if their role changes later.
+          Teams and access grants still matter if their role changes later.
         </Alert>
       )}
       <section>
         <h3 className="text-sm font-semibold text-fg">Teams</h3>
         <p className="mb-3 mt-0.5 text-xs text-fg-muted">
           Direct memberships. Teams matched through IdP groups are listed under Access.
-          {user.role === 'observer' && ' Observers stay view-only whatever a team grants.'}
         </p>
         <TeamChecklist value={current} onChange={setTeams} disabled={!canManage} />
         {error != null && <ErrorAlert error={error} title="Couldn't save teams" className="mt-3" />}
@@ -538,16 +574,16 @@ function Assignments({ user, detail, canManage, loadError, onRetry, onSaved }: {
       </section>
       <section>
         <h3 className="text-sm font-semibold text-fg">Products</h3>
-        <p className="mb-3 mt-0.5 text-xs text-fg-muted">Change who owns or views a product on the product's About tab.</p>
+        <p className="mb-3 mt-0.5 text-xs text-fg-muted">From access grants, directly or through teams. Change them under Admin › Access or on the product's Access tab.</p>
         {detail.products.length === 0 ? (
-          <p className="text-xs text-fg-muted">Not assigned to any product.</p>
+          <p className="text-xs text-fg-muted">No access to any product.</p>
         ) : (
           <ul className="divide-y divide-line rounded-card border border-line">
             {detail.products.map(p => (
               <li key={p.id} className="flex items-center gap-3 px-3 py-2">
                 <Package className="size-4 shrink-0 text-fg-muted" />
-                <Link to={`/products/${encodeURIComponent(p.id)}?tab=about`} className="min-w-0 flex-1 truncate text-sm text-fg hover:underline">{p.name}</Link>
-                <Badge tone={p.owner ? 'accent' : 'neutral'}>{p.owner ? 'Owner' : 'Viewer'}</Badge>
+                <Link to={`/products/${encodeURIComponent(p.id)}?tab=access`} className="min-w-0 flex-1 truncate text-sm text-fg hover:underline">{p.name}</Link>
+                <LevelBadge level={p.level} />
               </li>
             ))}
           </ul>

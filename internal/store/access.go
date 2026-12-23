@@ -389,3 +389,32 @@ func (s *Store) ProductTitles(ctx context.Context) (map[string]string, error) {
 	}
 	return out, rows.Err()
 }
+
+// MarkNoAccess sets NoAccess on enabled members and guests that no access grant gives any
+// product. One resolver (one product list) serves the whole page.
+func (s *Store) MarkNoAccess(ctx context.Context, users []model.User) error {
+	var r *accessResolver
+	now := time.Now()
+	for i := range users {
+		u := &users[i]
+		if (u.Role != model.GlobalMember && u.Role != model.GlobalGuest) || u.Disabled || u.Expired(now) {
+			continue
+		}
+		if r == nil {
+			var err error
+			if r, err = s.newResolver(ctx); err != nil {
+				return err
+			}
+		}
+		teams, err := s.TeamsOf(ctx, u.ID, u.Groups)
+		if err != nil {
+			return err
+		}
+		levels, err := r.resolve(u, teams)
+		if err != nil {
+			return err
+		}
+		u.NoAccess = len(levels) == 0
+	}
+	return nil
+}

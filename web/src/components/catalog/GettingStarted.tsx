@@ -27,10 +27,10 @@ export default function GettingStarted() {
   const providers = useQuery(['auth-providers'], api.listAuthProviders, { enabled })
   const conns = useQuery(['connections', 'count'], () => api.listConnections({ limit: 1 }), { enabled })
   const agents = useQuery(['agents', 'count'], () => api.listAgents({ limit: 1 }), { enabled })
-  const teams = useQuery(['teams'], api.listTeams, { enabled })
+  const grants = useQuery(['access-grants'], () => api.listAccessGrants(), { enabled })
 
   if (!enabled) return null
-  if (providers.loading || conns.loading || agents.loading || teams.loading) return null
+  if (providers.loading || conns.loading || agents.loading || grants.loading) return null
 
   const steps: Step[] = [
     {
@@ -66,12 +66,12 @@ export default function GettingStarted() {
       done: (agents.data?.total ?? 0) > 0,
     },
     {
-      id: 'team',
-      title: 'Create a team',
-      body: 'Teams map identity-provider groups to the services they may see. Until then, only admins see anything.',
-      to: '/admin?tab=teams',
-      cta: 'Create a team',
-      done: itemsOf(teams.data).length > 0,
+      id: 'access',
+      title: 'Give access',
+      body: 'Group services into products, then give teams or people access to them. Until then, only admins and auditors see any logs.',
+      to: '/admin?tab=access&new=1',
+      cta: 'Give access',
+      done: (grants.data?.total ?? 0) > 0,
     },
   ]
   const doneCount = steps.filter(s => s.done).length

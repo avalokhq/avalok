@@ -124,7 +124,7 @@ Within about 30 seconds `checkout-api` shows up in the **Catalog**. See [Kuberne
 ## Step 7: Set up SSO and access
 
 1. [Configure OIDC]({{< relref "/docs/authentication/oidc" >}}) or [SAML]({{< relref "/docs/authentication/saml" >}}) in values (`auth.oidc`, `auth.saml`) or in the UI, and set `auth.adminGroups` to your platform team's group.
-2. [Create teams and policies]({{< relref "/docs/access-control/teams-and-policies" >}}).
+2. Create [products]({{< relref "/docs/using/products" >}}), then [teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
 3. When SSO works, consider [turning off local sign-in]({{< relref "/docs/authentication/local-admin-and-recovery" >}}) with `auth.local: false`.
 
 ## Common customisations

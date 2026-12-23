@@ -190,6 +190,17 @@ func TestProductsPostgres(t *testing.T) {
 	if len(entries) != 2 || !entries[0].Effective {
 		t.Fatalf("product access: %+v", entries)
 	}
+	srcs := []model.Source{*got}
+	must(s.CountProducts(ctx, srcs))
+	if srcs[0].ProductCount < 1 {
+		t.Fatalf("source should be in at least abc-dev: %d", srcs[0].ProductCount)
+	}
+	people := []model.User{{ID: "user_1", Role: model.GlobalMember}, {ID: "user_3", Role: model.GlobalGuest},
+		{ID: "user_4", Role: model.GlobalAdmin}}
+	must(s.MarkNoAccess(ctx, people))
+	if people[0].NoAccess || !people[1].NoAccess || people[2].NoAccess {
+		t.Fatalf("no access flags: %v %v %v", people[0].NoAccess, people[1].NoAccess, people[2].NoAccess)
+	}
 	must(s.DeleteProduct(ctx, dev.ID))
 	if _, err := s.GetAccessGrant(ctx, picked.ID); err != ErrNotFound {
 		t.Fatalf("a picked grant left with no products must go, got %v", err)

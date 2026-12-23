@@ -32,13 +32,21 @@ aks-nonprod
 └── namespace oauth-nonprod  → products abc-dev AND abc-test
 ```
 
-Create `abc-dev` with the namespaces `abc-dev` and `oauth-nonprod`, and `abc-test` with `abc-test` and `oauth-nonprod`. The gateway appears in both, and nothing on the gateway itself has to change. Labels can't do this, because a label has one value: `product=abc-dev` or `product=abc-test`, never both.
+Create `abc-dev` with the namespaces `abc-dev` and `oauth-nonprod`, and `abc-test` with `abc-test` and `oauth-nonprod`. The gateway appears in both, and nothing on the gateway itself has to change. Source labels can't do this, because a label has one value: `product=abc-dev` or `product=abc-test`, never both.
 
-Keep environments as separate products (`abc-dev`, `abc-test`, `abc-prod`). Inside a product you can still group by the `env` label.
+Product names are just names: Avalok reads nothing into them. Split products however your organisation thinks about access, because access is given per product.
 
 ## Create a product
 
 Administrators click **Products › New product** and give it a name, such as `abc-dev`. That's enough: you get an empty container. Then open **What's in it** and add what the product runs on.
+
+## Product labels
+
+Under **About**, administrators give a product free-form **labels** (`key=value`), for example `project=abc` and `stage=dev` if those are the words your organisation uses. Access grants match products by these labels, so one grant can cover many products, including ones created later. See [Teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
+
+- Avalok gives label keys and values no meaning and offers no preset keys. The editor only suggests keys and values already used on other products.
+- `avalok.io/*` keys are reserved and can't be used as product labels.
+- Before you save a label change, Avalok shows which grants **start** or **stop** covering the product, so you see who gains or loses access.
 
 ## What's in it: rules
 
@@ -51,27 +59,32 @@ Each rule adds sources. A source is in the product when **any** rule matches it.
 | **Whole agent** | Everything an agent on a VM, or in a cluster, reports. | A product's own servers. |
 | **Service** | Every source of one service, wherever it runs. | A service that's part of the product. |
 | **Single sources** | The sources you tick in the source finder. | One archive, one IIS site, one log file. |
-| **Label rule** | Every source whose labels match a selector, now and later. Administrators only. | `team=abc, env=dev` when labels already describe the product. |
+| **Label rule** | Every source whose labels match a selector, now and later. | Your own source labels, when they already describe the product. |
 
-Every rule shows how many sources you can see that it adds, and the dialog previews it before you save. Rules point at IDs, so renaming a connection, agent or service doesn't break a product. If you delete what a rule points at, the rule goes with it.
+Only administrators add and change rules. Every rule shows how many sources it adds, and the dialog previews it before you save. Rules point at IDs, so renaming a connection, agent or service doesn't break a product. If you delete what a rule points at, the rule goes with it.
 
 ## Using a product
 
-- **Products** in the sidebar shows a card per product: its sources and services, the kinds of places it draws from, and health.
+- **Products** in the sidebar shows a card per product you can access: its sources and services, the kinds of places it draws from, and health.
 - A product's page lists its **Sources** from everywhere, with where each lives (`aks-nonprod › oauth-nonprod`) and its service.
-- **Tail product** opens every source you can read in one live tail pane (`/tail?product=<id>`). To pick a subset, use the **Product** filter at the top of the source finder in [Live tail]({{< relref "/docs/using/live-tail" >}}) and [Files]({{< relref "/docs/using/files" >}}).
-- In the catalog, **Group › Product** groups services by product. A service with sources in two products shows under both.
+- **Tail product** opens every source of the product in one live tail pane (`/tail?product=<id>`). To pick a subset, use the **Product** filter at the top of the source finder in [Live tail]({{< relref "/docs/using/live-tail" >}}) and [Files]({{< relref "/docs/using/files" >}}).
+- In the catalog (admins and auditors), **Group › Product** groups services by product. A service with sources in two products shows under both, and shared sources show **in N products**.
 - **Ctrl+K** finds products by name.
 
 ## Who can do what
 
 | Who | Can |
 |---|---|
-| Administrators | Create, rename and delete products, choose **Product Owners** and **owner teams**, and change anything in them, including label rules. |
-| [Product Owners]({{< relref "/docs/access-control/roles#product-owners" >}}) of the product (added under **About → People**, or Product Owners in an owner team) | Get **operator** on its sources. Change the display name, description, labels and rules: a rule they add may only cover sources they're **editors** of, and they can't add label rules, because those can match sources that appear later anywhere. Add and remove its **Viewers**. |
-| Viewers of the product | Get **viewer** on its sources. |
-| Everyone else | See a product once they can see at least one of its sources, and only the sources they can see. |
+| Administrators | Create, rename and delete products, change their labels and rules, and give anyone **owner** or **viewer** access. |
+| Auditors | See every product, read-only. |
+| **Owners** of the product | Everything viewers can do. On the product's **Access** tab: see who has access and through which grant, give **viewer** access to existing users, Guests and teams, and remove the grants they made. |
+| **Viewers** of the product | Live tail, read, search and download its sources (Guests: no download). |
+| Everyone else | Don't see the product. |
 
-Apart from Product Owners and Viewers, products don't give access by themselves: you only see sources your teams' policies allow. To grant access through a product, see [Grant access to a product]({{< relref "/docs/access-control/teams-and-policies#grant-access-to-a-product" >}}).
+Owner and viewer come from [access grants]({{< relref "/docs/access-control/teams-and-access" >}}). Access to a product gives **every source in it**: a shared source, like the gateway above, can be read in full by anyone with access to any product it's in.
 
-Deleting a product removes only the product. Its sources, services and connections stay, but team policies that grant access through it are removed.
+Members and Guests see **Products**, **Live Tail** and **Files**, limited to their products. The Catalog and the Fleet are for admins and auditors.
+
+The **Access** tab warns when a product has no owner: then only administrators can give access to it.
+
+Deleting a product removes only the product. Its sources, services and connections stay. Grants matched by its labels stay; grants that picked only this product are removed.

@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/avalokhq/avalok/internal/authz"
 	"github.com/avalokhq/avalok/internal/connector"
 	"github.com/avalokhq/avalok/internal/hub"
 	"github.com/avalokhq/avalok/internal/model"
@@ -404,6 +405,12 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, rc *reqCtx)
 	}
 	for i := range page.Items {
 		page.Items[i].Access = rc.Sub.RoleFor(page.Items[i].EffectiveLabels)
+	}
+	// "In N products" on shared sources, for those who see the Catalog (it reveals other products).
+	if rc.Sub.Has(authz.PermCatalogRead) {
+		if err := s.Store.CountProducts(r.Context(), page.Items); err != nil {
+			return err
+		}
 	}
 	return ok(w, page)
 }

@@ -1,4 +1,4 @@
-import { Activity, KeyRound, ScrollText, Settings, Users, UsersRound } from 'lucide-react'
+import { Activity, KeyRound, ScrollText, Settings, ShieldCheck, Users, UsersRound } from 'lucide-react'
 import { useSearchParams } from 'react-router-dom'
 import { useTabParam } from '../lib/useTabParam'
 import { useCapabilities } from '../lib/session'
@@ -9,6 +9,7 @@ import Page from '../components/Layout/Page'
 import PageHeader from '../components/ui/PageHeader'
 import Tabs from '../components/ui/Tabs'
 import { ADMIN_TABS, type AdminTab } from '../components/admin/adminHelpers'
+import AccessTab from '../components/admin/AccessTab'
 import AuditTab from '../components/admin/AuditTab'
 import DiagnosticsTab from '../components/admin/DiagnosticsTab'
 import SettingsTab from '../components/admin/SettingsTab'
@@ -18,7 +19,8 @@ import UsersTab from '../components/admin/UsersTab'
 
 const TAB_ITEMS: { id: AdminTab; label: string; icon: React.FC<{ className?: string }>; need: Permission }[] = [
   { id: 'users', label: 'Users', icon: Users, need: 'users.read' },
-  { id: 'teams', label: 'Teams & access', icon: UsersRound, need: 'teams.read' },
+  { id: 'teams', label: 'Teams', icon: UsersRound, need: 'teams.read' },
+  { id: 'access', label: 'Access', icon: ShieldCheck, need: 'access.read' },
   { id: 'sso', label: 'Single sign-on', icon: KeyRound, need: 'sso.read' },
   { id: 'audit', label: 'Audit log', icon: ScrollText, need: 'audit.read' },
   { id: 'settings', label: 'Settings', icon: Settings, need: 'settings.read' },
@@ -40,7 +42,7 @@ export default function AdminPage() {
       <PageHeader
         eyebrow="Administration"
         title="Admin"
-        description="Who can sign in, what each team can see, how people sign in, what happened, and how the server is doing."
+        description="Who can sign in, who can see which products, how people sign in, what happened, and how the server is doing."
         tabs={<Tabs active={tab} onChange={id => setTab(id as AdminTab)} tabs={items.map(({ need: _need, ...t }) => t)} />}
       />
       {!caps.admin && (
@@ -51,6 +53,7 @@ export default function AdminPage() {
       <div role="tabpanel" aria-label={label} className="animate-fade-up" key={tab}>
         {tab === 'users' && <UsersTab key={params.get('kind') ?? ''} onNavigate={setTab} />}
         {tab === 'teams' && <TeamsTab />}
+        {tab === 'access' && <AccessTab />}
         {tab === 'sso' && <SsoTab />}
         {tab === 'audit' && <AuditTab />}
         {tab === 'settings' && <SettingsTab onNavigate={setTab} />}

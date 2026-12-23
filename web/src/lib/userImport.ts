@@ -1,5 +1,6 @@
-// Parse "email,name,role,teams,products" rows for bulk user import. Teams and products are
-// names separated by ";" or "|". A header row is optional; a header may reorder the columns.
+// Parse "email,name,role,teams,products,expires" rows for bulk user import. Teams and products
+// are names separated by ";" or "|"; expires is a date (YYYY-MM-DD), required for guests.
+// A header row is optional; a header may reorder the columns.
 import type { GlobalRole, NewUserInput } from './types'
 
 export interface ImportRow {
@@ -13,17 +14,13 @@ const ROLE_ALIASES: Record<string, GlobalRole> = {
   admin: 'admin',
   administrator: 'admin',
   auditor: 'auditor',
-  product_owner: 'product_owner',
-  'product owner': 'product_owner',
-  productowner: 'product_owner',
-  owner: 'product_owner',
-  po: 'product_owner',
-  observer: 'observer',
-  viewer: 'observer',
-  '': 'observer',
+  member: 'member',
+  user: 'member',
+  guest: 'guest',
+  '': 'member',
 }
 
-const COLUMNS = ['email', 'name', 'role', 'teams', 'products'] as const
+const COLUMNS = ['email', 'name', 'role', 'teams', 'products', 'expires'] as const
 type Column = (typeof COLUMNS)[number]
 
 /** Splits one CSV line, honouring double quotes ("a, b" and "" escapes). */
@@ -65,10 +62,16 @@ export function parseUserImport(text: string): ImportRow[] {
     const role = ROLE_ALIASES[roleRaw] ?? ROLE_ALIASES[roleRaw.replace(/[-_ ]/g, '')]
     const row: ImportRow = {
       line: idx + 1,
-      input: { email, name: get('name'), role: role ?? 'observer', teams: list(get('teams')), products: list(get('products')) },
+      input: { email, name: get('name'), role: role ?? 'member', teams: list(get('teams')), products: list(get('products')) },
     }
+    const expires = get('expires').trim()
+    const at = expires ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(expires) ? `${expires}T23:59:59` : expires) : null
+    if (at && !Number.isNaN(at.getTime())) row.input.expires_at = at.toISOString()
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) row.error = 'Not a valid email address.'
-    else if (!role) row.error = `Unknown role "${get('role')}". Use admin, auditor, product owner or observer.`
+    else if (!role) row.error = `Unknown role "${get('role')}". Use admin, auditor, member or guest.`
+    else if (expires && !row.input.expires_at) row.error = `"${expires}" is not a date. Use YYYY-MM-DD.`
+    else if (row.input.expires_at && new Date(row.input.expires_at) <= new Date()) row.error = 'The expiry date has already passed.'
+    else if (role === 'guest' && !row.input.expires_at) row.error = 'Guests need an expiry date (YYYY-MM-DD).'
     rows.push(row)
   })
   const seen = new Set<string>()
@@ -87,7 +90,7 @@ export function resultsCSV(rows: { email: string; invite_url?: string; password?
   return [head, ...rows.map(r => [r.email, r.invite_url, r.password, r.expires_at, r.error].map(q).join(','))].join('\n')
 }
 
-export const IMPORT_EXAMPLE = `email,name,role,teams,products
-jo@example.com,Jo Smith,observer,payments,
-sam@example.com,Sam Lee,product owner,,checkout;billing
-ana@example.com,Ana Ruiz,auditor,,`
+export const IMPORT_EXAMPLE = `email,name,role,teams,products,expires
+jo@example.com,Jo Smith,member,payments,,
+sam@example.com,Sam Lee,guest,,checkout;billing,2027-03-31
+ana@example.com,Ana Ruiz,auditor,,,`

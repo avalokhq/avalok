@@ -31,7 +31,7 @@ export default function ServicePage() {
   if (svc.error instanceof ApiError && svc.error.status === 403) return <ForbiddenPage reason="source" />
 
   const s = svc.data
-  const readable = sources.items.filter(x => roleAtLeast(x.access, 'viewer'))
+  const readable = sources.items.filter(x => roleAtLeast(x.access, 'read'))
   const firstBrowsable = readable.find(x => isBrowsable(x.kind))
 
   return (

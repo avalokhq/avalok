@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/avalokhq/avalok/internal/authz"
 	"github.com/avalokhq/avalok/internal/model"
 )
 
@@ -318,3 +319,35 @@ func (s *Store) attachStats(ctx context.Context, ps []*model.Product, vis Visibi
 	return rows.Err()
 }
 
+
+// CountProducts sets ProductCount on each source: how many products' rules include it.
+func (s *Store) CountProducts(ctx context.Context, sources []model.Source) error {
+	if len(sources) == 0 {
+		return nil
+	}
+	infos, err := s.ProductInfos(ctx)
+	if err != nil {
+		return err
+	}
+	ids := make([]string, len(infos))
+	for i, p := range infos {
+		ids[i] = p.ID
+	}
+	sels, err := s.ProductSelectors(ctx, ids)
+	if err != nil {
+		return err
+	}
+	for i := range sources {
+		n := 0
+		for _, id := range ids {
+			for _, sel := range sels[id] {
+				if authz.Match(sel, sources[i].EffectiveLabels) {
+					n++
+					break
+				}
+			}
+		}
+		sources[i].ProductCount = n
+	}
+	return nil
+}

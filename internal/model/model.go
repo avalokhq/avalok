@@ -174,8 +174,10 @@ type Source struct {
 	// Computed by the store on write; access policies match against these.
 	EffectiveLabels Labels `json:"effective_labels"`
 	// Access is the calling user's role on this source, filled in by the API for UI affordances.
-	Access Role   `json:"access,omitempty"`
-	Origin Origin `json:"origin"`
+	Access Role `json:"access,omitempty"`
+	// ProductCount (Catalog viewers only): how many products include this source.
+	ProductCount int    `json:"product_count,omitempty"`
+	Origin       Origin `json:"origin"`
 	// DiscoveryKey is a stable identity for discovered sources (e.g. cluster/ns/kind/name) so
 	// re-discovery updates the existing row instead of creating duplicates.
 	DiscoveryKey string    `json:"discovery_key,omitempty"`
@@ -271,6 +273,9 @@ type User struct {
 
 	// SSOProviders lists the providers the user can sign in with (ids).
 	SSOProviders []string `json:"sso_providers"`
+
+	// NoAccess (computed for lists): a member or guest that no access grant gives any product.
+	NoAccess bool `json:"no_access,omitempty"`
 
 	// Identities and IdentityClaims are filled in on single-user reads.
 	Identities     []UserIdentity  `json:"identities,omitempty"`

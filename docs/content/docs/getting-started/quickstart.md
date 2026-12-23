@@ -128,6 +128,6 @@ For an object-storage source, you can also open **Files** to browse the bucket, 
 
 - Learn the vocabulary: [Concepts]({{< relref "/docs/getting-started/concepts" >}}).
 - Let your colleagues sign in with SSO: [Authentication]({{< relref "/docs/authentication/overview" >}}).
-- Decide who can see which logs: [Teams, policies and selectors]({{< relref "/docs/access-control/teams-and-policies" >}}).
+- Decide who can see which logs: group sources into [Products]({{< relref "/docs/using/products" >}}), then give teams access with [Teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
 - Install the agent on a VM: [VM agent]({{< relref "/docs/sources/vm-agent" >}}).
 - Move to production on Kubernetes: [Install on Kubernetes]({{< relref "/docs/install/kubernetes" >}}).

@@ -17,7 +17,7 @@ import { api, errorMessage } from '../../lib/api'
 import type { InfiniteListResult } from '../../lib/query'
 import { roleAtLeast, useCapabilities } from '../../lib/session'
 import { isBrowsable, sourceKindName } from '../../lib/providers'
-import { ROLE_TONE, ROLE_HELP } from '../../lib/roles'
+import { ROLE_HELP, ROLE_LABEL, ROLE_TONE } from '../../lib/roles'
 import { formatRelative } from '../../lib/format'
 import type { Service, Source } from '../../lib/types'
 
@@ -75,7 +75,7 @@ export default function SourcesTab({ owner, list, emptyDescription, showService 
         icon={<Layers />}
         title="No log sources yet"
         description={emptyDescription ?? `${owner.display_name || owner.name} doesn't have any sources you can see. Sources come from connections and agents, or can be added by hand.`}
-        action={caps.canCreateSources ? <ButtonLink to="/fleet?tab=sources">Add a source</ButtonLink> : undefined}
+        action={caps.canManageCatalog ? <ButtonLink to="/fleet?tab=sources">Add a source</ButtonLink> : undefined}
       />
     )
   }
@@ -105,7 +105,7 @@ export default function SourcesTab({ owner, list, emptyDescription, showService 
 
       <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-sm">
         {list.items.map(src => {
-          const canRead = roleAtLeast(src.access, 'viewer')
+          const canRead = roleAtLeast(src.access, 'read')
           const browsable = isBrowsable(src.kind)
           return (
             <li key={src.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3">
@@ -118,7 +118,12 @@ export default function SourcesTab({ owner, list, emptyDescription, showService 
                   <span className="truncate text-sm font-medium text-fg">{src.name}</span>
                   {src.access && (
                     <Tooltip content={ROLE_HELP[src.access]}>
-                      <Badge tone={ROLE_TONE[src.access]} size="sm">{src.access}</Badge>
+                      <Badge tone={ROLE_TONE[src.access]} size="sm">{ROLE_LABEL[src.access]}</Badge>
+                    </Tooltip>
+                  )}
+                  {(src.product_count ?? 0) > 1 && (
+                    <Tooltip content="Anyone with access to one of these products can read this whole source.">
+                      <Badge tone="info" size="sm">in {src.product_count} products</Badge>
                     </Tooltip>
                   )}
                 </div>

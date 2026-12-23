@@ -25,7 +25,7 @@ import { api, ApiError } from '../lib/api'
 import { useQuery } from '../lib/query'
 import { isBrowsable, sourceKindName } from '../lib/providers'
 import { roleAtLeast } from '../lib/session'
-import { ROLE_TONE } from '../lib/roles'
+import { ROLE_LABEL, ROLE_TONE } from '../lib/roles'
 import { parentOf } from '../lib/filePaging'
 import { formatRelative } from '../lib/format'
 import { forgetRecent, rememberFiles, useRecentFiles, type RecentFiles } from '../lib/recentViews'
@@ -166,8 +166,8 @@ function SourceFiles({ sourceId }: { sourceId: string }) {
     )
   }
 
-  const canSearch = roleAtLeast(s.access, 'operator')
-  const canDownload = canSearch
+  const canSearch = roleAtLeast(s.access, 'read')
+  const canDownload = roleAtLeast(s.access, 'full')
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -185,7 +185,7 @@ function SourceFiles({ sourceId }: { sourceId: string }) {
           <span className="truncate">{s.name}</span>
         </h1>
         <span className="text-xs text-fg-muted">{sourceKindName(s.kind)}</span>
-        {s.access && <Badge size="sm" tone={ROLE_TONE[s.access]} title="Your role on this source">{s.access}</Badge>}
+        {s.access && <Badge size="sm" tone={ROLE_TONE[s.access]} title="Your access to this source">{ROLE_LABEL[s.access]}</Badge>}
         {s.service_id && (
           <Link to={`/services/${encodeURIComponent(s.service_id)}`} className="text-xs text-accent hover:underline">View service</Link>
         )}
@@ -233,8 +233,8 @@ function SourceFiles({ sourceId }: { sourceId: string }) {
             />
           )}
           {panel === 'search' && !canSearch && (
-            <Alert tone="info" className="m-3" title="Search needs the operator role">
-              Your role on this source is {s.access ?? 'viewer'}. You can still open files and page through them.
+            <Alert tone="info" className="m-3" title="You can't search this source">
+              You can still open files and page through them.
             </Alert>
           )}
         </aside>

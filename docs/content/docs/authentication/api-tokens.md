@@ -18,7 +18,7 @@ An API token lets a script call the Avalok API as you, without a browser. Tokens
 
 ## How tokens behave
 
-- A token acts **as you**, with exactly your permissions at the moment of each request. If you lose access to a team, the token loses it too. If your account is disabled, the token stops working.
+- A token acts **as you**, with exactly your permissions at the moment of each request. If you lose access to a product, the token loses it too. If your account is disabled or expires, the token stops working.
 - A token has a **name** (to remember what it's for) and an **expiry** in days.
 - The token value is shown **once**, when you create it. Avalok stores only a hash, so nobody can show it again.
 - Every action done with a token appears in the [audit log]({{< relref "/docs/using/audit" >}}) under your name, like any other action.

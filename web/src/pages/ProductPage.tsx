@@ -1,5 +1,5 @@
 import { Link, useParams } from 'react-router-dom'
-import { Package, FolderOpen, Info, Layers, ListTree, Radio } from 'lucide-react'
+import { Package, FolderOpen, Info, KeyRound, Layers, ListTree, Radio } from 'lucide-react'
 import Page from '../components/Layout/Page'
 import PageHeader from '../components/ui/PageHeader'
 import Tabs from '../components/ui/Tabs'
@@ -10,22 +10,24 @@ import { ErrorAlert } from '../components/forms/QueryState'
 import SourcesTab from '../components/service/SourcesTab'
 import RulesPanel from '../components/products/RulesPanel'
 import AboutPanel from '../components/products/AboutPanel'
+import AccessPanel from '../components/products/AccessPanel'
 import { HealthSummary } from '../components/products/ProductCard'
 import NotFoundPage from './NotFoundPage'
 import { api, ApiError } from '../lib/api'
 import { invalidate, setQueryData, useInfiniteList, useQuery } from '../lib/query'
 import { useTabParam } from '../lib/useTabParam'
 import { isBrowsable } from '../lib/providers'
-import { roleAtLeast } from '../lib/session'
+import { roleAtLeast, useCapabilities } from '../lib/session'
 import { plural } from '../lib/format'
 import { productTitle, ruleInput } from '../lib/products'
 import type { Product, ProductInput, ProductRule } from '../lib/types'
 
-const TABS = ['sources', 'contents', 'about'] as const
+const TABS = ['sources', 'contents', 'access', 'about'] as const
 
 /** One product: its sources from everywhere, what's in it (rules), and its details. */
 export default function ProductPage() {
   const { id = '' } = useParams()
+  const caps = useCapabilities()
   const [tab, setTab] = useTabParam(TABS)
   const product = useQuery(['product', id], () => api.getProduct(id))
   const sources = useInfiniteList(['sources', { product: id }], cursor => api.listSources({ product: id, sort: 'service', limit: 200, cursor }))
@@ -33,7 +35,8 @@ export default function ProductPage() {
   if (product.error instanceof ApiError && product.error.status === 404) return <NotFoundPage />
 
   const p = product.data
-  const readable = sources.items.filter(x => roleAtLeast(x.access, 'viewer'))
+  const showAccess = !!p && (p.can_manage_access || caps.can('access.read'))
+  const readable = sources.items.filter(x => roleAtLeast(x.access, 'read'))
   const firstBrowsable = readable.find(x => isBrowsable(x.kind))
 
   async function save(body: ProductInput) {
@@ -100,6 +103,7 @@ export default function ProductPage() {
           tabs={[
             { id: 'sources', label: 'Sources', icon: Layers, count: sources.loading ? undefined : sources.total },
             { id: 'contents', label: "What's in it", icon: ListTree, count: p.rules.length },
+            ...(showAccess ? [{ id: 'access', label: 'Access', icon: KeyRound }] : []),
             { id: 'about', label: 'About', icon: Info },
           ]}
         />
@@ -115,6 +119,7 @@ export default function ProductPage() {
         />
       )}
       {p && tab === 'contents' && <RulesPanel product={p} saveRules={saveRules} />}
+      {p && tab === 'access' && showAccess && <AccessPanel product={p} canManage={p.can_manage_access} />}
       {p && tab === 'about' && <AboutPanel product={p} save={save} />}
     </Page>
   )

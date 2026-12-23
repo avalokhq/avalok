@@ -56,7 +56,7 @@ sequenceDiagram
    | Field | What it is | Example |
    |---|---|---|
    | **Name** | What the token is for. | `prod web servers` |
-   | **Labels** | Labels every agent enrolled with this token gets. Use them in [policies]({{< relref "/docs/access-control/teams-and-policies" >}}). | `env=prod`, `team=web` |
+   | **Labels** | Labels every agent enrolled with this token gets. Product label rules can select on them (see [Products]({{< relref "/docs/using/products" >}})). | `env=prod`, `team=web` |
    | **Max uses** | How many agents may enroll with it. `0` = unlimited (for fleet rollouts). | `1`, `0` |
    | **Expires after** | After this date the token stops working. Agents already enrolled keep working. | 7 days |
 
@@ -293,7 +293,7 @@ Every source on an agent carries:
 - the agent's labels (from the token, `--labels`, and `labels:` in the config),
 - its own labels.
 
-Facts (cloud, region, instance ID, `tag:Team`, ...) are shown on the agent page and are useful when searching the fleet. To use a cloud tag in access policies, put the value in the agent's labels too, for example `--labels team=$(...)` in your rollout script.
+Facts (cloud, region, instance ID, `tag:Team`, ...) are shown on the agent page and are useful when searching the fleet. To use a cloud tag in a product label rule, put the value in the agent's labels too, for example `--labels team=$(...)` in your rollout script.
 
 ## EC2 at scale with SSM Run Command
 

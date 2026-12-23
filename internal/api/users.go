@@ -33,6 +33,9 @@ func (s *Server) listUsers(w http.ResponseWriter, r *http.Request, _ *reqCtx) er
 	if err != nil {
 		return err
 	}
+	if err := s.Store.MarkNoAccess(r.Context(), page.Items); err != nil {
+		return err
+	}
 	return ok(w, page)
 }
 

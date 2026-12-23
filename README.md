@@ -22,7 +22,7 @@
 
 ---
 
-Avalok gives your whole engineering team **live tail** and **log-file reading** for Kubernetes workloads, VMs and cloud storage, from one web UI. People sign in with SSO and see only the services their team may see. Avalok holds the cluster and cloud credentials, so nobody else needs them. It doesn't copy or store your logs: it reads them where they are.
+Avalok gives your whole engineering team **live tail** and **log-file reading** for Kubernetes workloads, VMs and cloud storage, from one web UI. People sign in with SSO and see only the products they've been given access to. Avalok holds the cluster and cloud credentials, so nobody else needs them. It doesn't copy or store your logs: it reads them where they are.
 
 ## Features
 
@@ -30,9 +30,10 @@ Avalok gives your whole engineering team **live tail** and **log-file reading** 
 - **VM logs** via a small outbound-only agent: journald, files, Docker, containerd, Windows Event Log and IIS. Agentless SSH and WinRM also work.
 - **Log files** in Amazon S3, Azure Blob Storage, Azure Files and Google Cloud Storage: browse, page through, search and download, with live follow of the newest object.
 - **Catalog** of services with labels, health and auto-discovery (`avalok.io/enabled: "true"` on a workload).
-- **Products**: put everything a product runs on in one place, from namespaces in any cluster to servers, storage and Windows hosts. A shared piece, like an auth gateway, can be in several products, and teams can be given access by product.
-- **SSO** with OIDC and SAML (Entra ID, Okta, Google, Keycloak, ADFS), **teams mapped from IdP groups**, and label-based policies with viewer, operator and editor roles.
-- **Local users** with invite links, CSV import and authenticator-app two-factor, next to SSO on the same account, plus built-in **Admin, Auditor, Product Owner and Observer** roles.
+- **Products**: put everything a product runs on in one place, from namespaces in any cluster to servers, storage and Windows hosts. A shared piece, like an auth gateway, can be in several products.
+- **Access by product**: access grants give teams and people **owner** or **viewer** on every product that matches your own product labels, optionally until a date. Owners give viewer access on their own products.
+- **SSO** with OIDC and SAML (Entra ID, Okta, Google, Keycloak, ADFS), with **teams mapped from IdP groups**.
+- **Local users** with invite links, CSV import and authenticator-app two-factor, next to SSO on the same account. Account types **Admin, Auditor, Member and Guest**; Guests are time-limited accounts for outsiders, without downloads.
 - **Audit log** of who tailed, read or downloaded what.
 - **Remote clusters** with the cluster agent: no inbound access, no kubeconfig to share.
 - **Workload identity** for EKS, AKS and GKE: no long-lived cloud keys.
@@ -63,39 +64,40 @@ flowchart LR
   SVC --> PRD
   SRC -. "or directly: a namespace,<br/>a host, a bucket" .-> PRD
   subgraph L5["5 · People and access"]
-    T["Teams<br/>IdP groups or direct members,<br/>policies by labels or product"]
-    R["Built-in roles<br/>Admin · Auditor ·<br/>Product Owner · Observer"]
+    T["Teams<br/>IdP groups or direct members"]
+    G["Access grants<br/>owner / viewer on products<br/>by product labels"]
   end
-  T -. "viewer / operator / editor" .-> SRC
-  T -. "viewer / operator / editor" .-> PRD
-  R -. "caps what teams grant" .-> T
+  T --> G
+  G -. "owner / viewer" .-> PRD
 ```
 
 | Layer | What it is | Example | Who manages it |
 |---|---|---|---|
 | **1. Fleet** | **Where logs live**, and how to reach them: a **connection** holds the credentials for a cluster, a cloud account or a group of hosts, and an **agent** runs on a VM or in a remote cluster and connects out to Avalok. Nobody else needs these credentials. | `eks-prod` (Kubernetes), `app-logs` (S3), agent `web-01` | **Admins only** (**Fleet**) |
-| **2. Sources** | **One thing you can tail or read**, on one connection or agent. Discovered automatically (Kubernetes workloads annotated `avalok.io/enabled: "true"`, agent config) or added by hand. | Deployment `payments-api` in `payments-prod`; `s3://app-logs/payments/` | Admins, and Product Owners with an editor policy on them |
-| **3. Services** | **One application**, whatever it runs on. A service groups its sources from anywhere: prod on EKS, staging on AKS, archives in S3. The **Catalog** lists services, so people find logs by app name. | `payments-api` | Admins, and Product Owners with an editor policy on them |
-| **4. Products** | **Everything one product runs on**, filled by rules: whole namespaces, clusters, hosts or storage, services, or single sources. New workloads join automatically, and a shared piece (such as an auth gateway) can be in several products. | `Online shop` = `checkout-*` namespaces + `payments-api` + the IIS front end | Admins create them and pick owners; **Product Owners** fill them and choose their viewers |
-| **5. People and access** | **Who sees what.** Access is denied by default. **Teams** (from IdP groups, or people added by hand) have **policies** that grant **viewer**, **operator** or **editor** on sources by labels (`team=payments`, `env=prod`) or on a whole product. Products can also name owners and viewers directly. | Team `Payments` gets operator on `team=payments` | Admins (**Admin → Teams & access**) |
+| **2. Sources** | **One thing you can tail or read**, on one connection or agent. Discovered automatically (Kubernetes workloads annotated `avalok.io/enabled: "true"`, agent config) or added by hand. | Deployment `payments-api` in `payments-prod`; `s3://app-logs/payments/` | **Admins only** |
+| **3. Services** | **One application**, whatever it runs on. A service groups its sources from anywhere: prod on EKS, staging on AKS, archives in S3. The **Catalog** (admins and auditors) lists services, so they find logs by app name. | `payments-api` | **Admins only** |
+| **4. Products** | **Everything one product runs on**, filled by rules: whole namespaces, clusters, hosts or storage, services, or single sources. New workloads join automatically, and a shared piece (such as an auth gateway) can be in several products. Products carry free-form labels that you choose. | `Online shop` = `checkout-*` namespaces + `payments-api` + the IIS front end, labelled `project=shop` | **Admins only** |
+| **5. People and access** | **Who sees what.** Access is denied by default. **Teams** group people (from IdP groups, or added by hand). **Access grants** give teams and people **owner** or **viewer** on products: by product labels, picked products, or all products. Owners give viewer access on the products they own. | Team `Shop devs` is viewer of every product labelled `project=shop` | Admins (**Admin → Teams**, **Admin → Access**); owners for viewer access on their products |
 
-Every person also has one **built-in role**, which decides what they can do in Avalok and the most a team can grant them:
+Every person also has one **account type**, which decides what they can do in Avalok itself:
 
-| Built-in role | Can do | Most a team can grant |
-|---|---|---|
-| **Admin** | Everything: all logs, the fleet, users, teams, sign-in, settings. | — |
-| **Auditor** | Reads every log and the audit log. Sees users, teams and settings read-only. | operator |
-| **Product Owner** | Works with the logs of the products they own, edits those products and chooses who can view them. | editor |
-| **Observer** | Views only the logs assigned to them, through a team or a product. The default for new users. | viewer |
+| Account type | Can do |
+|---|---|
+| **Admin** | Everything: every product, the Fleet, the Catalog, users, teams, access grants, sign-in, settings. |
+| **Auditor** | Reads every product's logs, the Fleet, the Catalog, the audit log and the Admin area, without changing anything. |
+| **Member** | Only what access grants give them, as owner or viewer of products. The default. |
+| **Guest** | Only what access grants give them, as viewer, with no downloads. Created by admins, with a required expiry date. |
+
+On a product, **viewers** tail, read, search and download its logs (Guests can't download), and **owners** can also give other people and teams viewer access. Access to a product gives every source in it.
 
 **In practice**, a typical setup takes four steps:
 
 1. An admin connects the fleet: a cluster, a bucket, an agent on a VM.
 2. Sources show up, and are grouped into services in the Catalog.
-3. An admin creates a product, `Online shop`, and makes the shop's tech lead its Product Owner. The lead adds the shop's namespaces and hosts, then adds the support engineers as viewers.
-4. A team, `Payments`, mapped from the IdP group `grp-payments`, gets operator on `team=payments` everywhere.
+3. An admin creates a product, `Online shop`, adds the shop's namespaces and hosts, and labels it `project=shop` (the label is your own choice; Avalok gives it no meaning).
+4. An admin gives the team `Shop leads`, mapped from an IdP group, **owner** on products labelled `project=shop`. A lead then gives the support engineers **viewer** access from the product's **Access** tab.
 
-Each person then sees exactly their slice, and nobody holds a kubeconfig or a cloud key. See [Concepts](https://avalokhq.github.io/avalok/docs/getting-started/concepts/) and [Roles](https://avalokhq.github.io/avalok/docs/access-control/roles/) for the details.
+Each person then sees exactly their slice, and nobody holds a kubeconfig or a cloud key. See [Concepts](https://avalokhq.github.io/avalok/docs/getting-started/concepts/), [Account types and levels](https://avalokhq.github.io/avalok/docs/access-control/roles/) and [Teams and access grants](https://avalokhq.github.io/avalok/docs/access-control/teams-and-access/) for the details.
 
 ## Install
 
@@ -133,7 +135,7 @@ flowchart LR
 
 - Avalok opens **one upstream connection per source**, no matter how many people watch it, and fans the lines out to every viewer.
 - **Agents** connect out to Avalok over HTTPS/WebSocket with a per-agent secret from a one-time enrollment token. They never accept inbound connections, and a local allow-list limits what they can read.
-- **Access** is denied by default. Teams get roles on sources by labels such as `env=prod` and `team=payments`, and access is re-checked on open streams every 30 seconds.
+- **Access** is denied by default. Access grants give teams and people a level on products, matched by product labels you define, and access is re-checked on open streams every 30 seconds.
 - Credentials are encrypted with a key you hold. PostgreSQL stores configuration, never log lines.
 
 ## Documentation
@@ -145,7 +147,7 @@ flowchart LR
 | [Getting started](https://avalokhq.github.io/avalok/docs/getting-started/) | Concepts and a 10-minute quickstart. |
 | [Install](https://avalokhq.github.io/avalok/docs/install/) | Kubernetes, EKS, AKS, Docker, Podman, external PostgreSQL, upgrading. |
 | [Sources](https://avalokhq.github.io/avalok/docs/sources/) | Kubernetes, S3, Azure, GCS, VM agent, SSH, WinRM. |
-| [Authentication](https://avalokhq.github.io/avalok/docs/authentication/) and [access control](https://avalokhq.github.io/avalok/docs/access-control/) | SSO, local users, two-factor, roles, groups, teams and policies. |
+| [Authentication](https://avalokhq.github.io/avalok/docs/authentication/) and [access control](https://avalokhq.github.io/avalok/docs/access-control/) | SSO, local users, two-factor, account types, groups, teams and access grants. |
 | [Operations](https://avalokhq.github.io/avalok/docs/operations/) | Sizing, monitoring, backups, security, high availability. |
 | [Troubleshooting](https://avalokhq.github.io/avalok/docs/troubleshooting/) | Symptom-based fixes. |
 | [API](https://avalokhq.github.io/avalok/docs/api/) | REST and live tail WebSocket. |

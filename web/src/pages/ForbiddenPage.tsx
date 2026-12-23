@@ -5,24 +5,28 @@ import ButtonLink from '../components/ui/ButtonLink'
 import { useSession } from '../lib/session'
 import CopyButton from '../components/ui/CopyButton'
 
-type Reason = 'no-team' | 'admin' | 'fleet' | 'source'
+type Reason = 'no-access' | 'admin' | 'fleet' | 'catalog' | 'source'
 
 const COPY: Record<Reason, { title: string; body: string }> = {
-  'no-team': {
-    title: "You're signed in, but you don't have access to anything yet",
-    body: 'Access in Avalok comes from teams. An Avalok admin needs to map one of your identity-provider groups to a team, or add you to a team directly.',
+  'no-access': {
+    title: "You don't have access to any products yet",
+    body: 'Ask your administrator. They can give you access directly or through a team, for example by mapping one of your identity-provider groups to a team.',
   },
   admin: {
     title: 'This area is for Avalok admins',
     body: 'Administration (users, teams, single sign-on, audit log and settings) is only available to admins. Ask an existing admin if you need something changed.',
   },
   fleet: {
-    title: "You can't manage connections or agents",
-    body: 'Fleet management needs the admin role or a team role that can create sources. Ask an Avalok admin to grant your team the editor role.',
+    title: 'The Fleet is for administrators',
+    body: 'Connections, agents and sources are managed by administrators. Auditors can look at them read-only.',
+  },
+  catalog: {
+    title: 'The Catalog is for administrators',
+    body: 'Your logs are organised in products. Open Products to see the ones you have access to.',
   },
   source: {
     title: "You don't have access to this",
-    body: "It exists, but none of your teams' policies match it. Ask an Avalok admin to extend a policy, or to add you to the team that owns it.",
+    body: "It exists, but it isn't in any product you have access to. Ask the product's owner or an administrator for access.",
   },
 }
 
@@ -52,15 +56,15 @@ export default function ForbiddenPage({ reason = 'source' }: { reason?: Reason }
                 <dt className="text-fg-muted">Your groups</dt>
                 <dd className="font-mono text-fg">{groups.length ? groups.join(', ') : 'none reported by your identity provider'}</dd>
                 <dt className="text-fg-muted">Your teams</dt>
-                <dd className="text-fg">{me.teams.length ? me.teams.map(t => `${t.name} (${t.role})`).join(', ') : 'none'}</dd>
+                <dd className="text-fg">{me.teams.length ? me.teams.map(t => t.name).join(', ') : 'none'}</dd>
               </dl>
             </div>
           </div>
         }
         action={
-          reason === 'no-team'
+          reason === 'no-access'
             ? <ButtonLink to="/profile">View your profile</ButtonLink>
-            : <ButtonLink to="/">Back to catalog</ButtonLink>
+            : <ButtonLink to="/products">Back to products</ButtonLink>
         }
       />
     </Page>

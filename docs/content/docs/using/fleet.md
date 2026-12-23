@@ -7,7 +7,7 @@ icon: "lan"
 
 # Fleet
 
-**Fleet** is where admins (and, for sources, editors) manage where logs come from. It has three tabs.
+**Fleet** is where admins manage where logs come from. Auditors see it read-only; Members and Guests don't see it. It has three tabs.
 
 ## Connections
 
@@ -48,8 +48,8 @@ Every source in Avalok, with filters by kind, connection, agent, service, label 
 - move sources to another service,
 - delete sources.
 
-Editors see the sources their policies cover, and can change those within the same limits. Discovered Kubernetes sources only allow changes to labels and service.
+Discovered Kubernetes sources only allow changes to labels and service.
 
 ## Export the catalog
 
-Admins can export the catalog (connections without their secrets, services, sources and teams) as YAML with `GET /api/v1/export`, for example to review changes in git.
+Admins can export the catalog (connections without their secrets, services, sources and teams; products and access grants aren't included) as YAML with `GET /api/v1/export`, for example to review changes in git.

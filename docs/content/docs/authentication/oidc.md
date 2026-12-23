@@ -66,7 +66,7 @@ auth:
 ```
 
 {{% alert context="warning" %}}
-**Without groups, nobody sees anything.** Access in Avalok is granted to *teams*, and teams are matched by IdP *group*. If the IdP doesn't send a groups claim, users can sign in but match no team. Check the claim with the **Test** button or by decoding an ID token at a JWT debugger you trust.
+**Without groups, nobody sees anything.** Access in Avalok is usually granted to *teams* through access grants, and teams are matched by IdP *group*. If the IdP doesn't send a groups claim, users can sign in but match no team. Check the claim with the **Test** button or by decoding an ID token at a JWT debugger you trust.
 {{% /alert %}}
 
 ## Generic steps (any OIDC provider)
@@ -203,7 +203,7 @@ Okta sends group **names** (for example `avalok-payments`), so use names in team
 | Scopes | `openid profile email` |
 | Email claim | `email` |
 
-Then give people access by adding their email addresses as **members** of teams. See [Teams and policies]({{< relref "/docs/access-control/teams-and-policies" >}}).
+Google sends no groups, so add people as **direct members** of teams, or name them in access grants. See [Teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
 
 ---
 

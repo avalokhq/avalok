@@ -25,7 +25,8 @@ export type SourceKind =
   | 'iis'
   | 'eventlog'
 
-export type Role = 'viewer' | 'operator' | 'editor' | 'admin'
+/** What someone may do on a source: read (tail, read, search; guests), full (+ download), admin. */
+export type Role = 'read' | 'full' | 'admin'
 
 export interface Page<T> {
   items: T[]
@@ -102,21 +103,19 @@ export interface Product {
   name: string
   display_name?: string
   description?: string
+  /** Set by admins and matched by access grants. Avalok gives labels no meaning. */
   labels: Labels
-  owner_teams: string[]
-  /** Product Owners assigned directly. */
-  owner_users?: string[]
-  /** People (usually Observers) who may view the product's logs. */
-  viewer_users?: string[]
-  /** owner_users and viewer_users resolved for display. */
-  people?: UserRef[]
   rules: ProductRule[]
   created_by?: string
   created_at: string
   updated_at: string
   stats?: ProductStats
-  /** You're an administrator or one of the product's owners. */
+  /** Your level on the product (absent for admins and auditors, who see every product). */
+  access?: AccessLevel
+  /** You may change the product itself (admins only). */
   can_edit: boolean
+  /** You may manage who can view it (admins and the product's owners). */
+  can_manage_access: boolean
 }
 
 export interface ProductInput {
@@ -124,9 +123,6 @@ export interface ProductInput {
   display_name?: string
   description?: string
   labels?: Labels
-  owner_teams?: string[]
-  owner_users?: string[]
-  viewer_users?: string[]
   rules?: ProductRule[]
 }
 
@@ -140,6 +136,8 @@ export interface Source {
   config: Record<string, unknown>
   labels: Labels
   effective_labels: Labels
+  /** Catalog viewers only: how many products include this source. */
+  product_count?: number
   access?: Role
   origin: Origin
   discovery_key?: string
@@ -187,8 +185,14 @@ export interface EnrollmentTokenCreated {
 
 export type IdentityProviderKind = 'oidc' | 'saml' | 'local'
 
-/** Built-in global role: what a user may do outside of sources, and the cap on source access. */
-export type GlobalRole = 'admin' | 'auditor' | 'product_owner' | 'observer'
+/**
+ * Account type: platform-wide rights only. What someone can do on a product (owner or viewer)
+ * comes from access grants.
+ */
+export type GlobalRole = 'admin' | 'auditor' | 'member' | 'guest'
+
+/** Level on a product. */
+export type AccessLevel = 'owner' | 'viewer'
 
 export interface User {
   id: string
@@ -203,6 +207,10 @@ export interface User {
   role_from_idp: boolean
   is_admin: boolean
   disabled: boolean
+  /** The account is disabled once this passes (required for guests). */
+  expires_at?: string
+  /** In lists: a member or guest that no access grant gives any product. */
+  no_access?: boolean
   created_by?: string
   created_at: string
   last_login_at?: string
@@ -258,7 +266,8 @@ export interface UserRef {
 export interface UserDetail extends User {
   invite_expires_at?: string
   team_ids: string[]
-  products: { id: string; name: string; owner: boolean }[]
+  /** Products the user can access through grants (empty for admins and auditors). */
+  products: { id: string; name: string; level: AccessLevel; owner: boolean }[]
   mfa_required: boolean
 }
 
@@ -272,9 +281,9 @@ export interface RoleInfo {
 }
 
 export type Permission =
-  | 'users.read' | 'users.manage' | 'users.lookup' | 'teams.read' | 'teams.manage' | 'sso.read' | 'sso.manage'
-  | 'audit.read' | 'settings.read' | 'settings.write' | 'diagnostics.read' | 'products.admin' | 'products.own'
-  | 'fleet.manage' | 'system'
+  | 'users.read' | 'users.manage' | 'users.lookup' | 'teams.read' | 'teams.manage' | 'teams.lookup'
+  | 'access.read' | 'access.manage' | 'sso.read' | 'sso.manage' | 'audit.read' | 'settings.read' | 'settings.write'
+  | 'diagnostics.read' | 'products.admin' | 'catalog.read' | 'catalog.manage' | 'fleet.read' | 'fleet.manage' | 'system'
 
 export interface NewUserInput {
   email: string
@@ -285,6 +294,8 @@ export interface NewUserInput {
   teams?: string[]
   products?: string[]
   mode: 'invite' | 'password'
+  /** Required for guests. */
+  expires_at?: string
 }
 
 /** One-time result of creating a user, re-inviting or resetting a password. */
@@ -379,26 +390,12 @@ export interface Selector {
   match_expressions?: Requirement[]
 }
 
-export interface Policy {
-  id: string
-  team_id: string
-  role: Exclude<Role, 'admin'>
-  /** Ignored (empty) when product_id is set. */
-  selector: Selector
-  /** Grants the role on every source of this product instead of a label selector. */
-  product_id?: string
-  /** Read-only, for display. */
-  product_name?: string
-  description?: string
-}
-
 export interface Team {
   id: string
   name: string
   description?: string
   idp_groups: string[]
   members?: string[]
-  policies: Policy[]
   created_at: string
   updated_at: string
 }
@@ -434,15 +431,23 @@ export interface AuditEvent {
 export interface Permissions {
   admin: boolean
   role: GlobalRole
+  /** Account type permissions, plus users.lookup and teams.lookup for product owners. */
   perms: Permission[]
-  can_create_services: boolean
-  can_create_sources: boolean
+  /** False for someone with nothing granted yet: they see an empty page. */
+  has_access: boolean
+  /** Owns at least one product (manages viewer access to it). */
+  owns_products: boolean
+  can_download: boolean
+  can_view_fleet: boolean
+  can_manage_fleet: boolean
+  can_view_catalog: boolean
+  can_manage_catalog: boolean
   max_role?: Role | ''
 }
 
 export interface Me {
   user: User
-  teams: { id: string; name: string; role: Role }[]
+  teams: { id: string; name: string }[]
   permissions: Permissions
   /** Signed in with a temporary password that must be replaced. */
   must_change_password?: boolean
@@ -598,11 +603,78 @@ export interface Diagnostics {
 }
 
 export interface UserAccess {
-  teams: { id: string; name: string; role?: Role }[]
-  /** Effective grants. team_id is empty for direct product assignments and the auditor role. */
-  policies: (Omit<Policy, 'id'> & { team_name?: string })[]
+  admin: boolean
+  role: GlobalRole
+  /** Admins and auditors cover every product without grants. */
+  all_products: boolean
+  has_access: boolean
+  teams: TeamRef[]
+  products: {
+    id: string
+    name: string
+    level: AccessLevel
+    /** The grants behind it: direct, or through these teams. */
+    via: { grant_id: string; level: AccessLevel; teams: TeamRef[]; direct: boolean }[] | null
+  }[]
   source_count: number
   sample: Source[]
+}
+
+export interface TeamRef {
+  id: string
+  name: string
+}
+
+export type GrantScope = 'selector' | 'products' | 'all'
+
+/** Gives teams and people a level on the products it matches. */
+export interface AccessGrant {
+  id: string
+  level: AccessLevel
+  scope: GrantScope
+  /** scope = selector: matched literally against product labels. */
+  selector?: Selector
+  product_ids: string[]
+  team_ids: string[]
+  user_ids: string[]
+  expires_at?: string
+  /** Created by this owner: only ever covers products they own, as viewer. */
+  bounded_by?: string
+  note?: string
+  created_by?: string
+  created_at: string
+  updated_at: string
+}
+
+/** A grant with what it resolves to, from GET /access-grants. */
+export interface AccessGrantView extends AccessGrant {
+  products: { id: string; name: string }[]
+  teams: TeamRef[]
+  users: UserRef[]
+  can_change: boolean
+}
+
+export interface AccessGrantInput {
+  level: AccessLevel
+  scope: GrantScope
+  selector?: Selector
+  product_ids?: string[]
+  team_ids: string[]
+  user_ids: string[]
+  expires_at?: string | null
+  note?: string
+}
+
+/** GET /products/{id}/access. */
+export interface ProductAccessEntry {
+  grant_id: string
+  level: AccessLevel
+  /** False when the grant matches but its creator no longer owns the product. */
+  effective: boolean
+  grant: AccessGrant
+  teams: TeamRef[]
+  users: UserRef[]
+  can_change: boolean
 }
 
 export interface AccessPreview {

@@ -109,7 +109,7 @@ export default function SourceFinder({ mode, browsable, exclude = [], variant = 
 
   const active = !!(q || f.product || f.service || label.length || f.kind || f.health)
   const set = (patch: Partial<Filters>) => setF(cur => ({ ...cur, ...patch }))
-  const pickable = (s: Source) => roleAtLeast(s.access, 'viewer') && !exclude.includes(s.id)
+  const pickable = (s: Source) => roleAtLeast(s.access, 'read') && !exclude.includes(s.id)
 
   function toggle(items: Source[], on: boolean) {
     setSelected(cur => {
@@ -294,7 +294,7 @@ function Group({ name, items, mode, selected, exclude, pickable, onToggle, onPic
         {items.map(s => {
           const can = pickable(s)
           const already = exclude.includes(s.id)
-          const body = <SourceRow source={s} note={already ? 'already open' : !roleAtLeast(s.access, 'viewer') ? 'no access' : undefined} />
+          const body = <SourceRow source={s} note={already ? 'already open' : !roleAtLeast(s.access, 'read') ? 'no access' : undefined} />
           return (
             <li key={s.id} className={cn(!can && 'opacity-60')}>
               {mode === 'multi' ? (

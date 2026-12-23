@@ -132,7 +132,7 @@ export default function BulkImportModal({ onClose }: { onClose: () => void }) {
         <FormField
           label="People"
           htmlFor="bulk-csv"
-          help={<>Roles: admin, auditor, product owner, observer (default). Separate several teams or products with <code className="font-mono">;</code>. A header row is optional.</>}
+          help={<>Roles: admin, auditor, member (default), guest. Guests need an expires date (YYYY-MM-DD). Separate several teams or products with <code className="font-mono">;</code>; products are given as viewer. A header row is optional.</>}
         >
           <Textarea
             id="bulk-csv"

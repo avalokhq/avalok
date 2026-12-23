@@ -16,6 +16,8 @@ import RolePicker from './RolePicker'
 import OneTimeCredential from './OneTimeCredential'
 import { useAdminBlocked } from './useAdminBlocked'
 import { ProductChecklist, TeamChecklist } from './AssignmentPicker'
+import ExpiryField from './ExpiryField'
+import { defaultGuestExpiry } from '../../lib/expiry'
 
 type Mode = NewUserInput['mode']
 
@@ -25,10 +27,11 @@ export default function AddUserModal({ onClose }: { onClose: () => void }) {
   const adminBlocked = useAdminBlocked()
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
-  const [role, setRole] = useState<GlobalRole>('observer')
+  const [role, setRole] = useState<GlobalRole>('member')
   const [mode, setMode] = useState<Mode>('invite')
   const [teams, setTeams] = useState<string[]>([])
   const [products, setProducts] = useState<string[]>([])
+  const [expires, setExpires] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)
   const [result, setResult] = useState<Cred | null>(null)
@@ -40,7 +43,7 @@ export default function AddUserModal({ onClose }: { onClose: () => void }) {
     setPending(true)
     setError(null)
     try {
-      const res = await api.createUser({ email: email.trim(), name: name.trim(), role, mode, teams, products })
+      const res = await api.createUser({ email: email.trim(), name: name.trim(), role, mode, teams, products, expires_at: expires || undefined })
       invalidate('users', 'teams', 'products')
       toast.success(`${who} was added`)
       setResult(res)
@@ -75,11 +78,17 @@ export default function AddUserModal({ onClose }: { onClose: () => void }) {
     )
   }
 
-  const productsHelp = role === 'product_owner'
-    ? 'They own these products: operate their logs, edit them and choose viewers.'
-    : role === 'admin' || role === 'auditor'
-      ? 'Not needed: this role already sees every log.'
-      : 'They can view these products\' logs.'
+  const fullAccess = role === 'admin' || role === 'auditor'
+  const productsHelp = fullAccess
+    ? 'Not needed: this role already sees every product.'
+    : role === 'guest'
+      ? 'They can tail, read and search these products\' logs, without downloads.'
+      : 'They can view these products\' logs. Make someone an owner with an access grant (Admin → Access).'
+
+  function pickRole(r: GlobalRole) {
+    setRole(r)
+    if (r === 'guest' && !expires) setExpires(defaultGuestExpiry())
+  }
 
   return (
     <Modal
@@ -107,17 +116,27 @@ export default function AddUserModal({ onClose }: { onClose: () => void }) {
         </div>
 
         <FormField label="Role" error={fe.role}>
-          <RolePicker value={role} onChange={setRole} unavailable={adminBlocked ? { admin: adminBlocked } : undefined} />
+          <RolePicker value={role} onChange={pickRole} unavailable={adminBlocked ? { admin: adminBlocked } : undefined} />
         </FormField>
 
         <div className="grid gap-4 sm:grid-cols-2">
-          <FormField label="Teams" hint="optional" help="Their team policies decide which logs they see." error={fe.teams}>
+          <FormField label="Teams" hint="optional" help="Access grants given to these teams apply to them." error={fe.teams}>
             <TeamChecklist value={teams} onChange={setTeams} />
           </FormField>
-          <FormField label={role === 'product_owner' ? 'Owns products' : 'Products'} hint="optional" help={productsHelp} error={fe.products}>
-            <ProductChecklist value={products} onChange={setProducts} disabled={role === 'admin' || role === 'auditor'} />
+          <FormField label="Products" hint="optional" help={productsHelp} error={fe.products}>
+            <ProductChecklist value={products} onChange={setProducts} disabled={fullAccess} />
           </FormField>
         </div>
+
+        <ExpiryField
+          id="nu-expires"
+          label="Account expires"
+          value={expires}
+          onChange={setExpires}
+          required={role === 'guest'}
+          error={fe.expires_at}
+          help={role === 'guest' ? 'Guest accounts need an end date. The account is disabled at the end of that day.' : 'The account is disabled at the end of that day.'}
+        />
 
         <FormField label="How they get in">
           <SegmentedControl<Mode>

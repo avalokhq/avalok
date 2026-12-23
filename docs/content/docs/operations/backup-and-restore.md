@@ -11,7 +11,7 @@ A complete Avalok backup has **two parts**. You need both.
 
 | Part | What's in it | If you lose it |
 |---|---|---|
-| **The PostgreSQL database** | Catalog, connections, teams, policies, users, settings, audit log, and credentials (encrypted) | You start from an empty Avalok. |
+| **The PostgreSQL database** | Catalog, connections, products, teams, access grants, users, settings, audit log, and credentials (encrypted) | You start from an empty Avalok. |
 | **The encryption key (KEK)** | The key that decrypts the credentials stored in the database | The database still restores, but every stored credential (kubeconfigs, cloud keys, SSH keys, SSO client secrets) must be re-entered. |
 
 {{% alert context="warning" %}}

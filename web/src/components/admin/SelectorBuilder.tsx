@@ -1,16 +1,10 @@
 import { useId } from 'react'
-import { AlertTriangle, Plus, Target, X } from 'lucide-react'
-import { cn } from '../../lib/cn'
-import { formatCount } from '../../lib/format'
-import { ErrorAlert } from '../forms/QueryState'
-import Alert from '../ui/Alert'
+import { AlertTriangle, Plus, X } from 'lucide-react'
 import Button from '../ui/Button'
 import ChipInput from '../ui/ChipInput'
 import IconButton from '../ui/IconButton'
 import Input, { Select } from '../ui/Input'
-import { SpinnerIcon } from '../ui/Spinner'
-import { draftProblems, fromDraft, isSelectorEmpty, needsValues, OPERATORS, uid, type ExprRow, type LabelRow, type Operator, type SelectorDraft } from './selector'
-import { useAccessPreview } from './useAccessPreview'
+import { draftProblems, needsValues, OPERATORS, uid, type ExprRow, type LabelRow, type Operator, type SelectorDraft } from './selector'
 
 interface Props {
   value: SelectorDraft
@@ -19,6 +13,10 @@ interface Props {
   labelKeys: Record<string, string[]>
   /** Prefix for accessible names when several builders are on one page. */
   name?: string
+  /** What the selector matches, e.g. "Sources" or "Products". */
+  subject?: string
+  /** Live preview of what matches, shown under the conditions. */
+  preview?: React.ReactNode
 }
 
 function Datalist({ id, options }: { id: string; options: string[] }) {
@@ -30,7 +28,7 @@ function KeyInput({ value, onChange, keys, label }: { value: string; onChange: (
   const listId = useId()
   return (
     <>
-      <Input value={value} onChange={e => onChange(e.target.value)} placeholder="label key, e.g. env" list={listId} aria-label={label} className="font-mono text-xs" />
+      <Input value={value} onChange={e => onChange(e.target.value)} placeholder="label key" list={listId} aria-label={label} className="font-mono text-xs" />
       <Datalist id={listId} options={keys} />
     </>
   )
@@ -81,60 +79,12 @@ function ExprRowEditor({ row, keys, values, onChange, onRemove, name }: {
   )
 }
 
-/** Live "matches N sources" line for a selector. */
-export function SelectorPreview({ draft }: { draft: SelectorDraft }) {
-  const selector = fromDraft(draft)
-  const { data, error, loading } = useAccessPreview(selector)
-  const empty = isSelectorEmpty(selector)
-
-  return (
-    <div className="flex flex-col gap-2">
-      {empty && (
-        <Alert tone="warning" title="Matches every source">
-          With no conditions this policy applies to every source, including ones added later.
-        </Alert>
-      )}
-      {error ? (
-        <ErrorAlert error={error} title="Couldn't preview this selector" />
-      ) : (
-        <div className={cn('rounded-control border border-line bg-surface-sunken px-3 py-2 transition-opacity duration-150', loading && data && 'opacity-60')} aria-live="polite">
-          <div className="flex items-center gap-2 text-sm">
-            {loading ? <SpinnerIcon /> : <Target aria-hidden className="size-4 text-accent" />}
-            {data ? (
-              <span className="text-fg">
-                Matches <span className="font-semibold tabular-nums">{formatCount(data.count)}</span> {data.count === 1 ? 'source' : 'sources'}
-              </span>
-            ) : (
-              <span className="text-fg-muted">Checking which sources match…</span>
-            )}
-          </div>
-          {data && data.sample.length > 0 && (
-            <div className="mt-2 flex flex-wrap gap-1">
-              {data.sample.slice(0, 8).map(s => (
-                <span key={s.id} className="inline-flex h-5 max-w-56 items-center truncate rounded-control border border-line bg-surface px-1.5 font-mono text-2xs text-fg-secondary" title={s.name}>
-                  {s.name}
-                </span>
-              ))}
-              {data.count > Math.min(8, data.sample.length) && (
-                <span className="self-center text-2xs text-fg-muted">+{formatCount(data.count - Math.min(8, data.sample.length))} more</span>
-              )}
-            </div>
-          )}
-          {data && data.count === 0 && !empty && (
-            <p className="mt-1 text-xs text-fg-muted">No source has these labels yet. The policy applies as soon as one does.</p>
-          )}
-        </div>
-      )}
-    </div>
-  )
-}
-
 /**
  * Label selector editor: exact `key = value` rows (match_labels) plus expressions
- * (In / NotIn / Glob / Exists / DoesNotExist), with key/value autocomplete and a live preview.
+ * (In / NotIn / Glob / Exists / DoesNotExist), with key/value autocomplete from labels already in use. Keys and values are matched literally.
  * Conditions are ANDed.
  */
-export default function SelectorBuilder({ value, onChange, labelKeys, name = 'Policy' }: Props) {
+export default function SelectorBuilder({ value, onChange, labelKeys, name = 'Selector', subject = 'Sources', preview }: Props) {
   const keys = Object.keys(labelKeys).sort()
   const valuesFor = (k: string) => labelKeys[k.trim()] ?? []
   const problems = draftProblems(value)
@@ -145,9 +95,9 @@ export default function SelectorBuilder({ value, onChange, labelKeys, name = 'Po
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-col gap-2">
-        <div className="text-xs font-medium text-fg-secondary">Sources whose labels…</div>
+        <div className="text-xs font-medium text-fg-secondary">{subject} whose labels…</div>
         {value.labels.length === 0 && value.exprs.length === 0 && (
-          <p className="text-xs text-fg-muted">No conditions yet. Add one to limit which sources this policy covers.</p>
+          <p className="text-xs text-fg-muted">No conditions yet. Add at least one; a selector with no conditions matches nothing.</p>
         )}
         {value.labels.map(r => (
           <LabelRowEditor
@@ -188,7 +138,7 @@ export default function SelectorBuilder({ value, onChange, labelKeys, name = 'Po
           </ul>
         )}
       </div>
-      <SelectorPreview draft={value} />
+      {preview}
     </div>
   )
 }

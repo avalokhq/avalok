@@ -34,7 +34,7 @@ Find your symptom below. Each row links to the page with the fix.
 
 | Symptom | Go to |
 |---|---|
-| "your account has not been added to Avalok yet" or "no team gives you access yet" | [SSO]({{< relref "/docs/troubleshooting/sso" >}}#no-access) |
+| "your account has not been added to Avalok yet" or "You don't have access to any products yet" | [SSO]({{< relref "/docs/troubleshooting/sso" >}}#no-access) |
 | Redirect URI mismatch at the identity provider | [SSO]({{< relref "/docs/troubleshooting/sso" >}}#redirect-uri-mismatch) |
 | "this sign-in link has expired or was already used" | [SSO]({{< relref "/docs/troubleshooting/sso" >}}#sign-in-expired-or-started-in-another-browser) |
 | Groups from the IdP don't reach Avalok, so team mapping doesn't work | [SSO]({{< relref "/docs/troubleshooting/sso" >}}#groups-missing) |
@@ -48,7 +48,7 @@ Find your symptom below. Each row links to the page with the fix.
 | Live tail keeps showing "Reconnecting" or stops after a minute | [WebSockets and proxies]({{< relref "/docs/troubleshooting/websockets-and-proxies" >}}) |
 | Live tail never starts behind nginx, an ALB, Application Gateway or Cloudflare | [WebSockets and proxies]({{< relref "/docs/troubleshooting/websockets-and-proxies" >}}) |
 | A "skipped N lines" marker appears | [WebSockets and proxies]({{< relref "/docs/troubleshooting/websockets-and-proxies" >}}#skipped-lines) |
-| `forbidden` when opening a source I can see | [Access control]({{< relref "/docs/access-control" >}}) |
+| `forbidden` or "You don't have access to this" when opening a source | The source isn't in any product you can access. See [Access control]({{< relref "/docs/access-control" >}}) |
 | A "limit" error | [Scaling]({{< relref "/docs/operations/scaling-and-sizing" >}}#tune-the-hub) |
 
 ## Sources

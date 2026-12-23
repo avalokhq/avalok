@@ -22,14 +22,14 @@ const ORIGIN_TEXT: Record<string, string> = {
   crd: 'Declared as an AvalokService resource in Kubernetes. Edit it there; changes here are overwritten.',
 }
 
-/** Service details, labels (editable for editors) and deletion (admins). */
+/** Service details, labels (editable by administrators) and deletion (admins). */
 export default function AboutTab({ service }: { service: Service }) {
   const caps = useCapabilities()
   const toast = useToast()
   const confirm = useConfirm()
   const navigate = useNavigate()
   const [editing, setEditing] = useState(false)
-  const canEdit = caps.canCreateServices && service.origin !== 'crd'
+  const canEdit = caps.canManageCatalog && service.origin !== 'crd'
 
   async function remove() {
     const ok = await confirm({

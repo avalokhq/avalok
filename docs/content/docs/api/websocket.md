@@ -83,7 +83,7 @@ Example:
 | `code` | Meaning | What to do |
 |---|---|---|
 | `not_found` | The source doesn't exist, or you can't see it. | Check the id and your access. |
-| `forbidden` | Your role doesn't allow this source. | Ask an admin. |
+| `forbidden` | None of your products includes this source. | Ask an admin. |
 | `limit` | You watch too many streams at once (default 50 per user). | Unsubscribe from some. |
 | `upstream_error` | The source couldn't be loaded. | Retry; check the source's health. |
 | `bad_request` | The message is not valid JSON, has no `op`, or a bad `sub` id. | Fix the message. |

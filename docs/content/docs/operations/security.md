@@ -16,10 +16,10 @@ Avalok holds credentials for your clusters, clouds and VMs, so treat it like any
 | 1 | Serve Avalok over **HTTPS** only. | Session cookies are marked `Secure` and use the `__Host-` prefix over HTTPS. | `ingress.tls.enabled: true`, or TLS on your reverse proxy. |
 | 2 | Set the **public URL** exactly. | Sign-in redirects and cross-site request protection check it. | `publicUrl` / `AVALOK_PUBLIC_URL` |
 | 3 | Turn on **SSO** and add your admins by group. | Central off-boarding and MFA. | [Authentication]({{< relref "/docs/authentication/overview" >}}) |
-| 4 | Turn off **local sign-in** once SSO works, or keep two-factor required for every local role. | Fewer passwords to protect. It can be turned back on for recovery. | `auth.local: false` / `AVALOK_AUTH_LOCAL=false`, or **Admin → Settings → Security**. See [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
-| 5 | Give teams the **smallest role** they need. | Access is denied by default; download and search need **operator**. | [Access control]({{< relref "/docs/access-control" >}}) |
+| 4 | Turn off **local sign-in** once SSO works, or require two-factor for every account type that has local users. | Fewer passwords to protect. It can be turned back on for recovery. | `auth.local: false` / `AVALOK_AUTH_LOCAL=false`, or **Admin → Settings → Security**. See [Local users and recovery]({{< relref "/docs/authentication/local-admin-and-recovery" >}}). |
+| 5 | Give the **least access** needed. | Access is denied by default. Prefer `viewer` over `owner`, narrow selectors over **All products**, expiry dates for temporary access, and **Guest** accounts (no downloads, required expiry) for outsiders. Remember that access to a product gives every source in it, including shared ones. | [Access control]({{< relref "/docs/access-control" >}}) |
 | 6 | Use **workload identity** instead of stored keys. | No long-lived secrets to leak or rotate. | IRSA / Pod Identity, Entra Workload ID, GKE Workload Identity |
-| 7 | Grant **read-only** access to sources. | Avalok never writes to your systems. | The policies in each [source guide]({{< relref "/docs/sources/overview" >}}) |
+| 7 | Give Avalok **read-only** access to sources. | Avalok never writes to your systems. | The permissions in each [source guide]({{< relref "/docs/sources/overview" >}}) |
 | 8 | Prefer the **agent** to SSH and WinRM. | Outbound-only, with a local allow-list the server can't override. | [VM agent]({{< relref "/docs/sources/vm-agent" >}}) |
 | 9 | Turn on **NetworkPolicies**. | Only your ingress reaches Avalok; only Avalok reaches the database. | [Below](#network-policies) |
 | 10 | **Back up the KEK** separately from the database. | Losing it means re-entering every credential. | [Backup and restore]({{< relref "/docs/operations/backup-and-restore" >}}) |
@@ -33,7 +33,7 @@ Avalok holds credentials for your clusters, clouds and VMs, so treat it like any
 | **Credentials** | Encrypted at rest with envelope encryption: each secret has its own data key, protected by the KEK. Secrets are write-only in the API and UI. They are never returned, logged or included in exports or support bundles. |
 | **Containers** | Distroless image, runs as UID 65532, read-only root filesystem, all capabilities dropped, seccomp `RuntimeDefault`. Compatible with the Pod Security Standard **restricted**. |
 | **Sessions** | HttpOnly cookies, CSRF protection on every change (`Origin` check and the `X-Avalok-Request` header), idle and absolute timeouts, and sign-out of any session by an admin. |
-| **Access** | Deny by default. Access is checked on every request and re-checked every 30 seconds on open live tails, so removing someone from a team closes their streams. |
+| **Access** | Deny by default. Access is checked on every request and re-checked every 30 seconds on open live tails, so removing someone from a team or a grant closes their streams. Expired accounts are disabled and expired grants removed automatically, and both are audited. |
 | **Tokens** | API tokens and enrollment tokens are stored as hashes. Tokens never appear in URLs. |
 | **Agents** | Outbound-only WebSocket over TLS. Each agent has its own secret from a one-time enrollment token, and can be revoked instantly. The agent's local allow-list limits what it reads, even if the server is compromised. |
 | **Audit** | Sign-ins, live tails, file reads, searches, downloads and configuration changes are recorded. |
