@@ -145,7 +145,7 @@ func (s *Service) SyncManaged(ctx context.Context) error {
 		ap := &model.AuthProvider{ID: p.ID, Kind: model.IdPOIDC, DisplayName: orDefault(p.DisplayName, "Single sign-on"),
 			Enabled: true, Managed: true,
 			Config: map[string]any{"issuer": p.Issuer, "client_id": p.ClientID, "scopes": scopes,
-				"groups_claim": p.GroupsClaim, "email_claim": p.EmailClaim},
+				"groups_claim": p.GroupsClaim, "email_claim": p.EmailClaim, "trust_email": p.TrustEmail},
 			Secret: map[string]string{"client_secret": p.ClientSecret}}
 		if err := s.st.UpsertAuthProvider(ctx, ap); err != nil {
 			return fmt.Errorf("OIDC provider %q: %w", p.ID, err)
@@ -157,7 +157,7 @@ func (s *Service) SyncManaged(ctx context.Context) error {
 			Enabled: true, Managed: true,
 			Config: map[string]any{"metadata_url": p.MetadataURL, "metadata_xml": p.MetadataXML, "entity_id": p.EntityID,
 				"groups_attribute": p.GroupsAttr, "email_attribute": p.EmailAttr, "name_attribute": p.NameAttr,
-				"sign_requests": p.SignRequests},
+				"sign_requests": p.SignRequests, "trust_email": p.TrustEmail},
 			Secret: map[string]string{"sp_certificate": p.SPCertificate, "sp_private_key": p.SPPrivateKey}}
 		if err := s.st.UpsertAuthProvider(ctx, ap); err != nil {
 			return fmt.Errorf("SAML provider %q: %w", p.ID, err)
@@ -277,7 +277,7 @@ func (s *Service) MustChangePassword(ctx context.Context, userID string) bool {
 }
 
 // ChangePassword replaces a local password after checking the current one. Other sessions
-// of the user are revoked; keepSession stays signed in.
+// and all API tokens of the user are revoked; keepSession stays signed in.
 func (s *Service) ChangePassword(ctx context.Context, userID, current, next, keepSession string) error {
 	cred, err := s.st.GetLocalCredentialByUser(ctx, userID)
 	if err != nil {
@@ -526,7 +526,7 @@ func (s *Service) FinishSSO(w http.ResponseWriter, r *http.Request, providerID s
 		return nil, ssoFail("sso_failed", "the identity provider did not send a user identifier", nil)
 	}
 	login := store.UserLogin{Provider: providerID, ProviderKind: ap.Kind, Subject: id.Subject,
-		Email: strings.ToLower(id.Email), Name: id.Name, Groups: id.Groups}
+		Email: strings.ToLower(id.Email), EmailVerified: id.EmailVerified, Name: id.Name, Groups: id.Groups}
 	res := &SSOResult{ReturnTo: data["return_to"]}
 	if linkUser := data["link_user"]; linkUser != "" {
 		// Started from the user's profile: attach this sign-in to their account.
@@ -592,7 +592,7 @@ func (s *Service) idpRoles(id *identity) []model.GlobalRole {
 	var out []model.GlobalRole
 	admin := in(s.cfg.AdminGroups)
 	for _, e := range s.cfg.AdminEmails {
-		if id.Email != "" && strings.EqualFold(strings.TrimSpace(e), id.Email) {
+		if id.Email != "" && id.EmailVerified && strings.EqualFold(strings.TrimSpace(e), id.Email) {
 			admin = true
 		}
 	}
@@ -665,8 +665,10 @@ func (s *Service) SAMLMetadata(ctx context.Context, providerID string) ([]byte, 
 type identity struct {
 	Subject string
 	Email   string
-	Name    string
-	Groups  []string
+	// EmailVerified: the IdP vouches for Email. Only then may it link accounts or match admin_emails.
+	EmailVerified bool
+	Name          string
+	Groups        []string
 }
 
 // provider returns the provider row and its built client, rebuilding when the row changed
@@ -694,6 +696,10 @@ func (s *Service) provider(ctx context.Context, id string) (*model.AuthProvider,
 		cp.oidc, cp.err = s.buildOIDC(ctx, ap)
 	case model.IdPSAML:
 		cp.saml, cp.err = s.buildSAML(ctx, ap)
+		if !s.secure {
+			s.log.Warn("SAML sign-in over plain http can't be bound to the browser that started it; set an https AVALOK_PUBLIC_URL",
+				"provider", id)
+		}
 	default:
 		cp.err = fmt.Errorf("unsupported provider kind %q", ap.Kind)
 	}
@@ -757,7 +763,16 @@ type TestStep struct {
 
 // SafeReturnTo keeps post-login redirects on this site (relative paths only).
 func SafeReturnTo(p string) string {
-	if p == "" || !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.HasPrefix(p, "/\\") || strings.ContainsAny(p, "\r\n") {
+	if !strings.HasPrefix(p, "/") || strings.HasPrefix(p, "//") || strings.ContainsRune(p, '\\') {
+		return "/"
+	}
+	// Browsers drop tabs and line breaks from URLs, so "/\t/evil.com" becomes "//evil.com".
+	for _, r := range p {
+		if r < 0x20 || r == 0x7f {
+			return "/"
+		}
+	}
+	if u, err := url.Parse(p); err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
 		return "/"
 	}
 	return p

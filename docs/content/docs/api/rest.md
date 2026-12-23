@@ -46,6 +46,8 @@ Errors use [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457) problem details:
 | `unauthenticated` | 401 | No valid token or session, or a wrong password. |
 | `forbidden` | 403 | Signed in, but your account type or access level doesn't allow this. |
 | `disabled` | 403 | The account is disabled or has expired. |
+| `password_change_required` | 403 | You signed in with a temporary password. Change it (`PUT /api/v1/me/password`) before anything else. |
+| `reauth_required` | 403 | Without a password or two-factor of your own (SSO only), linking another sign-in needs a sign-in from the last 10 minutes. Sign out and in again. |
 | `not_found` | 404 | It doesn't exist, **or you can't see it**. Avalok doesn't reveal items you have no access to. |
 | `conflict` | 409 | The name is taken, or the item changed since you read it (see [Concurrency](#concurrency)). |
 | `in_use` | 409 | Still used by other items, for example a connection with sources. |
@@ -108,7 +110,7 @@ The **Who** column shows the minimum access. "Viewer" means access to the item t
 | `DELETE /api/v1/me/identities/{provider}` | Signed in | Unlink an SSO sign-in (you must keep at least one way to sign in). |
 | `GET /api/v1/roles` | Signed in | The account types (`admin`, `auditor`, `member`, `guest`) with their permissions, plus `admin_registration`. |
 | `GET /api/v1/me/tokens` | Signed in | Your API tokens. |
-| `POST /api/v1/me/tokens` | Signed in | Create a token: `{"name": "CI", "expires_in_days": 90}` (0 = never). The response has `plaintext` **once**. |
+| `POST /api/v1/me/tokens` | Signed in (not with a temporary password) | Create a token: `{"name": "CI", "expires_in_days": 90}` (0 = never). The response has `plaintext` **once**. |
 | `DELETE /api/v1/me/tokens/{id}` | Signed in | Revoke a token. |
 
 ### Services and sources
@@ -118,14 +120,14 @@ The **Who** column shows the minimum access. "Viewer" means access to the item t
 | `GET /api/v1/services` | Viewer | List services. Filters: `q`, `label=key=value` (repeatable), `group=key=value` (services with a source labelled `key=value`; `key=` for sources without the key). |
 | `GET /api/v1/services/groups` | Viewer | Count services per label value for the grouped catalog: `by=product`, optional `then=env`, plus the list filters. `by=avalok.io/product` groups by product (value = product name, `""` = no product). |
 | `POST /api/v1/services` | Admin | Create a service. |
-| `GET`, `PATCH`, `DELETE /api/v1/services/{id}` | Viewer / Admin / Admin | Read, change or delete a service. |
+| `GET`, `PATCH`, `DELETE /api/v1/services/{id}` | Viewer / Admin / Admin | Read, change or delete a service. You can read a service only if you can see at least one of its sources. |
 | `GET /api/v1/labels` | Signed in | Known label keys, for filters. |
 | `GET /api/v1/sources` | Viewer | List sources. Filters: `q` (source or service name), `service_id`, `connection_id`, `agent_id`, `kind`, `health`, `browsable=true`, `label=`, `product=<id>` (members of a product). `sort=service` groups by service name (sources without a service last), then name. |
 | `POST /api/v1/sources` | Admin | Create a source: `name`, `kind`, `service_id`, `connection_id` or `agent_id`, `config`, `labels`. |
 | `GET`, `PATCH`, `DELETE /api/v1/sources/{id}` | Viewer / Admin / Admin | Read, change or delete a source. Admins and auditors get `product_count` on sources that are in several products. |
-| `POST /api/v1/sources/{id}/check` | Viewer | Check that the source works now. |
+| `POST /api/v1/sources/{id}/check` | Viewer (not Guests) | Check that the source works now. Guests see health but can't run a check. |
 
-`GET /api/v1/services` also takes `product=<id>` (services with a source in the product; `source_count` then counts only those) and `group=avalok.io/product=<name>`.
+`GET /api/v1/services` also takes `product=<id>` (services with a source in the product; `source_count` then counts only those) and `group=avalok.io/product=<name>`. Product filters and grouping by product only use products you can access; any other product behaves like an unknown one.
 
 ### Products
 

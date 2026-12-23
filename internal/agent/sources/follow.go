@@ -63,6 +63,25 @@ func (g *pathGuard) resolveFile(p string) (string, os.FileInfo, error) {
 	return real, st, nil
 }
 
+// open resolves p like resolveFile and opens it. After the open, the path the file really
+// has is checked again, so swapping a directory for a symlink in between doesn't help.
+// Errors are already mapped for p.
+func (g *pathGuard) open(p string) (*os.File, string, error) {
+	real, _, err := g.resolveFile(p)
+	if err != nil {
+		return nil, "", err
+	}
+	f, err := openShared(real)
+	if err != nil {
+		return nil, "", mapFSErr(p, err)
+	}
+	if got, ok := openedPath(f); ok && got != real && !g.permitReal(got, false) {
+		f.Close()
+		return nil, "", notAllowed("%s resolves to %s", p, got)
+	}
+	return f, real, nil
+}
+
 // resolveDir validates p as a directory and returns its real path.
 func (g *pathGuard) resolveDir(p string) (string, error) {
 	p, err := g.clean(p)
@@ -128,13 +147,9 @@ type follower struct {
 }
 
 func (fw *follower) open(start int64) error {
-	real, _, err := fw.guard.resolveFile(fw.path)
+	f, _, err := fw.guard.open(fw.path)
 	if err != nil {
 		return err
-	}
-	f, err := openShared(real)
-	if err != nil {
-		return mapFSErr(fw.path, err)
 	}
 	st, err := f.Stat()
 	if err != nil {
@@ -431,11 +446,7 @@ func (t *tailSet) run(ctx context.Context, opts connector.TailOptions, emit conn
 
 // history reads the last n complete lines of p and returns the offset to follow from.
 func (t *tailSet) history(p string, n int, dec decoder) ([]connector.Line, int64, error) {
-	real, _, err := t.guard.resolveFile(p)
-	if err != nil {
-		return nil, 0, err
-	}
-	f, err := openShared(real)
+	f, _, err := t.guard.open(p)
 	if err != nil {
 		return nil, 0, err
 	}

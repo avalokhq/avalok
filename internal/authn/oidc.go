@@ -18,7 +18,10 @@ type oidcProvider struct {
 	oauth       oauth2.Config
 	groupsClaim string
 	emailClaim  string
-	svc         *Service
+	// trustEmail: the admin vouches that this IdP's emails can't be set by users, for IdPs
+	// that don't send email_verified (Entra ID).
+	trustEmail bool
+	svc        *Service
 }
 
 func (s *Service) buildOIDC(ctx context.Context, ap *model.AuthProvider) (*oidcProvider, error) {
@@ -48,6 +51,7 @@ func (s *Service) buildOIDC(ctx context.Context, ap *model.AuthProvider) (*oidcP
 			RedirectURL: cb.String(), Scopes: scopes},
 		groupsClaim: orDefault(cfgString(ap.Config, "groups_claim"), "groups"),
 		emailClaim:  orDefault(cfgString(ap.Config, "email_claim"), "email"),
+		trustEmail:  cfgBool(ap.Config, "trust_email"),
 		svc:         s,
 	}, nil
 }
@@ -102,13 +106,24 @@ func (p *oidcProvider) finish(ctx context.Context, code string, data map[string]
 	if id.Name == "" {
 		id.Name = claimString(claims, "preferred_username")
 	}
-	if id.Email == "" && strings.Contains(claimString(claims, "preferred_username"), "@") {
-		id.Email = claimString(claims, "preferred_username")
-	}
-	if v, ok := claims["email_verified"].(bool); ok && !v {
-		id.Email = "" // never trust unverified emails for admin_emails matching
+	if id.Email != "" {
+		id.EmailVerified = p.trustEmail || claimTrue(claims, "email_verified")
+	} else if u := claimString(claims, "preferred_username"); strings.Contains(u, "@") {
+		id.Email = u // a username, never verified unless the admin trusts this IdP's emails
+		id.EmailVerified = p.trustEmail
 	}
 	return id, nil
+}
+
+// claimTrue reads a boolean claim; some IdPs send "true" as a string.
+func claimTrue(c map[string]any, k string) bool {
+	switch v := c[k].(type) {
+	case bool:
+		return v
+	case string:
+		return strings.EqualFold(v, "true")
+	}
+	return false
 }
 
 func claimString(c map[string]any, k string) string {

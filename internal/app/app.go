@@ -21,6 +21,7 @@ import (
 	"github.com/avalokhq/avalok/internal/config"
 	"github.com/avalokhq/avalok/internal/connector/agentconn"
 	"github.com/avalokhq/avalok/internal/hub"
+	"github.com/avalokhq/avalok/internal/netutil"
 	"github.com/avalokhq/avalok/internal/secrets"
 	"github.com/avalokhq/avalok/internal/store"
 	"github.com/avalokhq/avalok/internal/telemetry"
@@ -97,6 +98,7 @@ func Run(ctx context.Context, cfg *config.Config, log *slog.Logger, logs api.Log
 	)
 	if cfg.RunsHub() {
 		h = hub.New(cfg.Hub, st, br, distributed, log)
+		h.Gateway.SetTrustedProxies(netutil.ParseProxies(cfg.Server.TrustedProxies))
 		if distributed {
 			// route agent calls to agents connected to other hub replicas
 			hr := hub.NewRemote(st, br, rpcToken, log)

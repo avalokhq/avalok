@@ -87,14 +87,14 @@ func (c *Conn) allowFile(ctx context.Context, s *scope, p string) (bool, error) 
 			return false, nil
 		}
 		b := baseOf(p)
-		return matchName(s.filter, b) || matchName(s.filter, stem(b)), nil
+		return matchName(s.filter, b) || matchName(s.filter, trimCompressed(strings.ToLower(b))), nil
 	case under(p, s.raw):
 		return true, nil
 	case s.dirOnly:
 		return false, nil
 	case strings.EqualFold(p, s.raw):
 		return true, nil
-	case strings.EqualFold(parentOf(p), parentOf(s.raw)) && strings.HasPrefix(strings.ToLower(baseOf(p)), strings.ToLower(stem(baseOf(s.raw)))):
+	case strings.EqualFold(parentOf(p), parentOf(s.raw)) && isRotationOf(baseOf(p), baseOf(s.raw)):
 		isDir, err := c.rootIsDir(ctx, s)
 		return !isDir, err
 	}
@@ -148,14 +148,14 @@ func (b *browser) entries(ctx context.Context, p string) ([]connector.FileEntry,
 	for _, e := range l.entries {
 		switch {
 		case s.filter != "":
-			if e.IsDir || !(matchName(s.filter, e.Name) || matchName(s.filter, stem(e.Name))) {
+			if e.IsDir || !(matchName(s.filter, e.Name) || matchName(s.filter, trimCompressed(strings.ToLower(e.Name)))) {
 				continue
 			}
 		case !l.isDir: // single-file source: the file and its rotations
 			if e.IsDir {
 				continue
 			}
-			if !strings.EqualFold(e.Path, s.raw) && !strings.HasPrefix(strings.ToLower(e.Name), strings.ToLower(stem(baseOf(s.raw)))) {
+			if !strings.EqualFold(e.Path, s.raw) && !isRotationOf(e.Name, baseOf(s.raw)) {
 				continue
 			}
 		}

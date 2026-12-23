@@ -28,6 +28,7 @@ The same person can be a viewer on one product and an owner of another.
 | Read every product's logs, without grants | ✓ | ✓ | | |
 | Tail, read and search the products granted to them | ✓ | ✓ | ✓ | ✓ |
 | Download files | ✓ | ✓ | ✓ | |
+| Re-check a source's health (**Check now**) | ✓ | ✓ | ✓ | |
 | Own products and give viewer access to them (through an owner grant) | ✓ | | ✓ | |
 | See the Fleet and the Catalog | ✓ | read-only | | |
 | See the Admin area (users, teams, access, sign-in, settings, diagnostics) | ✓ | read-only | | |
@@ -45,7 +46,7 @@ A Member that no access grant reaches can still sign in. They see *"You don't ha
 
 ### Guests
 
-Guests are for people outside your organisation, such as a vendor or an external auditor. Only admins create them, as local accounts, and every Guest needs an expiry date. A Guest can use Live Tail and Files across the products granted to them, and search inside files, but never download. A grant that says `owner` still gives a Guest only `viewer`.
+Guests are for people outside your organisation, such as a vendor or an external auditor. Only admins create them, as local accounts, and every Guest needs an expiry date. A Guest can use Live Tail and Files across the products granted to them, and search inside files, but never download. They see each source's health but can't run **Check now**, which opens a new connection to the target. A grant that says `owner` still gives a Guest only `viewer`.
 
 ### Account expiry
 
@@ -73,3 +74,4 @@ Why are download and search separate actions? Downloading moves data out of Aval
 - **Admin is never granted by an access grant.** It comes from `admin_groups`, `admin_emails`, the type set under **Admin → Users**, or the local `admin` account. With **admin registration blocked** (the default), new users can't start as admins; see [Local users]({{< relref "/docs/authentication/local-admin-and-recovery" >}}).
 - **Owners can't escalate.** An owner's grant only ever covers products the owner owns at the time of each check. If they stop owning a product, the viewers they added there lose that access too.
 - **Nothing is given by default.** A user sees a product only through a grant, or by being an Admin or Auditor.
+- **Services follow their sources.** A service is visible only to people who can see at least one of its sources. Filtering or grouping by a product you can't access behaves like an unknown product.

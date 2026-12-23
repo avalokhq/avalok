@@ -19,6 +19,7 @@ An API token lets a script call the Avalok API as you, without a browser. Tokens
 ## How tokens behave
 
 - A token acts **as you**, with exactly your permissions at the moment of each request. If you lose access to a product, the token loses it too. If your account is disabled or expires, the token stops working.
+- **A password change revokes all your tokens.** That covers changing your own password, an admin setting a temporary password, using a reset or invite link, and resetting the local `admin` from the command line. Create new tokens afterwards.
 - A token has a **name** (to remember what it's for) and an **expiry** in days.
 - The token value is shown **once**, when you create it. Avalok stores only a hash, so nobody can show it again.
 - Every action done with a token appears in the [audit log]({{< relref "/docs/using/audit" >}}) under your name, like any other action.
@@ -30,6 +31,8 @@ An API token lets a script call the Avalok API as you, without a browser. Tokens
 2. **Name:** what it's for, for example `ci-export-catalog`.
 3. **Expires in:** a number of days, for example `90`. Shorter is safer.
 4. Click **Create** and copy the `avk_...` value now.
+
+If you signed in with a temporary password, change it first: until then you can't create tokens.
 
 Or with the API, using an existing session or token:
 

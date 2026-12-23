@@ -19,7 +19,7 @@ A connection is one place Avalok can reach: a Kubernetes cluster, a cloud storag
 | Test | **Test** runs step-by-step checks and shows a hint for any failing step. Test before saving, and after changing credentials. |
 | Add sources | **Add sources** browses the connection and lets you import many sources at once, with a suggested service and labels. |
 | Label | Labels on a connection (for example `env=prod`) are inherited by all its sources. |
-| Edit credentials | Secret fields show as set but are never displayed. Leave them empty to keep the current value, or type a new one. |
+| Edit credentials | Secret fields show as set but are never displayed. Leave them empty to keep the current value, or type a new one. If you change where the connection points (host, port, server, endpoint, storage account, jump host, TLS or host-key checks, CA), enter the password or key again: the saved secret is never sent to a new address. |
 | Delete | Avalok refuses while sources still use the connection, and lists them. Delete or move those sources first. |
 
 ## Agents
@@ -33,8 +33,8 @@ Agents are VMs or remote clusters running `avalok-agent`. See [VM agent]({{< rel
 | Agent details: **Overview, Facts, Allowed paths, Settings** | OS, cloud facts and tags, the allow-list summary the agent reported, and its name and labels. |
 | **Browse & add logs** | Browses what the agent may read (files, journald units, containers, IIS sites, Event Log channels, or namespaces and workloads in cluster mode) and adds the logs you pick as sources. The agent must be online. |
 | **Enroll agents** | Creates an enrollment token and shows the install commands for Linux, Windows, SSM and Azure. |
-| **Revoke** | Disconnects the agent and invalidates its identity immediately. It can't reconnect without enrolling again. |
-| **Delete** | Removes a revoked agent and its record. |
+| **Revoke** | Disconnects the agent and invalidates its identity immediately. The agent stops trying to enroll itself, and the same machine can't enroll again with the token it used while the revoked agent exists. |
+| **Delete** | Removes a revoked agent and its record. After that the machine can enroll again. |
 
 ### Enrollment tokens
 

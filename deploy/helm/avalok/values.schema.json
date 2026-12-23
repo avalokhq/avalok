@@ -110,7 +110,8 @@
               "clientSecret": { "$ref": "#/definitions/secretRef" },
               "scopes": { "type": "array", "items": { "type": "string" } },
               "groupsClaim": { "type": "string" },
-              "emailClaim": { "type": "string" }
+              "emailClaim": { "type": "string" },
+              "trustEmail": { "type": "boolean" }
             }
           }
         },
@@ -128,6 +129,7 @@
               "entityId": { "type": "string" },
               "groupsAttribute": { "type": "string" },
               "emailAttribute": { "type": "string" },
+              "trustEmail": { "type": "boolean" },
               "nameAttribute": { "type": "string" },
               "signRequests": { "type": "boolean" },
               "spCertificate": {

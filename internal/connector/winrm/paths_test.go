@@ -49,3 +49,18 @@ func TestEventLine(t *testing.T) {
 		t.Fatalf("eventLine = %d %+v %v", rid, l, ok)
 	}
 }
+
+func TestIsRotationOf(t *testing.T) {
+	for _, n := range []string{"app.log", "APP.LOG", "app.log.1", "app.log.2024-01-31", "app.log.2024-01-31.gz",
+		"app.1.log", "app-20240131.log", "app_2024-01-31.log", "app.log.3.zip"} {
+		if !isRotationOf(n, "app.log") {
+			t.Errorf("%s should be a rotation of app.log", n)
+		}
+	}
+	for _, n := range []string{"appsettings.json", "appsettings.Production.json", "app.config", "app.exe.config",
+		"application.key", "app.log.bak", "app.json", "app.secret.log", "app-.log", "app..log", "app.logx"} {
+		if isRotationOf(n, "app.log") {
+			t.Errorf("%s must not be a rotation of app.log", n)
+		}
+	}
+}

@@ -49,6 +49,7 @@ The same fields appear in **Admin → Single sign-on → Add provider → OIDC**
 | `scopes` | No | Scopes to request. `openid` is always needed. Add `groups` for IdPs that need it (Okta, Keycloak). | `[openid, profile, email, groups]` |
 | `groups_claim` | No | Name of the claim in the ID token that lists the user's groups. | `groups` |
 | `email_claim` | No | Name of the claim that holds the email address. Change it when your IdP puts the email somewhere else, for example `preferred_username` or `upn`. | `email` |
+| `trust_email` | No | **Trust emails from this provider.** Treat the provider's emails as verified even without the `email_verified` claim. Verified emails can [link to existing accounts]({{< relref "/docs/authentication/local-admin-and-recovery#single-sign-on-for-existing-accounts" >}}) and match `admin_emails`. Turn it on only when users can't change their own email at the IdP. Entra ID needs it, because it sends no `email_verified`. | `true` |
 
 A complete config-file example:
 
@@ -112,6 +113,8 @@ Entra client secrets expire. Put a reminder in your calendar, or SSO will stop w
 
 Optional but recommended: **Token configuration → Add optional claim → ID → email**. Some accounts have no `email` claim otherwise. You can also set `email_claim: preferred_username`, which always holds the sign-in name.
 
+Entra ID sends no `email_verified` claim. Turn on **Trust emails from this provider** (`trust_email: true`) so emails can link to existing accounts and match `admin_emails`, as long as users in your tenant can't change their own email. When there is no email claim, Avalok uses `preferred_username` if it contains `@`, but counts it as verified only with this option on.
+
 ### Step 4: Limit who can sign in (optional)
 
 **Enterprise applications → Avalok → Properties → Assignment required? → Yes**, then **Users and groups → Add user/group**. Only assigned users can sign in.
@@ -128,6 +131,7 @@ Optional but recommended: **Token configuration → Add optional claim → ID �
 | Scopes | `openid profile email` |
 | Groups claim | `groups` |
 | Email claim | `email` (or `preferred_username`) |
+| Trust emails from this provider | On, if users can't change their own email |
 
 ### Too many groups (group overage)
 

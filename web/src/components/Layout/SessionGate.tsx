@@ -74,5 +74,10 @@ export default function SessionGate({ children }: { children: React.ReactNode })
     )
   }
 
+  // A generated password must be changed first; the API refuses everything else until then.
+  if (value.me.must_change_password && location.pathname !== '/profile') {
+    return <Navigate to="/profile#password" replace />
+  }
+
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
 }

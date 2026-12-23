@@ -27,6 +27,7 @@ import (
 	"github.com/avalokhq/avalok/internal/connector"
 	"github.com/avalokhq/avalok/internal/hub"
 	"github.com/avalokhq/avalok/internal/model"
+	"github.com/avalokhq/avalok/internal/netutil"
 	"github.com/avalokhq/avalok/internal/secrets"
 	"github.com/avalokhq/avalok/internal/store"
 	"github.com/avalokhq/avalok/internal/telemetry"
@@ -58,7 +59,7 @@ type Deps struct {
 type Server struct {
 	Deps
 	cfg      *config.Config
-	trusted  []*net.IPNet
+	trusted  netutil.Proxies
 	limiter  *rateLimiter
 	subjects *subjectCache
 	streams  *streamRegistry
@@ -68,17 +69,7 @@ type Server struct {
 // New builds the server and subscribes to invalidation events.
 func New(d Deps) *Server {
 	s := &Server{Deps: d, cfg: d.Config, limiter: newRateLimiter(), subjects: newSubjectCache(), streams: newStreamRegistry()}
-	for _, cidr := range d.Config.Server.TrustedProxies {
-		if _, n, err := net.ParseCIDR(strings.TrimSpace(cidr)); err == nil {
-			s.trusted = append(s.trusted, n)
-		} else if ip := net.ParseIP(strings.TrimSpace(cidr)); ip != nil {
-			bits := 32
-			if ip.To4() == nil {
-				bits = 128
-			}
-			s.trusted = append(s.trusted, &net.IPNet{IP: ip, Mask: net.CIDRMask(bits, bits)})
-		}
-	}
+	s.trusted = netutil.ParseProxies(d.Config.Server.TrustedProxies)
 	if d.Broker != nil {
 		for _, subj := range []string{broker.EventPolicyChanged, broker.EventUserChanged} {
 			if sub, err := d.Broker.Subscribe(subj, func([]byte) {
@@ -145,6 +136,16 @@ func (s *Server) need(perm authz.Permission, h handlerFunc) http.HandlerFunc {
 	return s.guard(perm, h)
 }
 
+// allowedBeforePasswordChange are the calls a session with a generated password may make:
+// enough for the profile page to load and change it, nothing else (not even new API tokens).
+var allowedBeforePasswordChange = map[string]bool{
+	"GET /api/v1/me":           true,
+	"PUT /api/v1/me/password":  true,
+	"GET /api/v1/me/security":  true,
+	"GET /api/v1/me/tokens":    true,
+	"POST /api/v1/auth/logout": true,
+}
+
 // permAdmin marks admin-only routes in guard.
 const permAdmin authz.Permission = "admin"
 
@@ -161,6 +162,11 @@ func (s *Server) guard(perm authz.Permission, h handlerFunc) http.HandlerFunc {
 				s.fail(w, r, err)
 				return
 			}
+		}
+		if p.Session != nil && p.User.MustChangePassword && !allowedBeforePasswordChange[r.Method+" "+r.URL.Path] {
+			s.fail(w, r, newErr(http.StatusForbidden, "password_change_required", "Set a new password before doing anything else.").
+				withHint("Open your profile and change the generated password."))
+			return
 		}
 		if lim := s.cfg.Limits.RequestsPerMinute; lim > 0 && !s.limiter.allow("u:"+p.User.ID, lim) {
 			w.Header().Set("Retry-After", "30")
@@ -244,54 +250,13 @@ func (s *Server) checkCSRF(r *http.Request) error {
 	return errForbidden("Cross-site request blocked. If Avalok is behind a proxy, set AVALOK_PUBLIC_URL to the address users open.")
 }
 
-// clientIP returns the caller's IP, honouring X-Forwarded-For only from trusted proxies.
 // remoteIP is the address of the direct peer (the proxy, when there is one).
-func remoteIP(r *http.Request) net.IP {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	return net.ParseIP(host)
-}
+func remoteIP(r *http.Request) net.IP { return netutil.RemoteIP(r) }
 
-func (s *Server) clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip := remoteIP(r)
-	if ip == nil || !s.isTrusted(ip) {
-		return host
-	}
-	xff := r.Header.Get("X-Forwarded-For")
-	if xff == "" {
-		if xr := r.Header.Get("X-Real-IP"); xr != "" {
-			return strings.TrimSpace(xr)
-		}
-		return host
-	}
-	parts := strings.Split(xff, ",")
-	for i := len(parts) - 1; i >= 0; i-- {
-		cand := strings.TrimSpace(parts[i])
-		pip := net.ParseIP(cand)
-		if pip == nil {
-			continue
-		}
-		if !s.isTrusted(pip) {
-			return cand
-		}
-	}
-	return strings.TrimSpace(parts[0])
-}
+// clientIP returns the caller's IP, honouring X-Forwarded-For only from trusted proxies.
+func (s *Server) clientIP(r *http.Request) string { return s.trusted.ClientIP(r) }
 
-func (s *Server) isTrusted(ip net.IP) bool {
-	for _, n := range s.trusted {
-		if n.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
+func (s *Server) isTrusted(ip net.IP) bool { return s.trusted.Trusts(ip) }
 
 // ---- errors ----
 
@@ -570,6 +535,13 @@ func (s *Server) withRecover(next http.Handler) http.Handler {
 	})
 }
 
+// contentSecurityPolicy limits the web UI to its own scripts and connections, so injected
+// markup can't run code or send data elsewhere. Styles may be inline (component libraries
+// set them); images may be data: URIs (the two-factor QR code).
+const contentSecurityPolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+	"img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; " +
+	"base-uri 'self'; frame-ancestors 'none'"
+
 // withHeaders sets security headers on every response.
 func (s *Server) withHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -577,6 +549,7 @@ func (s *Server) withHeaders(next http.Handler) http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
 		h.Set("X-Frame-Options", "DENY")
+		h.Set("Content-Security-Policy", contentSecurityPolicy)
 		if s.Auth.Secure() {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}

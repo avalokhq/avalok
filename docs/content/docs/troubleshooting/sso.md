@@ -12,6 +12,7 @@ When an SSO sign-in fails, Avalok sends you back to the login page with an error
 | Error code | Meaning |
 |---|---|
 | `no_access` | Sign-in worked, but this person may not use Avalok yet. |
+| `link_required` | An Avalok account with this email already exists, but can't be linked to this SSO sign-in automatically. |
 | `sso_failed` | The identity provider (IdP) or the configuration failed. |
 | `state_mismatch` | The sign-in attempt expired or was started in another browser. |
 | `disabled` | An admin disabled this account in Avalok, or its **Account expires** date has passed. |
@@ -35,6 +36,12 @@ The user signed in, but no access grant reaches them, directly or through a team
 3. If the groups are there, map one of them to a team under **Admin → Teams**, and make sure a grant under **Admin → Access** names that team. Or grant the user access directly. See [Teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
 
 Admins and Auditors (from `auth.adminGroups`, `auth.adminEmails` or `auth.auditorGroups`) see everything, even without teams or grants.
+
+## An account with your email already exists
+
+**"an Avalok account with your email already exists; sign in with its password, then link single sign-on from your profile"**
+
+Avalok links an SSO sign-in to an existing account by email only when the provider vouches for the email (OIDC `email_verified`, or **Trust emails from this provider**) and the account is a Member or Guest with no password or two-factor of its own. Otherwise it refuses, rather than create a second account. Either the person signs in with their password and links SSO under **Profile → Security → Single sign-on**, or an admin uses **Admin → Users → (user) → Add sign-in**. See [Single sign-on for existing accounts]({{< relref "/docs/authentication/local-admin-and-recovery#single-sign-on-for-existing-accounts" >}}).
 
 ## Redirect URI mismatch
 

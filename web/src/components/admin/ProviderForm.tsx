@@ -249,6 +249,18 @@ export default function ProviderForm({ provider, onClose, onSaved }: Props) {
 
             <div className="flex items-center justify-between gap-6 rounded-card border border-line px-3 py-3">
               <div className="min-w-0">
+                <div className="text-sm font-medium text-fg">Trust emails from this provider</div>
+                <div className="mt-0.5 text-xs text-fg-muted">
+                  {d.kind === 'oidc'
+                    ? 'Emails link to existing Avalok accounts only when the IdP marks them verified (email_verified). Turn this on for IdPs that never send it, such as Entra ID, and only if users can\'t change their own email there.'
+                    : 'SAML sends no email verification, so emails link to existing Avalok accounts only when this is on. Turn it on only if users can\'t change their own email at the IdP.'}
+                </div>
+              </div>
+              <Toggle label="Trust emails from this provider" checked={d.trust_email} onChange={v => set('trust_email', v)} disabled={readOnly} />
+            </div>
+
+            <div className="flex items-center justify-between gap-6 rounded-card border border-line px-3 py-3">
+              <div className="min-w-0">
                 <div className="text-sm font-medium text-fg">Enabled</div>
                 <div className="mt-0.5 text-xs text-fg-muted">Show "Sign in with {d.display_name || '…'}" on the sign-in page.</div>
               </div>

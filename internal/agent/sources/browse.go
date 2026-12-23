@@ -117,13 +117,9 @@ func (b *fsBrowser) List(ctx context.Context, p, cursor string, limit int) (*con
 
 func (b *fsBrowser) openFile(p string) (*os.File, os.FileInfo, string, error) {
 	logical := b.abs(p)
-	real, _, err := b.guard.resolveFile(logical)
+	f, _, err := b.guard.open(logical)
 	if err != nil {
 		return nil, nil, "", err
-	}
-	f, err := openShared(real)
-	if err != nil {
-		return nil, nil, "", mapFSErr(logical, err)
 	}
 	st, err := f.Stat()
 	if err != nil {

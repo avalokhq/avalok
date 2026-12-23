@@ -164,19 +164,24 @@ type OIDCProvider struct {
 	Scopes       []string `yaml:"scopes"`
 	GroupsClaim  string   `yaml:"groups_claim"`
 	EmailClaim   string   `yaml:"email_claim"`
+	// TrustEmail: treat emails from this IdP as verified even without email_verified (Entra ID).
+	// Only turn on when users can't change their own email at the IdP.
+	TrustEmail bool `yaml:"trust_email"`
 }
 
 type SAMLProvider struct {
 	ID          string `yaml:"id"`
 	DisplayName string `yaml:"display_name"`
 	// MetadataURL or MetadataXML of the IdP.
-	MetadataURL   string `yaml:"metadata_url"`
-	MetadataXML   string `yaml:"metadata_xml"`
-	EntityID      string `yaml:"entity_id"`
-	GroupsAttr    string `yaml:"groups_attribute"`
-	EmailAttr     string `yaml:"email_attribute"`
-	NameAttr      string `yaml:"name_attribute"`
-	SignRequests  bool   `yaml:"sign_requests"`
+	MetadataURL  string `yaml:"metadata_url"`
+	MetadataXML  string `yaml:"metadata_xml"`
+	EntityID     string `yaml:"entity_id"`
+	GroupsAttr   string `yaml:"groups_attribute"`
+	EmailAttr    string `yaml:"email_attribute"`
+	NameAttr     string `yaml:"name_attribute"`
+	SignRequests bool   `yaml:"sign_requests"`
+	// TrustEmail: SAML has no email_verified; turn on only when users can't change their email.
+	TrustEmail    bool   `yaml:"trust_email"`
 	SPCertificate string `yaml:"sp_certificate"`
 	SPPrivateKey  string `yaml:"sp_private_key"`
 }

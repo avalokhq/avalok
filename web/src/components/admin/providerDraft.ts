@@ -9,6 +9,8 @@ export interface ProviderDraft {
   id: string
   display_name: string
   enabled: boolean
+  /** Treat emails from this IdP as verified (OIDC without email_verified, or any SAML IdP). */
+  trust_email: boolean
   // OIDC
   issuer: string
   client_id: string
@@ -36,6 +38,7 @@ export function emptyProvider(kind: ProviderKind): ProviderDraft {
     id: '',
     display_name: '',
     enabled: true,
+    trust_email: false,
     issuer: '',
     client_id: '',
     client_secret: '',
@@ -61,6 +64,7 @@ export function providerToDraft(p: AuthProvider): ProviderDraft {
     id: p.id,
     display_name: p.display_name,
     enabled: p.enabled,
+    trust_email: c.trust_email === true,
     issuer: str(c.issuer),
     client_id: str(c.client_id),
     scopes,
@@ -81,6 +85,7 @@ export function draftToInput(d: ProviderDraft): AuthProviderInput {
   const config: Record<string, unknown> = {}
   const put = (k: string, v: string) => { if (v.trim()) config[k] = v.trim() }
   let secret: Record<string, string> | undefined
+  if (d.trust_email) config.trust_email = true
   if (d.kind === 'oidc') {
     put('issuer', d.issuer)
     put('client_id', d.client_id)

@@ -63,14 +63,21 @@ Wrong codes count toward the same lockout as wrong passwords.
 
 ## Single sign-on for existing accounts
 
-When someone signs in with SSO for the first time and a user with the same email already exists, Avalok signs them into **that** account, the same way GitLab links LDAP accounts. Their access, teams and history carry over. This is **Admin → Settings → Security → Link single sign-on by email**, on by default.
+When someone signs in with SSO for the first time and a user with the same email already exists, Avalok can sign them into **that** account, the same way GitLab links LDAP accounts. Their access, teams and history carry over. This is **Admin → Settings → Security → Link single sign-on by email**, on by default.
 
-For safety, Avalok never links automatically when:
+For safety, Avalok links automatically only when all of these are true:
 
-- the existing account is an **admin**; or
-- several users have that email.
+- **Link single sign-on by email** is on;
+- the provider vouches for the email: the OIDC `email_verified` claim is true, or the provider has **Trust emails from this provider** turned on;
+- exactly one user has that email;
+- that user is a **Member** or **Guest** (never an admin or auditor);
+- that user has **no password and no two-factor** of their own: for example someone added and invited who never set a password, or an SSO-only account.
 
-The person then sees *"You already have an Avalok account"*. They sign in with their password and link SSO themselves under **Profile → Security → Single sign-on → Link**, which asks for their password (and code) first. Admins can unlink an SSO sign-in under **Admin → Users → (user)**.
+If a user with that email exists but can't be linked, sign-in is refused and no second account is created. The person sees *"You already have an Avalok account"*. They sign in with their password and link SSO themselves under **Profile → Security → Single sign-on → Link**, which asks for their password (and code) first. Or an admin uses **Add sign-in → Email at the provider** ([below](#one-account-several-ways-in)). Admins can unlink an SSO sign-in under **Admin → Users → (user)**.
+
+**Trust emails from this provider** (`trust_email` in the config file, `trustEmail` in Helm values) treats the provider's emails as verified. Turn it on for Microsoft Entra ID, which sends no `email_verified`, and for SAML, which has no verified flag at all. Only do so when users can't change their own email at the IdP. Without it, SAML emails never link to existing accounts.
+
+Linking another sign-in, like turning off two-factor, asks for your password (and code). People with neither (SSO only) must instead have signed in within the last 10 minutes; otherwise they sign out, sign in again and retry.
 
 ## One account, several ways in
 
@@ -80,12 +87,12 @@ An account can have a password, one or more SSO sign-ins, or both. **Admin → U
 |---|---|
 | **Set a password** / **Temporary password** | Gives an SSO user a password as well: a one-time invite link (7 days) or a temporary password they change at the next sign-in. The username defaults to their email. Needs local sign-in to be on. |
 | **Remove** (next to the password) | Takes the password away from someone who can also sign in with SSO. Their two-factor setup and pending links go with it. Not possible for yourself or for `admin`. |
-| **Add sign-in → Email at the provider** | Links an SSO provider the next time that email signs in there, even for admins and even when **Link single sign-on by email** is off. Shows as **Waiting** until then; **Cancel** removes it. Use it when the IdP email differs from the Avalok email. |
+| **Add sign-in → Email at the provider** | Links an SSO provider the next time that email signs in there, even for admins, people with a password, and when **Link single sign-on by email** is off. The provider must vouch for the email (`email_verified`, or **Trust emails from this provider**). Shows as **Waiting** until then; **Cancel** removes it. Use it when the IdP email differs from the Avalok email, or for anyone who isn't linked automatically. |
 | **Add sign-in → User ID at the provider** | Links the provider's user ID (the `sub` claim, or the SAML NameID) right away. |
 
 ### Moving from passwords to SSO
 
-1. Add the SSO provider (**Admin → Single sign-on**). People whose IdP email matches their Avalok email are linked at their first SSO sign-in. For anyone else, or for admins, use **Add sign-in**.
+1. Add the SSO provider (**Admin → Single sign-on**). Members and Guests with no password or two-factor yet (for example, invited but never signed in) are linked at their first SSO sign-in when their verified IdP email matches. People who already have a password link SSO from their profile, or you use **Add sign-in** for them (and for admins).
 2. Check **Admin → Users**, filtered to **Password only**, until nobody is left who still needs a password.
 3. Turn local sign-in off (below). If anyone would lose their only way in, Avalok says how many and links to the list first.
 
@@ -101,8 +108,8 @@ From **Admin → Users → (user)**:
 
 | Action | Effect |
 |---|---|
-| **Reset password → link** | A one-time link, valid for **24 hours**. Their current password keeps working until they use it. |
-| **Reset password → temporary password** | Replaces their password now and signs them out everywhere. They must change it at the next sign-in. |
+| **Reset password → link** | A one-time link, valid for **24 hours**. Their current password keeps working until they use it. Using it revokes their API tokens. |
+| **Reset password → temporary password** | Replaces their password now, signs them out everywhere and revokes their API tokens. They must change it at the next sign-in before doing anything else. |
 | **Unlock** | Clears the lockout after too many failed sign-ins. |
 | **Reset 2FA** | Turns off two-factor and signs them out, so they can set it up again. |
 | **Edit details** | Change their name or email. |
@@ -143,6 +150,10 @@ Open your profile (top right) → **Password**. Enter the current password and t
 
 Or through the API: `PUT /api/v1/me/password` with `{ "current": "...", "new": "..." }`.
 
+Changing your password signs out your other sessions and revokes **all** your [API tokens]({{< relref "/docs/authentication/api-tokens" >}}); create new ones afterwards. The same happens to a user's tokens when an admin sets a temporary password, when a reset or invite link is used, and when `admin` is reset from the command line.
+
+After signing in with a temporary (generated) password, you can do nothing else until you change it: Avalok sends you to **Profile → Password**, and the API refuses other calls with `password_change_required`. You can't create API tokens until then either.
+
 ## Forgot the admin password: reset it from the command line
 
 You need shell access to where Avalok runs. That is the security boundary: anyone who can exec into the container can already read the database password and encryption key.
@@ -160,7 +171,7 @@ The command:
 
 1. sets a new random password for `admin` and prints it;
 2. **turns the local login back on** if it was disabled in **Admin → Settings**;
-3. signs out all existing `admin` sessions;
+3. signs out all existing `admin` sessions and revokes `admin`'s API tokens;
 4. writes an `auth.break_glass` event to the audit log.
 
 {{% alert context="warning" %}}

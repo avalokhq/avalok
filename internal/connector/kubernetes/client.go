@@ -70,11 +70,16 @@ func buildConfig(ctx context.Context, s settings) (*rest.Config, clientInfo, err
 		if lerr != nil {
 			return nil, info, fmt.Errorf("parsing kubeconfig: %w", lerr)
 		}
+		// Checked again here: connections saved before this check existed must not run plugins.
+		if err := checkKubeconfig(kc); err != nil {
+			return nil, info, fmt.Errorf("kubeconfig: %w", err)
+		}
 		overrides := &clientcmd.ConfigOverrides{CurrentContext: s.Context}
 		cfg, err = clientcmd.NewDefaultClientConfig(*kc, overrides).ClientConfig()
 		if err != nil {
 			return nil, info, fmt.Errorf("kubeconfig: %w", err)
 		}
+		cfg.ExecProvider, cfg.AuthProvider, cfg.Proxy = nil, nil, nil // belt and braces
 		ctxName := s.Context
 		if ctxName == "" {
 			ctxName = kc.CurrentContext

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/avalokhq/avalok/internal/authn"
 	"github.com/avalokhq/avalok/internal/model"
@@ -227,9 +228,20 @@ type reauthBody struct {
 	Code     string `json:"code"`
 }
 
+// recentSignIn is how fresh a session must be to stand in for a password and code.
+const recentSignIn = 10 * time.Minute
+
 // reauth re-confirms the signed-in user for a sensitive change: their password (local users)
-// and their second factor (when on).
-func (s *Server) reauth(r *http.Request, u *model.User, b reauthBody) error {
+// and their second factor (when on). Users with neither (single sign-on only) must have
+// signed in within recentSignIn, so a stolen old session can't be used.
+func (s *Server) reauth(r *http.Request, rc *reqCtx, b reauthBody) error {
+	u := rc.P.User
+	if !u.HasPassword && !u.MFAEnabled {
+		if rc.P.Session == nil || time.Since(rc.P.Session.CreatedAt) > recentSignIn {
+			return newErr(http.StatusForbidden, "reauth_required", "Sign out and sign in again to confirm it's you, then retry within 10 minutes.")
+		}
+		return nil
+	}
 	if u.HasPassword {
 		if err := s.Auth.VerifyCurrentPassword(r.Context(), u.ID, b.Password); err != nil {
 			if errors.Is(err, authn.ErrBadCredentials) {
@@ -261,7 +273,7 @@ func (s *Server) myMFADisable(w http.ResponseWriter, r *http.Request, rc *reqCtx
 		return errForbidden("Your role requires two-factor authentication, so it can't be turned off.").
 			withHint("Lost your device? Use a recovery code, or ask an administrator to reset it.")
 	}
-	if err := s.reauth(r, rc.P.User, body); err != nil {
+	if err := s.reauth(r, rc, body); err != nil {
 		return err
 	}
 	if err := s.Auth.DisableMFA(r.Context(), rc.P.User.ID); err != nil {
@@ -280,7 +292,7 @@ func (s *Server) myRecoveryCodes(w http.ResponseWriter, r *http.Request, rc *req
 	if !rc.P.User.MFAEnabled {
 		return authn.ErrMFANotEnabled
 	}
-	if err := s.reauth(r, rc.P.User, body); err != nil {
+	if err := s.reauth(r, rc, body); err != nil {
 		return err
 	}
 	codes, err := s.Auth.RegenerateRecoveryCodes(r.Context(), rc.P.User.ID)
@@ -304,7 +316,7 @@ func (s *Server) myIdentityLink(w http.ResponseWriter, r *http.Request, rc *reqC
 	if err := decode(r, &body); err != nil {
 		return err
 	}
-	if err := s.reauth(r, rc.P.User, body.reauthBody); err != nil {
+	if err := s.reauth(r, rc, body.reauthBody); err != nil {
 		return err
 	}
 	target, err := s.Auth.BeginLink(r.Context(), w, body.Provider, rc.P.User.ID)

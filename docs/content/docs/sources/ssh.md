@@ -113,6 +113,6 @@ Click **Add sources** to browse `/var/log`, journald units and containers, or ad
 - Lines longer than 64 KB are cut, with a `…[truncated]` marker.
 - Each viewer of the same source shares one remote `tail`. Different sources each take a session.
 - If the connection drops, Avalok reconnects and resumes, showing a marker for the gap.
-- SSH host keys change when a host is rebuilt. The test then fails with a fingerprint mismatch: check it's expected, then update **Host key fingerprint**.
+- SSH host keys change when a host is rebuilt. The test then fails with a fingerprint mismatch: check it's expected, then update **Host key fingerprint**. Changing the host, port, jump host or host-key settings of a connection requires entering its password or key again: the saved secret is never sent to a new address.
 
 More in [Troubleshooting: agents]({{< relref "/docs/troubleshooting/agents" >}}#ssh-and-winrm).

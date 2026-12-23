@@ -57,7 +57,7 @@ Open **Fleet → Connections**, select the cluster, and click **Test**. The firs
 | Step that fails | Message or cause | Fix |
 |---|---|---|
 | **Resolved credentials** (in-cluster) | `in-cluster config: ...` | In-cluster mode works only when Avalok runs inside that cluster with a mounted service account token. |
-| **Resolved credentials** (kubeconfig) | `parsing kubeconfig`, or `exec plugin` errors | Exec plugins (`aws`, `gcloud`, `kubelogin`) can't run inside Avalok. Use a kubeconfig with a service account token or a client certificate. See [Kubernetes]({{< relref "/docs/sources/kubernetes" >}}). |
+| **Resolved credentials** (kubeconfig) | `parsing kubeconfig`, `exec plugins are not allowed`, or another `... is not allowed` | Avalok refuses exec and auth-provider plugins (`aws`, `gcloud`, `kubelogin`), file paths, impersonation, username/password, `proxy-url` and non-https servers. Use a kubeconfig with a service account token or a client certificate pasted inline (`*-data` fields). See [Kubernetes]({{< relref "/docs/sources/kubernetes" >}}). |
 | **Resolved credentials** (EKS) | `loading AWS credentials`, `sts:GetCallerIdentity failed`, `eks:DescribeCluster ... AccessDenied` | Give Avalok's pod an AWS identity (IRSA or Pod Identity) allowed to call `eks:DescribeCluster`, and `sts:AssumeRole` when you set a role. |
 | **Resolved credentials** (AKS) | `azure credentials ...` | Turn on Workload Identity for the Avalok service account (`workloadIdentity.azure`), or assign a managed identity. |
 | **API server reachable** | `Unauthorized` on EKS | Add an **EKS access entry** for the identity (or an `aws-auth` mapping). |

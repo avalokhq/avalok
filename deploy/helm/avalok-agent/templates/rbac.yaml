@@ -96,9 +96,9 @@ subjects:
     name: {{ $sa }}
     namespace: {{ .Release.Namespace }}
 ---
-# The agent's identity Secret. "create" cannot be limited to a name (the object does not
-# exist yet), so it is allowed for Secrets in this namespace only; reads and updates are
-# limited to the state Secret itself.
+# The agent's identity Secret (created by the chart, see secret.yaml): reads and updates of
+# that one Secret only. No "create": it can't be limited to a name, and creating Secrets in a
+# namespace can mint tokens for its service accounts.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
@@ -107,9 +107,6 @@ metadata:
   labels:
     {{- include "avalok-agent.labels" . | nindent 4 }}
 rules:
-  - apiGroups: [""]
-    resources: ["secrets"]
-    verbs: ["create"]
   - apiGroups: [""]
     resources: ["secrets"]
     resourceNames: [{{ include "avalok-agent.stateSecret" . | quote }}]

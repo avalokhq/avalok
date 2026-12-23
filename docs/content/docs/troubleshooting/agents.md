@@ -24,12 +24,13 @@ Check the config file without restarting: `sudo avalok-agent check-config`.
 | `the enrollment token is invalid, expired or has no uses left` | Create a new token under **Fleet → Agents → Enroll agents**. Tokens can have **Max uses** and **Expires after**. |
 | `not enrolled and no enrollment token` | Pass `--token` (Linux), `-Token` (Windows) or `--set token=` (Helm), or set `token:` in the config. |
 | `enrollment token is missing (set AVALOK_AGENT_TOKEN)` | Same. |
-| `too many enrollment attempts; wait a minute and retry` | Rate limit from the server. Wait, then retry. Common when a golden image enrolls many VMs at once with a bad token. |
+| `too many enrollment attempts; wait a minute and retry` | Rate limit from the server, per client IP. Wait, then retry. Common when a golden image enrolls many VMs at once with a bad token. Behind a reverse proxy, set `AVALOK_SERVER_TRUSTED_PROXIES`, or every agent counts as the proxy's IP. |
+| `the agent on this machine was revoked in Avalok ...` | An agent from this machine (same hostname) enrolled with this token was revoked. Delete the revoked agent under **Fleet → Agents**, or use a new token. |
 | `... answered 404: is this an Avalok server with the agent gateway enabled?` | `server` points at the wrong address, or a proxy doesn't forward `/agent/`. Use Avalok's public URL. |
 | `unexpected enrollment response from ... (is this an Avalok server?)` | A proxy or login page answered instead of Avalok. Check `server` and the proxy settings. |
 | `x509: certificate signed by unknown authority` | Avalok uses a private CA. Set `tls.ca_file` (VM) or `tls.caSecret` (cluster). |
 | `connecting to ... timed out` / `no such host` | The host can't reach Avalok on 443. Check DNS, egress firewall rules, security groups, or set a proxy. |
-| `enrolled as ... but could not save the state to ...` | The state directory isn't writable. Linux: `/var/lib/avalok-agent` must belong to the agent user. Cluster: the agent needs RBAC on its state Secret (the chart creates it). |
+| `enrolled as ... but could not save the state to ...` | The state directory isn't writable. Linux: `/var/lib/avalok-agent` must belong to the agent user. Cluster: the chart creates the (empty) state Secret and the agent may only read and update it, not create it. If the Secret was deleted, run `helm upgrade` to recreate it. |
 | `the server refused this agent version ...: upgrade avalok-agent` | The agent is too old for the server. Re-run the installer to upgrade. |
 
 ## The agent shows offline
@@ -39,7 +40,7 @@ Check the config file without restarting: `sudo avalok-agent check-config`.
 | The service is stopped | `systemctl status avalok-agent` | `sudo systemctl start avalok-agent` |
 | Network or proxy | `connection lost` or timeouts in the log; the agent retries with a backoff of 1 to 60 seconds | Allow outbound 443 to Avalok. For a proxy, set `proxy:` in the config (Linux installers save `HTTPS_PROXY` to `/etc/avalok-agent/agent.env`). |
 | A proxy or load balancer cuts idle WebSockets | `no message from the hub for 60s, reconnecting` every few minutes | Raise the proxy's idle timeout above 60 seconds. See [WebSockets and proxies]({{< relref "/docs/troubleshooting/websockets-and-proxies" >}}). |
-| The agent was revoked | `this agent was revoked in Avalok` | Delete the state file (`/var/lib/avalok-agent/state.json`, `C:\ProgramData\Avalok\state\state.json`, or the cluster agent's state Secret), then enroll again with a new token. |
+| The agent was revoked | `this agent was revoked in Avalok`; the agent doesn't try to enroll again on its own | Delete the agent under **Fleet → Agents**. Then delete the state file (`/var/lib/avalok-agent/state.json`, `C:\ProgramData\Avalok\state\state.json`, or the cluster agent's state Secret, then `helm upgrade` to recreate it empty) and enroll again with a new token. If the machine may be compromised, also revoke the token it used. |
 | `unknown agent or wrong secret` | The agent was deleted in Avalok, or the state file was copied from another machine. | Delete the state file, then enroll with a new token. |
 | Cloned VMs fight over one identity | Two hosts flap online/offline under one name | Never bake `state.json` into an image. Delete it on each clone and enroll each one. See [VM agent]({{< relref "/docs/sources/vm-agent" >}}). |
 

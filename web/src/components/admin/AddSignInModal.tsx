@@ -92,7 +92,7 @@ export default function AddSignInModal({ user, onClose, onSaved }: { user: User;
               label="Their email at the provider"
               htmlFor="sign-in-value"
               error={fieldErr}
-              help="Their next sign-in with this email is linked to this account, even if it's an admin. Until then it shows as waiting."
+              help="Their next sign-in with this email is linked to this account, even if it's an admin, but only when the provider marks the email verified or is set to trust emails. Otherwise use their user ID. Until then it shows as waiting."
             >
               <Input id="sign-in-value" type="email" autoFocus value={value} onChange={e => setValue(e.target.value)} invalid={!!fieldErr} placeholder="jo.smith@corp.example" />
             </FormField>

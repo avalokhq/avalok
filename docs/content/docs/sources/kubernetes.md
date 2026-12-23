@@ -57,6 +57,17 @@ Add a connection under **Fleet → Connections → Add connection → Kubernetes
 **Kubeconfig exec plugins don't work.** Kubeconfigs produced by `aws eks update-kubeconfig`, `gcloud container clusters get-credentials` or `az aks get-credentials` with `kubelogin` call a program (`exec:`) to get a token. That program isn't in the Avalok container. Use the **Amazon EKS** or **Azure AKS** mode for those clouds, or a kubeconfig with a ServiceAccount token (below).
 {{% /alert %}}
 
+Avalok refuses a kubeconfig that would make it run programs or read files on its own host. Anywhere in the file, these are not allowed:
+
+- `exec` plugins (`aws`, `gcloud`, `kubelogin`) and `auth-provider` plugins;
+- `tokenFile`, and `client-certificate`, `client-key` or `certificate-authority` file paths;
+- impersonation (`as`, `as-uid`, `as-groups`, `as-user-extra`);
+- `username` and `password`;
+- `proxy-url`;
+- a `server` that isn't `https://`.
+
+Paste credentials inline instead: a ServiceAccount `token`, or `client-certificate-data` and `client-key-data`, with `certificate-authority-data` for the CA.
+
 ### Make a kubeconfig with a read-only ServiceAccount token
 
 Run against the cluster you want Avalok to read:
@@ -217,7 +228,7 @@ A discovered source gets:
 | Labels on the connection (for example `env=prod`) | Inherited. |
 | `avalok.io/kind`, `avalok.io/connection`, `avalok.io/service` | Set by Avalok. |
 
-The reserved `avalok.io/*` labels can't be overridden by the annotation, so a team can't relabel its workload into another team's cluster or namespace. Services also get `app.kubernetes.io/part-of` as a label, if set.
+The annotation can't set the reserved `avalok.io/*` labels: such keys in `avalok.io/labels` are ignored, so a team can't relabel its workload into another team's cluster or namespace. Services also get `app.kubernetes.io/part-of` as a label, if set.
 
 In the UI, discovered sources can only have their **labels** and **service** changed; everything else is owned by the annotation. If you delete a discovered source in the UI, it comes back on the next scan as long as the annotation is there.
 
@@ -248,10 +259,10 @@ Reading a cluster over its API server needs network access to it. When that isn'
 | `rbac.clusterWide` | No | `true` (default): read every namespace. `false`: only the namespaces in `rbac.namespaces` (default: the release namespace). |
 | `proxy` | No | `""` uses `HTTPS_PROXY`/`NO_PROXY` from `extraEnv`, `none` connects directly, or a proxy URL. |
 | `tls.caSecret` | No | A Secret with your CA certificate (key `ca.crt`) when Avalok uses a private CA. |
-| `stateSecretName` | No | Where the agent keeps its identity after enrolling. Default `<release>-state`. |
+| `stateSecretName` | No | Where the agent keeps its identity after enrolling. Default `<release>-state`. The chart creates this Secret (empty) and keeps it on uninstall. |
 | `resources` | No | Default request 50m / 64Mi, limit 512Mi. Memory grows with the number of pods tailed at once. |
 
-After enrolling, the agent keeps its identity (agent ID and secret) in the state Secret, so it survives rescheduling without a volume and the token is no longer needed. If that Secret is deleted, delete the agent in **Fleet → Agents** and enroll again with a new token. The agent's ServiceAccount is read-only (namespaces, pods, pod logs, workloads) plus access to its own state Secret.
+After enrolling, the agent keeps its identity (agent ID and secret) in the state Secret, so it survives rescheduling without a volume and the token is no longer needed. The chart creates that Secret empty and keeps it on uninstall, so a reinstall keeps the identity. If the Secret is deleted, run `helm upgrade` to recreate it, then delete the agent in **Fleet → Agents** and enroll again with a new token. The agent's ServiceAccount is read-only (namespaces, pods, pod logs, workloads) plus get and update on its own state Secret; it can't create Secrets.
 
 Common problems show in the agent's logs:
 

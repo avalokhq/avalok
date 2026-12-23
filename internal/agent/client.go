@@ -208,7 +208,8 @@ func (a *Agent) connectLoop(ctx context.Context) error {
 		case errors.As(err, &ae):
 			a.recordError(ctx, err)
 			cfg := a.cfg.Load()
-			if cfg.Token != "" && !reenrolled {
+			// 403 means revoked: enrolling again would undo an admin's decision.
+			if cfg.Token != "" && !reenrolled && ae.status != http.StatusForbidden {
 				reenrolled = true
 				a.log.Warn("agent credentials rejected, trying to enroll again with the configured token")
 				if st, eerr := Enroll(ctx, cfg, a.facts); eerr == nil {

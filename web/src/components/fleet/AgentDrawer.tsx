@@ -68,7 +68,7 @@ export default function AgentDrawer({ agent, newest, canManage, onClose, onChang
   async function revoke() {
     const ok = await confirm({
       title: `Revoke ${agent.name}?`,
-      description: 'The agent is disconnected immediately and its key stops working. Its sources stop receiving logs. To bring the machine back, it must be re-enrolled with a new token.',
+      description: "The agent is disconnected immediately and its key stops working. Its sources stop receiving logs. It can't enroll itself again with the same token: to bring it back, delete the agent and enroll it again. If the machine may be compromised, also revoke the enrollment token it used.",
       confirmLabel: 'Revoke agent',
       danger: true,
     })

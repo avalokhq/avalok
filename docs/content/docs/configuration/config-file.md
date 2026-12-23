@@ -57,6 +57,7 @@ auth:
       scopes: [openid, profile, email]
       groups_claim: groups
       email_claim: email
+      trust_email: true               # Entra sends no email_verified; only if users can't change their email
 
   saml:
     - id: okta-saml
@@ -65,6 +66,7 @@ auth:
       groups_attribute: groups
       email_attribute: email
       name_attribute: displayName
+      trust_email: true               # SAML has no verified flag; only if users can't change their email
 
 hub:
   buffer_lines: 5000

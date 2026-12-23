@@ -260,3 +260,50 @@ func listIIS(ctx context.Context, run func(context.Context, string) (*winrmclien
 	}
 	return sites, how, sysLogs, nil
 }
+
+// isRotationOf reports whether name is the log base itself or one of its rotations, e.g. for
+// "app.log": "app.log.1", "app.log.2024-01-31.gz", "app.1.log", "app-20240131.log" or
+// "app_2024-01-31.zip". The part added to the name must be a number or date, so sibling files
+// that merely share the stem (appsettings.json, app.config) never match.
+func isRotationOf(name, base string) bool {
+	name, base = strings.ToLower(name), strings.ToLower(base)
+	if name == base {
+		return true
+	}
+	if rest, ok := strings.CutPrefix(name, base); ok && rest != "" && strings.ContainsRune(".-_", rune(rest[0])) {
+		return rotationSuffix(trimCompressed(rest[1:]))
+	}
+	st := stem(base)
+	ext := base[len(st):] // ".log", or "" when the base has no extension
+	n := trimCompressed(name)
+	if rest, ok := strings.CutPrefix(n, st); ok && rest != "" && strings.ContainsRune(".-_", rune(rest[0])) {
+		if mid, ok := strings.CutSuffix(rest[1:], ext); ok && (ext != "" || mid != "") {
+			return rotationSuffix(mid)
+		}
+	}
+	return false
+}
+
+// rotationSuffix: digits with date/number separators, at least one digit.
+func rotationSuffix(s string) bool {
+	digit := false
+	for _, r := range s {
+		switch {
+		case r >= '0' && r <= '9':
+			digit = true
+		case r == '-' || r == '_' || r == '.':
+		default:
+			return false
+		}
+	}
+	return digit
+}
+
+func trimCompressed(name string) string {
+	for _, ext := range compressedExts {
+		if t, ok := strings.CutSuffix(name, ext); ok {
+			return t
+		}
+	}
+	return name
+}
