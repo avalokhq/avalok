@@ -1,4 +1,4 @@
-import { useId, useState } from 'react'
+import { useState } from 'react'
 import { Plus, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import Input from './Input'
@@ -30,8 +30,6 @@ function toLabels(rows: Row[]): Record<string, string> {
 export default function LabelEditor({ value, onChange, known, addLabel = 'Add label', className }: LabelEditorProps) {
   // Rows are local so a half-typed key (or duplicate) doesn't vanish while editing.
   const [rows, setRows] = useState<Row[]>(() => toRows(value))
-  const keysId = useId()
-  const valuesId = useId()
 
   function update(next: Row[]) {
     setRows(next)
@@ -49,7 +47,7 @@ export default function LabelEditor({ value, onChange, known, addLabel = 'Add la
             aria-label={`Label ${i + 1} key`}
             placeholder="key"
             value={r.k}
-            list={keys.length ? keysId : undefined}
+            suggestions={known ? keys : undefined}
             invalid={dupes.has(r.k.trim())}
             onChange={e => update(rows.map((x, j) => (j === i ? { ...x, k: e.target.value } : x)))}
             className="font-mono text-xs"
@@ -59,15 +57,10 @@ export default function LabelEditor({ value, onChange, known, addLabel = 'Add la
             aria-label={`Label ${i + 1} value`}
             placeholder="value"
             value={r.v}
-            list={known?.[r.k] ? `${valuesId}-${i}` : undefined}
+            suggestions={known ? known[r.k] ?? [] : undefined}
             onChange={e => update(rows.map((x, j) => (j === i ? { ...x, v: e.target.value } : x)))}
             className="font-mono text-xs"
           />
-          {known?.[r.k] && (
-            <datalist id={`${valuesId}-${i}`}>
-              {known[r.k].map(v => <option key={v} value={v} />)}
-            </datalist>
-          )}
           <IconButton label="Remove label" variant="danger" onClick={() => update(rows.filter((_, j) => j !== i))}>
             <X className="size-3.5" />
           </IconButton>
@@ -79,11 +72,6 @@ export default function LabelEditor({ value, onChange, known, addLabel = 'Add la
           {addLabel}
         </Button>
       </div>
-      {keys.length > 0 && (
-        <datalist id={keysId}>
-          {keys.map(k => <option key={k} value={k} />)}
-        </datalist>
-      )}
     </div>
   )
 }
