@@ -1,4 +1,3 @@
-import { useId } from 'react'
 import { AlertTriangle, Plus, X } from 'lucide-react'
 import Button from '../ui/Button'
 import ChipInput from '../ui/ChipInput'
@@ -19,31 +18,18 @@ interface Props {
   preview?: React.ReactNode
 }
 
-function Datalist({ id, options }: { id: string; options: string[] }) {
-  if (options.length === 0) return null
-  return <datalist id={id}>{options.map(o => <option key={o} value={o} />)}</datalist>
-}
-
 function KeyInput({ value, onChange, keys, label }: { value: string; onChange: (v: string) => void; keys: string[]; label: string }) {
-  const listId = useId()
-  return (
-    <>
-      <Input value={value} onChange={e => onChange(e.target.value)} placeholder="label key" list={listId} aria-label={label} className="font-mono text-xs" />
-      <Datalist id={listId} options={keys} />
-    </>
-  )
+  return <Input value={value} onChange={e => onChange(e.target.value)} placeholder="label key" suggestions={keys} aria-label={label} className="font-mono text-xs" />
 }
 
 function LabelRowEditor({ row, keys, values, onChange, onRemove, name }: {
   row: LabelRow; keys: string[]; values: string[]; onChange: (r: LabelRow) => void; onRemove: () => void; name: string
 }) {
-  const valueList = useId()
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] items-center gap-2">
       <KeyInput value={row.key} onChange={key => onChange({ ...row, key })} keys={keys} label={`${name} label key`} />
       <span aria-hidden className="font-mono text-xs text-fg-muted">=</span>
-      <Input value={row.value} onChange={e => onChange({ ...row, value: e.target.value })} placeholder="value" list={valueList} aria-label={`${name} label value`} className="font-mono text-xs" />
-      <Datalist id={valueList} options={values} />
+      <Input value={row.value} onChange={e => onChange({ ...row, value: e.target.value })} placeholder="value" suggestions={values} aria-label={`${name} label value`} className="font-mono text-xs" />
       <IconButton label="Remove condition" variant="danger" onClick={onRemove}><X className="size-4" /></IconButton>
     </div>
   )

@@ -1,12 +1,13 @@
-import { useId, useState } from 'react'
+import { useRef, useState } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { useSuggestions } from './Suggestions'
 
 interface ChipInputProps {
   values: string[]
   onChange: (values: string[]) => void
   placeholder?: string
-  /** Autocomplete suggestions (rendered through a native datalist). */
+  /** Autocomplete suggestions, shown in a themed list under the field. */
   suggestions?: string[]
   invalid?: boolean
   id?: string
@@ -21,7 +22,14 @@ interface ChipInputProps {
  */
 export default function ChipInput({ values, onChange, placeholder = 'Type and press Enter', suggestions, invalid, id, className, ...rest }: ChipInputProps) {
   const [draft, setDraft] = useState('')
-  const listId = useId()
+  const fieldRef = useRef<HTMLDivElement>(null)
+  const suggest = useSuggestions({
+    options: (suggestions ?? []).filter(s => !values.includes(s)),
+    query: draft,
+    anchorRef: fieldRef,
+    onPick: v => add(v),
+    label: rest['aria-label'] ? `${rest['aria-label']} suggestions` : 'Suggestions',
+  })
 
   function add(raw: string) {
     const items = raw.split(/[,\n]/).map(s => s.trim()).filter(Boolean)
@@ -32,6 +40,7 @@ export default function ChipInput({ values, onChange, placeholder = 'Type and pr
   }
 
   function onKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (suggest.onKeyDown(e)) return
     if ((e.key === 'Enter' || e.key === ',' || (e.key === 'Tab' && draft.trim())) && draft.trim()) {
       e.preventDefault()
       add(draft)
@@ -42,6 +51,7 @@ export default function ChipInput({ values, onChange, placeholder = 'Type and pr
 
   return (
     <div
+      ref={fieldRef}
       className={cn(
         'flex min-h-8 w-full flex-wrap items-center gap-1 rounded-control border bg-surface-sunken px-1.5 py-1 transition-[border-color,box-shadow] duration-150',
         'focus-within:border-accent focus-within:ring-3 focus-within:ring-accent-soft hover:border-line-strong',
@@ -66,23 +76,19 @@ export default function ChipInput({ values, onChange, placeholder = 'Type and pr
         id={id}
         aria-label={rest['aria-label']}
         aria-invalid={invalid || undefined}
+        {...suggest.inputProps}
         value={draft}
-        list={suggestions?.length ? listId : undefined}
         placeholder={values.length === 0 ? placeholder : undefined}
         onChange={e => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
-        onBlur={() => { if (draft.trim()) add(draft) }}
+        onBlur={() => { suggest.inputProps.onBlur(); if (draft.trim()) add(draft) }}
         onPaste={e => {
           const text = e.clipboardData.getData('text')
           if (/[,\n]/.test(text)) { e.preventDefault(); add(text) }
         }}
         className="h-6 min-w-24 flex-1 bg-transparent px-1 text-sm text-fg outline-none placeholder:text-fg-faint"
       />
-      {suggestions && suggestions.length > 0 && (
-        <datalist id={listId}>
-          {suggestions.filter(s => !values.includes(s)).map(s => <option key={s} value={s} />)}
-        </datalist>
-      )}
+      {suggest.popup}
     </div>
   )
 }

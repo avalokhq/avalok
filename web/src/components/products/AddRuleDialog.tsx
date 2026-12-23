@@ -1,4 +1,4 @@
-import { useId, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import Modal from '../ui/Modal'
 import Button from '../ui/Button'
 import FormField from '../ui/FormField'
@@ -90,7 +90,6 @@ function SingleRuleDialog({ kind, saving, error, onClose, onAdd }: {
   const [service, setService] = useState<Service | null>(null)
   const [selector, setSelector] = useState<SelectorDraft>(() => toDraft(undefined))
   const [note, setNote] = useState('')
-  const nsList = useId()
 
   const needsConnections = kind === 'namespace' || kind === 'connection'
   const needsAgents = kind === 'namespace' || kind === 'agent'
@@ -151,8 +150,7 @@ function SingleRuleDialog({ kind, saving, error, onClose, onAdd }: {
               </Select>
             </FormField>
             <FormField label="Namespace" required hint="e.g. oauth-nonprod">
-              <Input value={namespace} onChange={e => setNamespace(e.target.value.trim())} list={nsList} placeholder="namespace" className="font-mono" />
-              <datalist id={nsList}>{(labels.data?.keys[NAMESPACE] ?? []).map(n => <option key={n} value={n} />)}</datalist>
+              <Input value={namespace} onChange={e => setNamespace(e.target.value.trim())} suggestions={labels.data?.keys[NAMESPACE] ?? []} placeholder="namespace" aria-label="Namespace" className="font-mono" />
             </FormField>
           </>
         )}

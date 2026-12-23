@@ -79,15 +79,12 @@ export default function AuditTab() {
           <FormField label="Action" htmlFor="audit-action" hint="prefix">
             <Input
               id="audit-action"
-              list="audit-action-prefixes"
               value={action}
               onChange={e => setAction(e.target.value)}
               placeholder="e.g. auth. or user.update"
+              suggestions={ACTION_PREFIXES}
               className="font-mono"
             />
-            <datalist id="audit-action-prefixes">
-              {ACTION_PREFIXES.map(p => <option key={p} value={p} />)}
-            </datalist>
           </FormField>
           <FormField label="From" htmlFor="audit-from" error={rangeError}>
             <Input id="audit-from" type="datetime-local" value={from} onChange={e => setFrom(e.target.value)} invalid={!!rangeError} />
