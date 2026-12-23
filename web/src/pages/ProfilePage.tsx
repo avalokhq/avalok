@@ -12,7 +12,7 @@ import ApiTokens from '../components/profile/ApiTokens'
 import PasswordForm from '../components/profile/PasswordForm'
 import SecurityPanel from '../components/profile/SecurityPanel'
 import { useCapabilities, useSession } from '../lib/session'
-import { GLOBAL_ROLE_HELP, GLOBAL_ROLE_LABEL, GLOBAL_ROLE_TONE, ROLE_HELP, ROLE_TONE } from '../lib/roles'
+import { GLOBAL_ROLE_HELP, GLOBAL_ROLE_LABEL, GLOBAL_ROLE_TONE } from '../lib/roles'
 import { formatDateTime, formatRelative } from '../lib/format'
 
 /** Who you are, what you can reach, security (2FA, linked sign-ins), API tokens and password. */
@@ -84,7 +84,7 @@ export default function ProfilePage() {
           </div>
         </section>
 
-        <Section title="Teams" description="Your access comes from these teams. Each team's role applies to the services and sources its policies match.">
+        <Section title="Teams" description="Access grants given to these teams apply to you.">
           {me.teams.length === 0 ? (
             caps.admin ? (
               <Alert tone="info">You're not in any team, but as an admin you can see and manage everything.</Alert>
@@ -95,7 +95,7 @@ export default function ProfilePage() {
                 Ask an Avalok admin to add you to a team or a product.
               </Alert>
             ) : (
-              <Alert tone="info">You're not in any team. Your access comes from the products you're assigned to.</Alert>
+              <Alert tone="info">You're not in any team. Any access you have was given to you directly.</Alert>
             )
           ) : (
             <ul className="divide-y divide-line overflow-hidden rounded-card border border-line bg-surface shadow-sm">
@@ -103,9 +103,6 @@ export default function ProfilePage() {
                 <li key={t.id} className="flex items-center gap-3 px-4 py-3">
                   <Users className="size-4 shrink-0 text-fg-muted" />
                   <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg">{t.name}</span>
-                  <Tooltip content={ROLE_HELP[t.role]}>
-                    <span tabIndex={0}><Badge tone={ROLE_TONE[t.role]}>{t.role}</Badge></span>
-                  </Tooltip>
                 </li>
               ))}
             </ul>

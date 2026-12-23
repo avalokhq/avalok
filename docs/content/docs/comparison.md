@@ -32,7 +32,7 @@ Most teams use it **next to** an aggregation stack. Avalok covers "what is this 
 | Log files in S3, Azure Blob/Files, GCS | Yes | No | No | No | No | Via ingestion |
 | Web UI | Yes | No | Yes | Yes | Grafana | Kibana |
 | SSO (OIDC and SAML) | Yes | No | No | Limited | Grafana | Paid tiers or plugins |
-| Per-team access by labels | Yes | Kubernetes RBAC | Kubernetes RBAC | Limited | Grafana / tenants | Yes |
+| Per-team access by product labels | Yes | Kubernetes RBAC | Kubernetes RBAC | Limited | Grafana / tenants | Yes |
 | Audit log of who read what | Yes | API server audit | No | No | Limited | Paid tiers |
 | Users need cluster or cloud credentials | No | Yes | Yes | No | No | No |
 | Copies and stores your logs | No | No | No | No | Yes | Yes |
@@ -46,13 +46,13 @@ Most teams use it **next to** an aggregation stack. Avalok covers "what is this 
 
 `kubectl logs` and [Stern](https://github.com/stern/stern) are great for people who already have cluster access.
 
-**Use Avalok when** people who shouldn't have `kubectl` access to production still need to read logs, or when you need one place for many clusters plus VMs and storage. Avalok holds the cluster credentials; people sign in with SSO and see only the services their team is allowed to see. Every view is in the audit log.
+**Use Avalok when** people who shouldn't have `kubectl` access to production still need to read logs, or when you need one place for many clusters plus VMs and storage. Avalok holds the cluster credentials; people sign in with SSO and see only the products they've been given access to. Every view is in the audit log.
 
 ### Avalok vs Kubetail
 
 [Kubetail](https://github.com/kubetail-org/kubetail) is a log dashboard for Kubernetes that uses the viewer's cluster access.
 
-**Use Avalok when** you also need VM and object-storage logs, SSO with team policies independent of Kubernetes RBAC, an audit trail, or many clusters in one catalog.
+**Use Avalok when** you also need VM and object-storage logs, SSO with per-product access independent of Kubernetes RBAC, an audit trail, or many clusters in one catalog.
 
 ### Avalok vs Dozzle
 

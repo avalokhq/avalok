@@ -16,11 +16,11 @@ While reading, **Hide folders** gives the file the whole width, and the folder p
 
 | Action | Who | Notes |
 |---|---|---|
-| **Browse** | viewer and up | Folders and files under the source's prefix or allowed paths, with size and modified time. |
-| **Read** | viewer and up | Opens the file at the **end** (the newest lines), 500 lines at a time. Scroll up to load earlier pages, or jump to the start. `.gz` files are decompressed for you. Audited as `file.read`. |
-| **Search** | operator and up | Finds lines in one file or a whole folder. Audited as `file.search`. |
-| **Download** | operator and up | Downloads the original file, unchanged. Audited as `file.download`. |
-| **Tail** | viewer and up | Live-tails the file you're looking at. |
+| **Browse** | everyone with access | Folders and files under the source's prefix or allowed paths, with size and modified time. |
+| **Read** | everyone with access | Opens the file at the **end** (the newest lines), 500 lines at a time. Scroll up to load earlier pages, or jump to the start. `.gz` files are decompressed for you. Audited as `file.read`. |
+| **Search** | everyone with access | Finds lines in one file or a whole folder. Audited as `file.search`. |
+| **Download** | everyone with access, except Guests | Downloads the original file, unchanged. Audited as `file.download`. |
+| **Tail** | everyone with access | Live-tails the file you're looking at. |
 
 ## Search
 

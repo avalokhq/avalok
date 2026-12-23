@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/avalokhq/avalok/internal/authz"
 	"github.com/avalokhq/avalok/internal/connector"
 	"github.com/avalokhq/avalok/internal/hub"
 	"github.com/avalokhq/avalok/internal/model"
@@ -91,77 +92,12 @@ func (s *Server) sourceFor(ctx context.Context, rc *reqCtx, id string, need mode
 	return src, nil
 }
 
-// effectiveLabels mirrors the store's computation so editor checks can run before a write.
-func (s *Server) effectiveLabels(ctx context.Context, src *model.Source) (model.Labels, error) {
-	out := model.Labels{}
-	reserved := model.Labels{model.LabelKind: string(src.Kind)}
-	if src.ID != "" {
-		reserved[model.LabelSourceID] = src.ID
-	}
-	if ns, _ := src.Config["namespace"].(string); ns != "" && src.Kind == model.SourceK8sWorkload {
-		reserved[model.LabelNamespace] = ns
-	}
-	if src.ConnectionID != "" {
-		c, err := s.Store.GetConnection(ctx, src.ConnectionID, false)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil, errInvalid("connection_id", "That connection does not exist.")
-			}
-			return nil, err
-		}
-		out = out.Merge(c.Labels)
-		reserved[model.LabelConnection] = c.Name
-		reserved[model.LabelConnectionID] = c.ID
-	}
-	if src.AgentID != "" {
-		a, err := s.Store.GetAgent(ctx, src.AgentID)
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil, errInvalid("agent_id", "That agent does not exist.")
-			}
-			return nil, err
-		}
-		out = out.Merge(a.Labels)
-		reserved[model.LabelAgent] = a.Name
-		reserved[model.LabelAgentID] = a.ID
-	}
-	if src.ServiceID != "" {
-		sv, err := s.Store.GetService(ctx, src.ServiceID, store.Visibility{All: true})
-		if err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return nil, errInvalid("service_id", "That service does not exist.")
-			}
-			return nil, err
-		}
-		out = out.Merge(sv.Labels)
-		reserved[model.LabelService] = sv.Name
-		reserved[model.LabelServiceID] = sv.ID
-	}
-	return out.Merge(src.Labels).Merge(reserved), nil
-}
-
-// requireEditorOn checks that the caller is an editor on a source shaped like src.
-func (s *Server) requireEditorOn(ctx context.Context, rc *reqCtx, src *model.Source) error {
+// requireCatalogAdmin: only administrators change the Catalog.
+func requireCatalogAdmin(rc *reqCtx) error {
 	if rc.admin() {
 		return nil
 	}
-	labels, err := s.effectiveLabels(ctx, src)
-	if err != nil {
-		return err
-	}
-	if !rc.Sub.Can(labels, model.RoleEditor) {
-		return errForbidden("You need the editor role on sources with these labels.").
-			withHint("Pick labels or a service covered by one of your team's editor policies, or ask an administrator.")
-	}
-	return nil
-}
-
-func serviceLabelsFor(sv *model.Service) model.Labels {
-	reserved := model.Labels{model.LabelService: sv.Name}
-	if sv.ID != "" {
-		reserved[model.LabelServiceID] = sv.ID
-	}
-	return sv.Labels.Merge(reserved)
+	return errForbidden("Only administrators can change the Catalog.")
 }
 
 func labelFilters(r *http.Request) ([]string, error) {
@@ -191,7 +127,7 @@ func (s *Server) serviceFilter(r *http.Request, rc *reqCtx) (store.ServiceFilter
 		return store.ServiceFilter{}, err
 	}
 	f := store.ServiceFilter{Q: q.Get("q"), Labels: labels, Health: q.Get("health"), Origin: q.Get("origin"),
-		Sort: q.Get("sort"), Vis: store.VisibleTo(rc.Sub, model.RoleViewer)}
+		Sort: q.Get("sort"), Vis: store.VisibleTo(rc.Sub, model.RoleRead)}
 	// group=key=value narrows to one group of the grouped view; group=key= is "no value".
 	for _, g := range q["group"] {
 		k, v, found := strings.Cut(g, "=")
@@ -233,7 +169,7 @@ func (s *Server) productGroupFilter(ctx context.Context, rc *reqCtx, f *store.Se
 		f.Product = &store.ProductScope{Selectors: model.CompileRules(p.Rules)}
 		return nil
 	}
-	ps, err := s.Store.ListProducts(ctx, store.ProductFilter{Vis: f.Vis, Teams: rc.Sub.Teams})
+	ps, err := s.Store.ListProducts(ctx, accessibleProducts(rc, store.ProductFilter{Vis: f.Vis}))
 	if err != nil {
 		return err
 	}
@@ -340,9 +276,8 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request, rc *reqCt
 	if err := body.apply(sv); err != nil {
 		return err
 	}
-	if !rc.admin() && !rc.Sub.Can(serviceLabelsFor(sv), model.RoleEditor) {
-		return errForbidden("You need an editor policy matching this service's labels to create it.").
-			withHint("Add the labels your team's editor policy matches (for example team=payments), or ask an administrator.")
+	if err := requireCatalogAdmin(rc); err != nil {
+		return err
 	}
 	if err := s.Store.CreateService(r.Context(), sv); err != nil {
 		if errors.Is(err, store.ErrConflict) {
@@ -355,7 +290,7 @@ func (s *Server) createService(w http.ResponseWriter, r *http.Request, rc *reqCt
 }
 
 func (s *Server) getService(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	sv, err := s.Store.GetService(r.Context(), r.PathValue("id"), store.VisibleTo(rc.Sub, model.RoleViewer))
+	sv, err := s.Store.GetService(r.Context(), r.PathValue("id"), store.VisibleTo(rc.Sub, model.RoleRead))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return errNotFound("Service")
@@ -368,15 +303,15 @@ func (s *Server) getService(w http.ResponseWriter, r *http.Request, rc *reqCtx) 
 
 // editableService loads a service and checks the caller may edit it.
 func (s *Server) editableService(ctx context.Context, rc *reqCtx, id string) (*model.Service, error) {
-	sv, err := s.Store.GetService(ctx, id, store.VisibleTo(rc.Sub, model.RoleViewer))
+	sv, err := s.Store.GetService(ctx, id, store.VisibleTo(rc.Sub, model.RoleRead))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, errNotFound("Service")
 		}
 		return nil, err
 	}
-	if !rc.admin() && !rc.Sub.Can(serviceLabelsFor(sv), model.RoleEditor) {
-		return nil, errForbidden("You need the editor role on this service to change it.")
+	if err := requireCatalogAdmin(rc); err != nil {
+		return nil, err
 	}
 	return sv, nil
 }
@@ -399,10 +334,6 @@ func (s *Server) patchService(w http.ResponseWriter, r *http.Request, rc *reqCtx
 	}
 	if err := body.apply(sv); err != nil {
 		return err
-	}
-	if !rc.admin() && !rc.Sub.Can(serviceLabelsFor(sv), model.RoleEditor) {
-		return errForbidden("After this change you would no longer be an editor of the service.").
-			withHint("Keep a label your team's editor policy matches.")
 	}
 	if err := s.Store.UpdateService(r.Context(), sv); err != nil {
 		if errors.Is(err, store.ErrConflict) {
@@ -446,7 +377,7 @@ func (s *Server) deleteService(w http.ResponseWriter, r *http.Request, rc *reqCt
 }
 
 func (s *Server) labels(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	keys, err := s.Store.LabelValues(r.Context(), store.VisibleTo(rc.Sub, model.RoleViewer))
+	keys, err := s.Store.LabelValues(r.Context(), store.VisibleTo(rc.Sub, model.RoleRead))
 	if err != nil {
 		return err
 	}
@@ -468,12 +399,18 @@ func (s *Server) listSources(w http.ResponseWriter, r *http.Request, rc *reqCtx)
 	page, err := s.Store.ListSources(r.Context(), store.SourceFilter{Q: q.Get("q"), ServiceID: q.Get("service_id"),
 		ConnectionID: q.Get("connection_id"), AgentID: q.Get("agent_id"), Kind: q.Get("kind"), Labels: labels,
 		Health: q.Get("health"), Browsable: q.Get("browsable") == "true", Sort: q.Get("sort"),
-		Vis: store.VisibleTo(rc.Sub, model.RoleViewer), Product: scope}, pageReq(r))
+		Vis: store.VisibleTo(rc.Sub, model.RoleRead), Product: scope}, pageReq(r))
 	if err != nil {
 		return err
 	}
 	for i := range page.Items {
 		page.Items[i].Access = rc.Sub.RoleFor(page.Items[i].EffectiveLabels)
+	}
+	// "In N products" on shared sources, for those who see the Catalog (it reveals other products).
+	if rc.Sub.Has(authz.PermCatalogRead) {
+		if err := s.Store.CountProducts(r.Context(), page.Items); err != nil {
+			return err
+		}
 	}
 	return ok(w, page)
 }
@@ -581,7 +518,7 @@ func (s *Server) createSource(w http.ResponseWriter, r *http.Request, rc *reqCtx
 	if err := s.validateSource(r.Context(), src, true); err != nil {
 		return err
 	}
-	if err := s.requireEditorOn(r.Context(), rc, src); err != nil {
+	if err := requireCatalogAdmin(rc); err != nil {
 		return err
 	}
 	if err := s.Store.CreateSource(r.Context(), src); err != nil {
@@ -596,7 +533,7 @@ func (s *Server) createSource(w http.ResponseWriter, r *http.Request, rc *reqCtx
 }
 
 func (s *Server) getSource(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleViewer)
+	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleRead)
 	if err != nil {
 		return err
 	}
@@ -605,7 +542,7 @@ func (s *Server) getSource(w http.ResponseWriter, r *http.Request, rc *reqCtx) e
 }
 
 func (s *Server) patchSource(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleEditor)
+	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleAdmin)
 	if err != nil {
 		return err
 	}
@@ -652,7 +589,7 @@ func (s *Server) patchSource(w http.ResponseWriter, r *http.Request, rc *reqCtx)
 	} else if err := s.validateSource(r.Context(), src, src.Name != oldName); err != nil {
 		return err
 	}
-	if err := s.requireEditorOn(r.Context(), rc, src); err != nil {
+	if err := requireCatalogAdmin(rc); err != nil {
 		return err
 	}
 	if err := s.Store.UpdateSource(r.Context(), src); err != nil {
@@ -672,7 +609,7 @@ func (s *Server) patchSource(w http.ResponseWriter, r *http.Request, rc *reqCtx)
 }
 
 func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleEditor)
+	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleAdmin)
 	if err != nil {
 		return err
 	}
@@ -685,7 +622,7 @@ func (s *Server) deleteSource(w http.ResponseWriter, r *http.Request, rc *reqCtx
 }
 
 func (s *Server) checkSource(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleViewer)
+	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleRead)
 	if err != nil {
 		return err
 	}
@@ -745,7 +682,7 @@ func upstreamErr(err error) error {
 }
 
 func (s *Server) listFiles(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleViewer)
+	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleRead)
 	if err != nil {
 		return err
 	}
@@ -772,7 +709,7 @@ func (s *Server) listFiles(w http.ResponseWriter, r *http.Request, rc *reqCtx) e
 }
 
 func (s *Server) readFile(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleViewer)
+	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleRead)
 	if err != nil {
 		return err
 	}
@@ -814,7 +751,7 @@ func (s *Server) readFile(w http.ResponseWriter, r *http.Request, rc *reqCtx) er
 }
 
 func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleOperator)
+	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleFull)
 	if err != nil {
 		return err
 	}
@@ -863,7 +800,7 @@ func (s *Server) downloadFile(w http.ResponseWriter, r *http.Request, rc *reqCtx
 }
 
 func (s *Server) searchFiles(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
-	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleOperator)
+	src, err := s.sourceFor(r.Context(), rc, r.PathValue("id"), model.RoleRead)
 	if err != nil {
 		return err
 	}

@@ -7,7 +7,7 @@ icon: "info"
 
 # Introduction
 
-Avalok is a self-hosted web application for **live-tailing logs** and **reading log files** across your whole estate, with single sign-on and team-based access control. It is built for organisations with many teams and many services: about 100 users and 1,000+ services is the design target, and it scales out beyond that.
+Avalok is a self-hosted web application for **live-tailing logs** and **reading log files** across your whole estate, with single sign-on and access control by product. It is built for organisations with many teams and many services: about 100 users and 1,000+ services is the design target, and it scales out beyond that.
 
 ## What Avalok does
 
@@ -18,7 +18,7 @@ Avalok is a self-hosted web application for **live-tailing logs** and **reading 
   - **Agentless hosts**: SSH and WinRM, as a fallback when you can't install the agent.
 - **Read, search and download files** in buckets and on VMs, including `.gz` files, without copying them anywhere first.
 - **Single sign-on** with OIDC (Microsoft Entra ID, Okta, Google Workspace, Keycloak, Auth0 and others) or SAML 2.0 (Entra ID, Okta, ADFS and others). A built-in local `admin` account exists for first setup and recovery.
-- **Teams and policies:** map your identity provider's groups to teams, then grant each team a role on every source that matches a label selector, for example `team=payments, env in (dev, staging)`.
+- **Products and access grants:** group everything a product runs on into a product, label your products however you like, then give teams and people **owner** or **viewer** access to every product that matches a label selector. Teams come from your identity provider's groups. Owners give viewer access on their own products, and admins can create time-limited **Guest** accounts for outsiders.
 - **Audit log** of sign-ins, streams opened, files read, downloaded and searched, and every configuration change.
 
 ## What Avalok does not do

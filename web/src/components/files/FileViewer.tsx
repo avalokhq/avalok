@@ -201,7 +201,7 @@ export default function FileViewer({ sourceId, path, line, highlight, canDownloa
             Download
           </ButtonLink>
         ) : (
-          <ButtonLink size="sm" leftIcon={<Download />} disabled title="Downloading needs the operator role on this source">
+          <ButtonLink size="sm" leftIcon={<Download />} disabled title="Guests can't download">
             Download
           </ButtonLink>
         )}

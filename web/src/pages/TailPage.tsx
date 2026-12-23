@@ -304,7 +304,7 @@ function useResolveSources(key: string | undefined, onResolved: (ids: string[]) 
     api.listSources(what === 'product' ? { product: id, limit: 500 } : { service_id: id, limit: 500 })
       .then(page => {
         if (!alive) return
-        const readable = page.items.filter(s => roleAtLeast(s.access, 'viewer'))
+        const readable = page.items.filter(s => roleAtLeast(s.access, 'read'))
         readable.forEach(s => rememberSourceName(s.id, s.name))
         if (readable.length === 0) setState({ key: key, empty: true })
         else resolved.current(readable.map(s => s.id))

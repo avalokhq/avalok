@@ -48,24 +48,26 @@ function CheckList({ items, value, onChange, loading, error, onRetry, icon, empt
   )
 }
 
-/** Teams the user is a direct member of. */
-export function TeamChecklist({ value, onChange, disabled }: { value: string[]; onChange: (ids: string[]) => void; disabled?: boolean }) {
-  const teams = useQuery(['teams'], () => api.listTeams())
-  const items = itemsOf(teams.data).map(t => ({ id: t.id, name: t.name, hint: t.description }))
+/** A checklist of teams. lookup lists names only (for product owners, who can't read teams). */
+export function TeamChecklist({ value, onChange, disabled, lookup }: { value: string[]; onChange: (ids: string[]) => void; disabled?: boolean; lookup?: boolean }) {
+  const teams = useQuery(['teams', lookup ? 'names' : 'checklist'], async () =>
+    lookup ? (await api.teamNames()).items.map(t => ({ id: t.id, name: t.name, hint: undefined as string | undefined }))
+      : itemsOf(await api.listTeams()).map(t => ({ id: t.id, name: t.name, hint: t.description })))
+  const items = teams.data ?? []
   return (
     <CheckList
       items={items} value={value} onChange={onChange} disabled={disabled}
       loading={teams.loading} error={teams.error} onRetry={teams.refetch}
       icon={<UsersRound className="size-3.5 text-fg-muted" />} what="teams"
-      empty="No teams yet. Create one under Teams & access."
+      empty="No teams yet. Administrators create teams under Admin › Teams."
     />
   )
 }
 
-/** Products the user is assigned to (owner for Product Owners, viewer otherwise). */
-export function ProductChecklist({ value, onChange, disabled }: { value: string[]; onChange: (ids: string[]) => void; disabled?: boolean }) {
+/** A checklist of products. owned limits it to products the caller owns. */
+export function ProductChecklist({ value, onChange, disabled, owned }: { value: string[]; onChange: (ids: string[]) => void; disabled?: boolean; owned?: boolean }) {
   const products = useQuery(['products', 'all'], () => api.listProducts())
-  const items = (products.data?.items ?? []).map(p => ({ id: p.id, name: productTitle(p), hint: p.description }))
+  const items = (products.data?.items ?? []).filter(p => !owned || p.access === 'owner').map(p => ({ id: p.id, name: productTitle(p), hint: p.description }))
   return (
     <CheckList
       items={items} value={value} onChange={onChange} disabled={disabled}

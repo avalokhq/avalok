@@ -135,9 +135,8 @@ Back up the encryption key. Without it, every stored credential is unreadable. S
 | `auth.bootstrapPassword` | `""` | Initial admin password. Empty = random (shown in the install notes). Used only on first start. |
 | `auth.adminGroups` | `[]` | IdP groups whose members are admins. Entra ID sends group object IDs unless configured otherwise. |
 | `auth.adminEmails` | `[]` | Emails that become admins on SSO sign-in. |
-| `auth.auditorGroups` | `[]` | IdP groups whose members get the **Auditor** role. |
-| `auth.productOwnerGroups` | `[]` | IdP groups whose members get the **Product Owner** role. |
-| `auth.autoCreateUsers` | `true` | Create users on first SSO sign-in. They see nothing until a team policy matches. |
+| `auth.auditorGroups` | `[]` | IdP groups whose members get the **Auditor** account type. |
+| `auth.autoCreateUsers` | `true` | Create users on first SSO sign-in, as **Members**. They see nothing until an access grant covers them (directly or through a team). |
 | `auth.oidc` | `[]` | OIDC providers. See [OIDC]({{< relref "/docs/authentication/oidc" >}}). |
 | `auth.saml` | `[]` | SAML providers. See [SAML]({{< relref "/docs/authentication/saml" >}}). |
 
@@ -298,7 +297,7 @@ helm install avalok-agent oci://ghcr.io/avalokhq/charts/avalok-agent \
 | `name` | `""` | Required. The cluster's name in Avalok, unique per server. |
 | `token` | `""` | One-time enrollment token. Not needed after enrolling. |
 | `existingSecret`, `existingSecretKey` | `""`, `token` | Your own Secret holding the token (for GitOps). |
-| `labels` | `{}` | Labels on this cluster's sources. Team policies use them, so they decide who sees these logs. |
+| `labels` | `{}` | Labels on this cluster's sources. Product label rules can select on them to put sources in products; access then comes from grants on those products. |
 | `stateSecretName` | `<release>-state` | Where the agent keeps its identity after enrolling. Deleting it means enrolling again with a new token. |
 | `proxy` | `""` | `""` uses `HTTPS_PROXY` / `NO_PROXY` from `extraEnv`; `none` connects directly; or a URL like `http://proxy.corp:3128`. |
 | `tls.caSecret`, `tls.caSecretKey` | `""`, `ca.crt` | A CA certificate (PEM) to trust, when Avalok uses a private CA. |

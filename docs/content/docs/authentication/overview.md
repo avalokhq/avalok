@@ -38,8 +38,8 @@ sequenceDiagram
 1. Avalok reads the user's **email**, **name** and **groups** from the IdP.
 2. If the user is new and `AVALOK_AUTH_AUTO_CREATE_USERS` is `true` (the default), Avalok creates the account. This is called *just-in-time* (JIT) provisioning.
 3. Group membership is refreshed on **every** sign-in. Remove someone from a group in the IdP and they lose the matching access the next time they sign in.
-4. The groups are matched against [teams]({{< relref "/docs/access-control/teams-and-policies" >}}) and against the [admin groups]({{< relref "/docs/authentication/groups-and-admins" >}}).
-5. If no team matches, the account is still created, but the user sees a friendly message saying they don't have access to any logs yet and should ask an admin. Avalok never shows anything by default. As soon as an admin adds one of their groups to a team, they can sign in and see those logs.
+4. The groups are matched against [teams]({{< relref "/docs/access-control/teams-and-access" >}}) and against the [admin and auditor groups]({{< relref "/docs/authentication/groups-and-admins" >}}). Everyone who isn't an Admin or Auditor is a **Member**.
+5. If no access grant reaches them, the account is still created, but the user sees *"You don't have access to any products yet. Ask your administrator."* Avalok never shows anything by default. As soon as one of their groups is in a team that an access grant names, they see those products.
 
 ## Recommended setup order
 
@@ -48,7 +48,7 @@ sequenceDiagram
 3. Register Avalok in your IdP and add the provider in Avalok ([OIDC]({{< relref "/docs/authentication/oidc" >}}) or [SAML]({{< relref "/docs/authentication/saml" >}})).
 4. Make your own SSO account an admin with `AVALOK_AUTH_ADMIN_EMAILS` or `AVALOK_AUTH_ADMIN_GROUPS` ([Groups and admins]({{< relref "/docs/authentication/groups-and-admins" >}})).
 5. Sign in with SSO in a private window and check you're an admin.
-6. Create teams and policies so people see their logs.
+6. Create teams and access grants so people see their products.
 7. Turn off local sign-in (`AVALOK_AUTH_LOCAL=false`) if nobody needs a local account.
 
 ## Two places to configure SSO

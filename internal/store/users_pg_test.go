@@ -67,8 +67,8 @@ func openTest(t *testing.T, dbURL string) *Store {
 	return s
 }
 
-// The 00003 migration turns admins into the Admin role, keeps product-owner-team members able
-// to edit (Product Owner) and moves SSO logins to user_identities.
+// The 00003 migration turns admins into the Admin role and moves SSO logins to user_identities;
+// 00004 makes everyone else a member.
 func TestMigrateRolesPostgres(t *testing.T) {
 	s := openTest(t, freshDB(t))
 	ctx := context.Background()
@@ -103,10 +103,11 @@ func TestMigrateRolesPostgres(t *testing.T) {
 	if err := s.Migrate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]model.GlobalRole{"u_admin": model.GlobalAdmin, "u_owner": model.GlobalProductOwner,
-		"u_member": model.GlobalObserver, "u_local": model.GlobalAdmin,
-		// operator through an IdP group: keeps it as a Product Owner; viewer-only stays Observer
-		"u_oncall": model.GlobalProductOwner, "u_dev": model.GlobalObserver}
+	// 00003 made product owners and observers; 00004 turns both into members (product access
+	// now comes from access grants).
+	want := map[string]model.GlobalRole{"u_admin": model.GlobalAdmin, "u_owner": model.GlobalMember,
+		"u_member": model.GlobalMember, "u_local": model.GlobalAdmin,
+		"u_oncall": model.GlobalMember, "u_dev": model.GlobalMember}
 	for id, role := range want {
 		u, err := s.GetUser(ctx, id)
 		if err != nil {
@@ -150,12 +151,12 @@ func TestLocalUsersPostgres(t *testing.T) {
 	}
 
 	// Local users: create, find by username or email, uniqueness.
-	jo, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "jo", Email: "Jo@Example.com", Name: "Jo", Role: model.GlobalObserver})
+	jo, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "jo", Email: "Jo@Example.com", Name: "Jo", Role: model.GlobalMember})
 	must(err)
 	if !jo.Pending || jo.HasPassword || jo.Username != "jo" {
 		t.Fatalf("invited user state = %+v", jo)
 	}
-	if _, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "jo2", Email: "jo@example.com", Role: model.GlobalObserver}); !errors.Is(err, ErrConflict) {
+	if _, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "jo2", Email: "jo@example.com", Role: model.GlobalMember}); !errors.Is(err, ErrConflict) {
 		t.Fatalf("duplicate local email: %v", err)
 	}
 	c, err := s.FindLocalCredential(ctx, "JO@example.com")
@@ -227,7 +228,7 @@ func TestLocalUsersPostgres(t *testing.T) {
 	// Linking off: a new account is created instead.
 	res, err = s.ResolveLogin(ctx, UserLogin{Provider: "okta", ProviderKind: model.IdPOIDC, Subject: "okta-2", Email: "sam@example.com"}, false, true)
 	must(err)
-	if !res.Created || res.User.Role != model.GlobalObserver {
+	if !res.Created || res.User.Role != model.GlobalMember {
 		t.Fatalf("JIT create: %+v", res)
 	}
 	// Never auto-link to an admin account.
@@ -242,8 +243,9 @@ func TestLocalUsersPostgres(t *testing.T) {
 		t.Fatal("an identity can't be moved to another user")
 	}
 
-	// Roles and products: Observers view assigned products (capped at viewer), Product Owners
-	// operate owned products, Auditors read everything.
+	// Account types and access grants: members get what grants give them (owner or viewer per
+	// product), guests are capped at viewer and read-only, auditors read everything, and grants
+	// an owner creates only cover what that owner owns right now.
 	conn := &model.Connection{Name: "aks", Kind: model.ConnKubernetes, Config: map[string]any{}, Labels: model.Labels{}}
 	must(s.CreateConnection(ctx, conn))
 	src := &model.Source{Name: "api", Kind: model.SourceK8sWorkload, ConnectionID: conn.ID,
@@ -252,15 +254,29 @@ func TestLocalUsersPostgres(t *testing.T) {
 	other := &model.Source{Name: "billing", Kind: model.SourceK8sWorkload, ConnectionID: conn.ID,
 		Config: map[string]any{"namespace": "billing", "workload_kind": "deployment", "workload": "billing"}, Labels: model.Labels{}}
 	must(s.CreateSource(ctx, other))
-	po, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "po", Email: "po@example.com", Role: model.GlobalProductOwner})
+	po, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "po", Email: "po@example.com", Role: model.GlobalMember})
 	must(err)
 	aud, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "aud", Email: "aud@example.com", Role: model.GlobalAuditor})
 	must(err)
-	prod := &model.Product{Name: "shop", Labels: model.Labels{}, OwnerUsers: []string{po.ID}, ViewerUsers: []string{jo.ID},
+	soon := time.Now().Add(time.Hour)
+	vendor, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "vendor", Email: "v@vendor.example", Role: model.GlobalGuest, ExpiresAt: &soon})
+	must(err)
+	shop := &model.Product{Name: "shop", Labels: model.Labels{"project": "shop", "stage": "prod"},
 		Rules: []model.ProductRule{{Kind: model.RuleNamespace, ConnectionID: conn.ID, Namespace: "shop"}}}
-	must(s.CreateProduct(ctx, prod))
-	// A team grants jo editor on everything; the Observer cap keeps it at viewer.
-	must(s.SaveTeam(ctx, &model.Team{Name: "devs", IdPGroups: []string{"devs"}, Policies: []model.Policy{{Role: model.RoleEditor}}}))
+	must(s.CreateProduct(ctx, shop))
+	billing := &model.Product{Name: "billing", Labels: model.Labels{"project": "billing", "stage": "prod"},
+		Rules: []model.ProductRule{{Kind: model.RuleNamespace, ConnectionID: conn.ID, Namespace: "billing"}}}
+	must(s.CreateProduct(ctx, billing))
+	// The owners team (IdP group) owns the shop project; jo views it directly.
+	owners := &model.Team{Name: "shop owners", IdPGroups: []string{"shop-owners"}, Members: []string{po.ID}}
+	must(s.SaveTeam(ctx, owners))
+	must(s.CreateAccessGrant(ctx, &model.AccessGrant{Level: model.LevelOwner, Scope: model.ScopeSelector, TeamIDs: []string{owners.ID},
+		Selector: &model.Selector{MatchLabels: map[string]string{"project": "shop"}}}))
+	must(s.CreateAccessGrant(ctx, &model.AccessGrant{Level: model.LevelViewer, Scope: model.ScopeProducts, ProductIDs: []string{shop.ID}, UserIDs: []string{jo.ID}}))
+	// The owner gives the vendor viewer on every stage=prod product: bounded, so only shop.
+	vendorGrant := &model.AccessGrant{Level: model.LevelViewer, Scope: model.ScopeSelector, UserIDs: []string{vendor.ID}, BoundedBy: po.ID,
+		Selector: &model.Selector{MatchLabels: map[string]string{"stage": "prod"}}}
+	must(s.CreateAccessGrant(ctx, vendorGrant))
 
 	srcLabels := func(id string) model.Labels {
 		x, err := s.GetSource(ctx, id)
@@ -274,41 +290,82 @@ func TestLocalUsersPostgres(t *testing.T) {
 		must(err)
 		return sub
 	}
-	jo, _ = s.GetUser(ctx, jo.ID)
-	if r := subj(jo.ID).RoleFor(srcLabels(src.ID)); r != model.RoleViewer {
-		t.Fatalf("observer role on product source = %q, want viewer", r)
+	joSub := subj(jo.ID)
+	if r := joSub.RoleFor(srcLabels(src.ID)); r != model.RoleFull || joSub.OwnsProduct(shop.ID) {
+		t.Fatalf("viewer on shop: role %q, owner %v", r, joSub.OwnsProduct(shop.ID))
 	}
 	poSub := subj(po.ID)
-	if r := poSub.RoleFor(srcLabels(src.ID)); r != model.RoleOperator {
-		t.Fatalf("product owner role = %q, want operator", r)
+	if !poSub.OwnsProduct(shop.ID) || poSub.CanAccessProduct(billing.ID) {
+		t.Fatalf("owner products = %v", poSub.Products)
 	}
 	if r := poSub.RoleFor(srcLabels(other.ID)); r != "" {
-		t.Fatalf("product owner must not see other products: %q", r)
+		t.Fatalf("an owner must not see other products: %q", r)
 	}
-	if !poSub.OwnsProduct(prod) {
-		t.Fatal("assigned product owner owns the product")
+	vSub := subj(vendor.ID)
+	if vSub.Products[shop.ID] != model.LevelViewer || len(vSub.Products) != 1 {
+		t.Fatalf("vendor products = %v (bounded by the owner's products)", vSub.Products)
+	}
+	if r := vSub.RoleFor(srcLabels(src.ID)); r != model.RoleRead {
+		t.Fatalf("guest role = %q, want read (no download)", r)
 	}
 	audSub := subj(aud.ID)
-	if r := audSub.RoleFor(srcLabels(other.ID)); r != model.RoleOperator {
-		t.Fatalf("auditor role = %q, want operator everywhere", r)
+	if r := audSub.RoleFor(srcLabels(other.ID)); r != model.RoleFull || !audSub.AllProducts() {
+		t.Fatalf("auditor role = %q, want full everywhere", r)
 	}
-	n, _, err := s.CountVisible(ctx, VisibleTo(audSub, model.RoleViewer), 1)
+	n, _, err := s.CountVisible(ctx, VisibleTo(audSub, model.RoleRead), 1)
 	must(err)
 	if n != 2 {
 		t.Fatalf("auditor sees %d sources, want 2", n)
 	}
-
-	// Filters and deletion clean up assignments.
-	page, err := s.ListUsers(ctx, UserFilter{Kind: "local", Role: model.GlobalProductOwner}, PageReq{})
+	// A member with no grants has no access, and SSO groups reach teams.
+	sam, err := s.GetUser(ctx, res.User.ID)
 	must(err)
-	if page.Total != 1 || page.Items[0].ID != po.ID {
+	if subj(sam.ID).HasAccess() {
+		t.Fatal("a new SSO member has no access until a grant covers them")
+	}
+
+	// The owner leaves the team: their grant for the vendor stops covering anything.
+	owners.Members = []string{}
+	must(s.SaveTeam(ctx, owners))
+	if p := subj(vendor.ID).Products; len(p) != 0 {
+		t.Fatalf("vendor keeps %v after the owner lost the product", p)
+	}
+
+	// Expiry: an expired account gets nothing, and the worker job disables it.
+	past := time.Now().Add(-time.Minute)
+	_, err = s.UpdateUser(ctx, jo.ID, UserUpdate{SetExpiry: true, ExpiresAt: &past})
+	must(err)
+	if subj(jo.ID).HasAccess() {
+		t.Fatal("an expired account has no access")
+	}
+	expired, err := s.ExpireUsers(ctx)
+	must(err)
+	if len(expired) != 1 || expired[0].ID != jo.ID {
+		t.Fatalf("expired = %+v", expired)
+	}
+	if u, _ := s.GetUser(ctx, jo.ID); !u.Disabled {
+		t.Fatal("expired accounts are disabled")
+	}
+	// Expired grants are pruned.
+	must(s.CreateAccessGrant(ctx, &model.AccessGrant{Level: model.LevelViewer, Scope: model.ScopeAll, UserIDs: []string{po.ID}, ExpiresAt: &soon}))
+	if _, err := s.pool.Exec(ctx, "UPDATE access_grants SET expires_at = now() - interval '1 minute' WHERE scope = 'all'"); err != nil {
+		t.Fatal(err)
+	}
+	pruned, err := s.PruneExpiredGrants(ctx)
+	must(err)
+	if len(pruned) != 1 {
+		t.Fatalf("pruned = %+v", pruned)
+	}
+
+	// Filters and deletion clean up grants.
+	page, err := s.ListUsers(ctx, UserFilter{Kind: "local", Role: model.GlobalGuest}, PageReq{})
+	must(err)
+	if page.Total != 1 || page.Items[0].ID != vendor.ID || page.Items[0].ExpiresAt == nil {
 		t.Fatalf("filter = %+v", page.Items)
 	}
-	must(s.DeleteUser(ctx, po.ID))
-	p, err := s.GetProduct(ctx, prod.ID)
-	must(err)
-	if len(p.OwnerUsers) != 0 {
-		t.Fatal("deleting a user removes them from products")
+	must(s.DeleteUser(ctx, vendor.ID))
+	if _, err := s.GetAccessGrant(ctx, vendorGrant.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a grant left with nobody goes with its last user: %v", err)
 	}
 	if n, _ := s.CountAdmins(ctx); n != 1 {
 		t.Fatalf("admins = %d", n)
@@ -389,7 +446,7 @@ func TestSignInMethodsPostgres(t *testing.T) {
 	must(s.DeleteIdentityClaim(ctx, ana.ID, "okta"))
 
 	// Filters by sign-in method, and who'd be locked out.
-	lo, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "lo", Email: "lo@example.com", Role: model.GlobalObserver, PasswordHash: "h"})
+	lo, err := s.CreateLocalUser(ctx, NewLocalUser{Username: "lo", Email: "lo@example.com", Role: model.GlobalMember, PasswordHash: "h"})
 	must(err)
 	for kind, want := range map[string]int{"password": 2, "sso": 2, "password_only": 1, "sso_only": 1} {
 		page, err := s.ListUsers(ctx, UserFilter{Kind: kind}, PageReq{})

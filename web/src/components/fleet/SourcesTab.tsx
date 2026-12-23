@@ -32,7 +32,7 @@ const ORIGIN_LABELS: Record<Origin, string> = {
 /** Every source across connections and agents, with filters and row actions. */
 export default function SourcesTab() {
   const caps = useCapabilities()
-  const canCreate = caps.admin || caps.canCreateSources
+  const canCreate = caps.admin || caps.canManageCatalog
   const confirm = useConfirm()
   const toast = useToast()
   const navigate = useNavigate()
@@ -176,7 +176,7 @@ export default function SourcesTab() {
   ]
 
   const addButton = (
-    <Restricted allowed={canCreate} reason="You need an editor role to add sources.">
+    <Restricted allowed={canCreate} reason="Only administrators add sources.">
       {disabled => <Button leftIcon={<Plus />} disabled={disabled} onClick={() => setAdding(true)}>Add source</Button>}
     </Restricted>
   )

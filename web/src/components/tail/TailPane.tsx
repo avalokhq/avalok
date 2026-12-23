@@ -16,6 +16,7 @@ import { InputGroup } from '../ui/Input'
 import { useToast } from '../ui/feedbackContext'
 import LogView, { type LogViewHandle } from './LogView'
 import DownloadDialog from './DownloadDialog'
+import { useCapabilities } from '../../lib/session'
 import { LogViewOptions } from './ViewOptions'
 import JsonColumnsButton, { type JsonSourceView } from './JsonColumns'
 import { autoFieldWidth, autoFields, isJsonSource, jsonStats } from '../../lib/jsonLog'
@@ -171,10 +172,12 @@ export default function TailPane(p: Props) {
       await navigator.clipboard.writeText(text)
       toast.success(`Copied ${visible.length.toLocaleString()} lines`)
     } catch {
-      toast.error("Couldn't copy", 'Your browser blocked clipboard access. Use Download instead.')
+      toast.error("Couldn't copy", 'Your browser blocked clipboard access.')
     }
   }
 
+  // Guests tail, read and search, without downloads.
+  const canDownload = useCapabilities().canDownload
   const [downloading, setDownloading] = useState(false)
 
   const filtering = !!filter.text || hidden.size > 0
@@ -275,16 +278,18 @@ export default function TailPane(p: Props) {
           <IconButton label="Jump to latest (End)" onClick={() => view.current?.jumpToBottom()}>
             <ArrowDownToLine className="size-4" />
           </IconButton>
-          <IconButton label="Download logs" onClick={() => setDownloading(true)} disabled={stream.rows.length === 0}>
-            <Download className="size-4" />
-          </IconButton>
+          {canDownload && (
+            <IconButton label="Download logs" onClick={() => setDownloading(true)} disabled={stream.rows.length === 0}>
+              <Download className="size-4" />
+            </IconButton>
+          )}
           <LogViewOptions prefs={prefs} onChange={p.onPrefsChange} multiSource={multi} />
           <Dropdown
             width={230}
             trigger={<IconButton label="More"><MoreHorizontal className="size-4" /></IconButton>}
             items={[
               { label: 'Copy visible lines', icon: <Copy />, onClick: () => void copyVisible(), disabled: visible.length === 0 },
-              { label: 'Download…', icon: <Download />, onClick: () => setDownloading(true), disabled: stream.rows.length === 0 },
+              ...(canDownload ? [{ label: 'Download…', icon: <Download />, onClick: () => setDownloading(true), disabled: stream.rows.length === 0 }] : []),
               { label: 'Clear', icon: <Eraser />, onClick: stream.clear },
             ]}
           />
@@ -407,7 +412,7 @@ export default function TailPane(p: Props) {
         <span className="ml-auto">{p.mode === 'live' ? 'New lines only' : `Last ${p.history.toLocaleString()} lines, then live`}</span>
       </div>
 
-      {downloading && (
+      {downloading && canDownload && (
         <DownloadDialog
           rows={stream.rows}
           visible={visible}

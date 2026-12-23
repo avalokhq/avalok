@@ -61,7 +61,7 @@ export default function ProductsPage() {
           title={caps.admin ? 'No products yet' : 'No products for you yet'}
           description={caps.admin
             ? 'Create a product, then add what it runs on: a namespace, a whole cluster or server, a service or single sources. One piece can be in several products.'
-            : "Products appear here once one contains sources you can see. Ask an administrator to create one or add your team as an owner."}
+            : "Products appear here once you have access to one. Ask your administrator or a product owner."}
           action={caps.admin ? <Button leftIcon={<Plus />} onClick={() => setCreating(true)}>New product</Button> : undefined}
         />
       )}

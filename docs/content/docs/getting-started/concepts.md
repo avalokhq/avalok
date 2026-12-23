@@ -1,13 +1,13 @@
 ---
 weight: 130
 title: "Concepts"
-description: "Fleet, sources, services, products, labels, teams and policies, roles, agents and the hub."
+description: "Fleet, sources, services, products, labels, teams, access grants, account types, agents and the hub."
 icon: "school"
 ---
 
 # Concepts
 
-Avalok has a small vocabulary, built in layers. The **fleet** (connections and agents) reaches where logs live; **sources** are the things you tail or read there; **services** group sources into applications; **products** group everything one product runs on. On top, **teams**, **policies** and **built-in roles** decide who sees what. Once you know these words, the rest of the docs and the UI will make sense.
+Avalok has a small vocabulary, built in layers. The **fleet** (connections and agents) reaches where logs live; **sources** are the things you tail or read there; **services** group sources into applications; **products** group everything one product runs on. On top, **account types**, **teams** and **access grants** decide who sees what. Once you know these words, the rest of the docs and the UI will make sense.
 
 ```mermaid
 flowchart TB
@@ -29,8 +29,9 @@ flowchart TB
     SRC2 --> S
     SRC3 --> S
     S --> P["Product<br/>Online shop"]
-    T["Team payments<br/>(IdP group: grp-payments)"] -- "policy: operator on<br/>team=payments" --> S
-    PO["Product Owner<br/>(built-in role)"] -- "owns, chooses viewers" --> P
+    G["Access grant<br/>viewer on products where project=shop"] --> P
+    T["Team Shop devs<br/>(IdP group: grp-shop)"] --> G
+    O["Owner of Online shop"] -- "gives viewer access" --> P
 ```
 
 ## Connection
@@ -75,7 +76,7 @@ Discovered Kubernetes workloads are grouped into services automatically: by the 
 
 ## Product
 
-A **product** is a named container for everything one product runs on: namespaces from any cluster, whole servers or storage accounts, services, or single sources. You fill it with rules rather than by tagging each source, so new workloads in a namespace join automatically, and a shared piece (an auth gateway, say) can be in several products at once. See [Products]({{< relref "/docs/using/products" >}}).
+A **product** is a named container for everything one product runs on: namespaces from any cluster, whole servers or storage accounts, services, or single sources. You fill it with rules rather than by tagging each source, so new workloads in a namespace join automatically, and a shared piece (an auth gateway, say) can be in several products at once. Products are what people get access to. See [Products]({{< relref "/docs/using/products" >}}).
 
 ## Labels
 
@@ -96,40 +97,41 @@ A **product** is a named container for everything one product runs on: namespace
 | `avalok.io/cluster` | The cluster (connection or agent) name, for Kubernetes sources |
 | `avalok.io/source-id`, `avalok.io/connection-id`, `avalok.io/agent-id`, `avalok.io/service-id` | Stable IDs, used by product rules so renames don't break them. Not offered in label pickers. |
 
-Labels come from Kubernetes annotations, EC2 and Azure instance tags reported by agents, enrollment tokens, agent config, and manual edits. Use them for filtering in the catalog and, most importantly, for access policies.
+Labels come from Kubernetes annotations, EC2 and Azure instance tags reported by agents, enrollment tokens, agent config, and manual edits. Use them for filtering in the catalog and in product **label rules**, which decide which sources are in a product.
 
-## Teams and policies
+**Products have labels too**, set by admins: free-form `key=value` pairs that access grants match on. Avalok gives label keys and values no meaning; only the reserved `avalok.io/*` labels mean something.
 
-A **team** brings people together, through **IdP groups** (groups from Entra ID, Okta, Google and so on) or as **direct members** (local users, or anyone not in the right group), and gives them a set of **policies**. A **policy** says:
+## Teams and access grants
 
-> Members of this team have **role R** on every source whose effective labels match **selector S** (or on every source of a **product**).
+A **team** is a group of people, through **IdP groups** (groups from Entra ID, Okta and so on) or as **direct members** (local users, or anyone not in the right group). A team gives nothing by itself.
 
-For example, team `payments` (group `grp-payments`) gets `operator` on `team=payments`, and `viewer` on `team=platform, env!=prod`.
+An **access grant** says:
 
-Access is **deny by default**: a user who matches no team sees nothing, and gets a friendly message saying so. See [Teams, policies and selectors]({{< relref "/docs/access-control/teams-and-policies" >}}).
+> These **teams and people** are **owner** or **viewer** of the products that match **these product labels** (or of picked products, or of all products), optionally until a date.
 
-## Roles
+For example, say you label products `project=shop`: a grant can make the team `Shop devs` (group `grp-shop`) viewer of every product with that label, including ones created later.
 
-Access has two layers.
+A user's access is the union of every grant that reaches them, directly or through their teams; per product, the highest level wins. Access to a product gives every source in it. Access is **deny by default**: a user no grant reaches sees *"You don't have access to any products yet."* See [Teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
 
-**Source roles** are what policies (and products) grant on sources. A user's role on a source is the **highest** one that matches it:
+## Account types and levels
 
-| Role | Can do |
+Every user has one **account type**. It decides what they can do in Avalok itself:
+
+| Account type | Can do |
 |---|---|
-| `viewer` | Live tail and read files |
-| `operator` | Viewer, plus download and search files |
-| `editor` | Operator, plus edit the services and sources the policy matches |
+| **Admin** | Everything: every product, the Fleet, the Catalog, users, teams, access grants, sign-in, settings |
+| **Auditor** | Reads every product's logs, the Fleet, the Catalog, the audit log and the Admin area, without changing anything |
+| **Member** | Only what access grants give them (the default) |
+| **Guest** | Only what access grants give them, as viewer, with no downloads; admin-created, with a required expiry date |
 
-**Built-in roles**: every user has exactly one. It decides what they can do in Avalok itself, and caps what teams can grant them:
+On each product, a grant gives one of two **levels**:
 
-| Built-in role | Can do | Most a team can grant |
-|---|---|---|
-| **Admin** | Everything: every log, the fleet, users, teams, sign-in, settings | — |
-| **Auditor** | Reads every log and the audit log; sees the Admin area read-only | operator |
-| **Product Owner** | Works with the logs of the products they own, edits them and chooses their viewers | editor |
-| **Observer** | Views only what a team or product assigns to them (the default) | viewer |
+| Level | Can do |
+|---|---|
+| `viewer` | Live tail, read, search and download files (Guests can't download) |
+| `owner` | Viewer, plus give other people and teams viewer access to the product |
 
-See [Roles]({{< relref "/docs/access-control/roles" >}}).
+See [Account types and levels]({{< relref "/docs/access-control/roles" >}}).
 
 ## Agents
 

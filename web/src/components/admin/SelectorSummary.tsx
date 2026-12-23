@@ -2,10 +2,10 @@ import type { Selector } from '../../lib/types'
 import Badge from '../ui/Badge'
 import { selectorClauses } from './selector'
 
-/** Read-only selector: one mono chip per condition joined by "and"; empty → "Every source" warning badge. */
-export default function SelectorSummary({ selector }: { selector: Selector | undefined }) {
+/** Read-only selector: one mono chip per condition joined by "and"; empty shows a warning badge. */
+export default function SelectorSummary({ selector, empty = 'Every source' }: { selector: Selector | undefined; empty?: string }) {
   const clauses = selectorClauses(selector)
-  if (clauses.length === 0) return <Badge tone="warning">Every source</Badge>
+  if (clauses.length === 0) return <Badge tone="warning">{empty}</Badge>
   return (
     <div className="flex flex-wrap items-center gap-1">
       {clauses.map((c, i) => (

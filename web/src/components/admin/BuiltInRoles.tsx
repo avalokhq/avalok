@@ -7,12 +7,13 @@ import { ErrorAlert } from '../forms/QueryState'
 import Badge from '../ui/Badge'
 import Modal from '../ui/Modal'
 import Skeleton from '../ui/Skeleton'
-import { ROLE_LABEL } from './adminHelpers'
 
 // Rows of the comparison, in the order people ask about them.
 const ROWS: { label: string; has: (r: RoleInfo) => boolean }[] = [
   { label: 'Read every log', has: r => r.id === 'admin' || r.id === 'auditor' },
-  { label: 'Edit assigned products and choose their viewers', has: r => r.permissions.includes('products.own') || r.id === 'admin' },
+  { label: 'Own products and choose their viewers (through an owner grant)', has: r => r.id === 'admin' || r.id === 'member' },
+  { label: 'Download logs', has: r => r.id !== 'guest' },
+  { label: 'See the Fleet and the Catalog', has: r => r.permissions.includes('fleet.read') },
   { label: 'See users, teams, sign-in and settings', has: r => r.permissions.includes('users.read') },
   { label: 'Read the audit log', has: r => r.permissions.includes('audit.read') },
   { label: 'Add and change users, teams and settings', has: r => r.permissions.includes('users.manage') },
@@ -42,7 +43,7 @@ export function BuiltInRolesTable() {
           <li key={r.id} className="rounded-card border border-line p-3">
             <div className="flex flex-wrap items-center gap-2">
               <Badge tone={GLOBAL_ROLE_TONE[r.id]}>{GLOBAL_ROLE_LABEL[r.id]}</Badge>
-              <span className="text-xs text-fg-muted">{r.source_cap in ROLE_LABEL ? `Up to ${ROLE_LABEL[r.source_cap]} on logs` : 'Full access to logs'}</span>
+              <span className="text-xs text-fg-muted">{r.source_cap === 'read' ? 'Tail, read and search, no downloads' : 'Tail, read, search and download'}</span>
             </div>
             <p className="mt-2 text-sm text-fg-secondary">{r.description}</p>
           </li>
@@ -69,7 +70,7 @@ export function BuiltInRolesTable() {
         </table>
       </div>
       <ul className="space-y-1 text-xs text-fg-muted">
-        <li>Product Owners and Observers see only what teams and products grant them. Their role caps it: an Observer stays a viewer even when a team policy says editor.</li>
+        <li>Members and Guests see only the products access grants give them, as owner or viewer. Guests stay viewers and never download.</li>
         <li>Admin registration is {data.admin_registration === 'allowed' ? 'allowed' : 'blocked'}: {data.admin_registration === 'allowed' ? 'new accounts can be created as admins.' : 'new accounts can’t start as admins; promote an existing, active user instead.'}</li>
       </ul>
     </div>

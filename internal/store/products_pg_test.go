@@ -81,16 +81,16 @@ func TestProductsPostgres(t *testing.T) {
 	ns := func(n string) model.ProductRule {
 		return model.ProductRule{Kind: model.RuleNamespace, ConnectionID: aks.ID, Namespace: n}
 	}
-	dev := &model.Product{Name: "abc-dev", Labels: model.Labels{}, Rules: []model.ProductRule{
+	dev := &model.Product{Name: "abc-dev", Labels: model.Labels{"project": "abc", "stage": "dev"}, Rules: []model.ProductRule{
 		ns("abc-dev"), ns("oauth-nonprod"), {Kind: model.RuleSource, SourceID: archive.ID},
 	}}
-	test := &model.Product{Name: "abc-test", Labels: model.Labels{}, OwnerTeams: []string{"team_owner"}, Rules: []model.ProductRule{ns("abc-test"), ns("oauth-nonprod")}}
+	test := &model.Product{Name: "abc-test", Labels: model.Labels{"project": "abc", "stage": "test"}, Rules: []model.ProductRule{ns("abc-test"), ns("oauth-nonprod")}}
 	empty := &model.Product{Name: "empty", Labels: model.Labels{}}
 	must(s.CreateProduct(ctx, dev))
 	must(s.CreateProduct(ctx, test))
 	must(s.CreateProduct(ctx, empty))
 
-	all, err := s.ListProducts(ctx, ProductFilter{Vis: Visibility{All: true}})
+	all, err := s.ListProducts(ctx, ProductFilter{Vis: Visibility{All: true}, All: true})
 	must(err)
 	stats := map[string]*model.ProductStats{}
 	for i := range all {
@@ -106,18 +106,18 @@ func TestProductsPostgres(t *testing.T) {
 		t.Fatalf("services/health wrong: %+v", stats["abc-dev"])
 	}
 
-	// A user who sees only abc-test: abc-dev is hidden (no visible members, not an owner);
-	// abc-test lists only what they see; owners see their (empty-to-them) product too.
+	// A user with access to abc-test only: abc-dev is hidden, and stats count only the sources
+	// they see. Nobody with no products listed sees any.
 	onlyTest := Visibility{Selectors: []model.Selector{{MatchLabels: map[string]string{model.LabelNamespace: "abc-test"}}}}
-	mine, err := s.ListProducts(ctx, ProductFilter{Vis: onlyTest})
+	mine, err := s.ListProducts(ctx, ProductFilter{Vis: onlyTest, IDs: []string{test.ID}})
 	must(err)
 	if len(mine) != 1 || mine[0].Name != "abc-test" || mine[0].Stats.Sources != 1 {
 		t.Fatalf("restricted list wrong: %+v", mine)
 	}
-	owner, err := s.ListProducts(ctx, ProductFilter{Vis: Visibility{}, Teams: []string{"team_owner"}})
+	nobody, err := s.ListProducts(ctx, ProductFilter{Vis: Visibility{}})
 	must(err)
-	if len(owner) != 1 || owner[0].Name != "abc-test" || owner[0].Stats.Sources != 0 {
-		t.Fatalf("owner list wrong: %+v", owner)
+	if len(nobody) != 0 {
+		t.Fatalf("no products granted, got %+v", nobody)
 	}
 
 	// Rule matches.
@@ -163,36 +163,54 @@ func TestProductsPostgres(t *testing.T) {
 		t.Fatalf("groups in product: %+v", groups)
 	}
 
-	// Owners can't add what they can't edit.
-	outside, err := s.CountOutside(ctx, model.Selector{MatchLabels: map[string]string{model.LabelConnectionID: aks.ID}}, onlyTest)
-	must(err)
-	if outside != 3 {
-		t.Fatalf("outside = %d, want 3", outside)
-	}
-
-	// Product policies expand to one grant per rule; deleting the product removes the policy.
-	team := &model.Team{Name: "abc devs", Members: []string{"user_1"}, Policies: []model.Policy{{Role: model.RoleViewer, ProductID: dev.ID}}}
+	// Access grants: a team viewer grant over product labels reaches the product's sources; a
+	// picked grant goes away with its product.
+	team := &model.Team{Name: "abc devs", Members: []string{"user_1"}}
 	must(s.SaveTeam(ctx, team))
-	grants, err := s.GrantsFor(ctx, "user_1", nil)
+	byLabels := &model.AccessGrant{Level: model.LevelViewer, Scope: model.ScopeSelector, TeamIDs: []string{team.ID},
+		Selector: &model.Selector{MatchLabels: map[string]string{"project": "abc", "stage": "dev"}}}
+	must(s.CreateAccessGrant(ctx, byLabels))
+	picked := &model.AccessGrant{Level: model.LevelViewer, Scope: model.ScopeProducts, ProductIDs: []string{dev.ID}, UserIDs: []string{"user_2"}}
+	must(s.CreateAccessGrant(ctx, picked))
+	sub, err := s.SubjectFor(ctx, &model.User{ID: "user_1", Role: model.GlobalMember})
 	must(err)
-	if len(grants) != 3 || grants[0].ProductID != dev.ID {
-		t.Fatalf("grants: %+v", grants)
+	if len(sub.Teams) != 1 || sub.Products[dev.ID] != model.LevelViewer || len(sub.Products) != 1 {
+		t.Fatalf("subject products: %+v", sub)
 	}
-	sub, err := s.SubjectFor(ctx, &model.User{ID: "user_1", Role: model.GlobalObserver})
-	must(err)
-	if len(sub.Teams) != 1 || !sub.Can(got.EffectiveLabels, model.RoleViewer) {
-		t.Fatalf("subject: %+v", sub)
+	if !sub.Can(got.EffectiveLabels, model.RoleFull) || len(sub.Grants) != 3 {
+		t.Fatalf("subject grants: %+v", sub.Grants)
 	}
-	loaded, err := s.GetTeam(ctx, team.ID)
+	matched, err := s.MatchingProducts(ctx, byLabels)
 	must(err)
-	if loaded.Policies[0].ProductName != "abc-dev" {
-		t.Fatalf("policy product name: %+v", loaded.Policies[0])
+	if len(matched) != 1 || matched[0] != dev.ID {
+		t.Fatalf("matching products: %v", matched)
+	}
+	entries, err := s.ProductAccess(ctx, dev.ID)
+	must(err)
+	if len(entries) != 2 || !entries[0].Effective {
+		t.Fatalf("product access: %+v", entries)
+	}
+	srcs := []model.Source{*got}
+	must(s.CountProducts(ctx, srcs))
+	if srcs[0].ProductCount < 1 {
+		t.Fatalf("source should be in at least abc-dev: %d", srcs[0].ProductCount)
+	}
+	people := []model.User{{ID: "user_1", Role: model.GlobalMember}, {ID: "user_3", Role: model.GlobalGuest},
+		{ID: "user_4", Role: model.GlobalAdmin}}
+	must(s.MarkNoAccess(ctx, people))
+	if people[0].NoAccess || !people[1].NoAccess || people[2].NoAccess {
+		t.Fatalf("no access flags: %v %v %v", people[0].NoAccess, people[1].NoAccess, people[2].NoAccess)
 	}
 	must(s.DeleteProduct(ctx, dev.ID))
-	loaded, err = s.GetTeam(ctx, team.ID)
-	must(err)
-	if len(loaded.Policies) != 0 {
-		t.Fatalf("product policy should be gone: %+v", loaded.Policies)
+	if _, err := s.GetAccessGrant(ctx, picked.ID); err != ErrNotFound {
+		t.Fatalf("a picked grant left with no products must go, got %v", err)
+	}
+	if _, err := s.GetAccessGrant(ctx, byLabels.ID); err != nil {
+		t.Fatalf("a label grant stays when a product goes: %v", err)
+	}
+	must(s.DeleteTeam(ctx, team.ID))
+	if _, err := s.GetAccessGrant(ctx, byLabels.ID); err != ErrNotFound {
+		t.Fatalf("a grant left with nobody must go, got %v", err)
 	}
 
 	// Deleting what a rule points at removes the rule.

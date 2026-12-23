@@ -9,32 +9,31 @@ icon: "groups"
 
 You rarely need to manage users one by one. Your identity provider already knows who is in which group; Avalok reads those groups at every sign-in and turns them into permissions.
 
-## Built-in roles from your IdP
+## Account types from your IdP
 
-Every user has a [built-in role]({{< relref "/docs/access-control/roles" >}}): **Admin**, **Auditor**, **Product Owner** or **Observer** (the default). Your IdP can set it at sign-in:
+Every user has an [account type]({{< relref "/docs/access-control/roles" >}}): **Admin**, **Auditor**, **Member** (the default) or **Guest**. Your IdP can make someone an Admin or Auditor at sign-in:
 
-| Setting | Environment variable | Role |
+| Setting | Environment variable | Type |
 |---|---|---|
 | `auth.admin_groups` | `AVALOK_AUTH_ADMIN_GROUPS=platform-admins,sre-leads` | Admin |
 | `auth.admin_emails` | `AVALOK_AUTH_ADMIN_EMAILS=alice@example.com` | Admin (handy before groups are set up, or for IdPs that don't send groups, like Google) |
 | `auth.auditor_groups` | `AVALOK_AUTH_AUDITOR_GROUPS=security-audit` | Auditor |
-| `auth.product_owner_groups` | `AVALOK_AUTH_PRODUCT_OWNER_GROUPS=product-leads` | Product Owner |
 
-You can also set the role by hand under **Admin → Users → (user) → Role**, and the local `admin` account is always an Admin.
+You can also set the type by hand under **Admin → Users → (user)**, and the local `admin` account is always an Admin. Everyone else who signs in through SSO is a **Member**. Guests are local accounts that only admins create.
 
 How the two sources combine, at **every** sign-in:
 
-- If someone is in several of these groups, the highest role wins (Admin > Auditor > Product Owner > Observer).
-- A role that came **from the IdP follows the IdP**: remove someone from the group and they drop back to Observer at their next sign-in. To make it take effect immediately, also sign them out under **Admin → Users → Sessions**.
-- A role **set by hand** is kept, unless the IdP grants a higher one.
-- With **admin registration blocked** (the default, under **Admin → Settings → Security**), `admin_groups` and `admin_emails` don't turn a *new* person into an admin while Avalok already has one: promote them under **Admin → Users** instead. People who are already admins keep their role. Avalok logs a warning when it ignores an admin group this way.
+- If someone is in several of these groups, the highest type wins (Admin > Auditor > Member).
+- A type that came **from the IdP follows the IdP**: remove someone from the group and they drop back to Member at their next sign-in. To make it take effect immediately, also sign them out under **Admin → Users → Sessions**.
+- A type **set by hand** is kept, unless the IdP grants a higher one.
+- With **admin registration blocked** (the default, under **Admin → Settings → Security**), `admin_groups` and `admin_emails` don't turn a *new* person into an admin while Avalok already has one: promote them under **Admin → Users** instead. People who are already admins stay admins. Avalok logs a warning when it ignores an admin group this way.
 
 Notes:
 
 - Group names must match **exactly** what the IdP sends, including case. Entra ID sends group object IDs (GUIDs), so use the GUID there: `AVALOK_AUTH_ADMIN_GROUPS=8c3e7a10-1b2c-4d5e-8f90-123456789abc`.
 - Email matching is case-insensitive.
 
-On Helm, set these as values (`auth.adminGroups`, `auth.adminEmails`, `auth.auditorGroups`, `auth.productOwnerGroups`; see [Helm values]({{< relref "/docs/configuration/helm-values" >}})). With Docker or Podman, add them to `.env` and run `docker compose up -d`.
+On Helm, set these as values (`auth.adminGroups`, `auth.adminEmails`, `auth.auditorGroups`; see [Helm values]({{< relref "/docs/configuration/helm-values" >}})). With Docker or Podman, add them to `.env` and run `docker compose up -d`.
 
 ## People who already have a local account
 
@@ -42,14 +41,14 @@ If a local user with the same email exists, the first SSO sign-in links to that 
 
 ## Automatic user creation (JIT)
 
-With `AVALOK_AUTH_AUTO_CREATE_USERS=true` (the default), anyone your IdP lets through becomes an Avalok user on first sign-in. That is safe because **a new user sees nothing** until a team grants them access.
+With `AVALOK_AUTH_AUTO_CREATE_USERS=true` (the default), anyone your IdP lets through becomes an Avalok user on first sign-in. That is safe because **a new user sees nothing** until an access grant reaches them, directly or through a team.
 
 Set it to `false` if you want to approve every user. Then:
 
 1. An admin adds the user ahead of time under **Admin → Users → Add user** (they can then sign in with SSO, which links by email), or
 2. users who aren't known yet see "You don't have access" (`error=no_access`) and nothing is created.
 
-Most organisations keep it `true` and control access with IdP app assignments ("who may use the Avalok app") plus Avalok teams ("what they can see").
+Most organisations keep it `true` and control access with IdP app assignments ("who may use the Avalok app") plus Avalok teams and access grants ("what they can see").
 
 ## How groups become access
 
@@ -57,41 +56,41 @@ Most organisations keep it `true` and control access with IdP app assignments ("
 flowchart LR
     G1[IdP group<br/>payments-devs] --> T1[Team: Payments]
     G2[IdP group<br/>payments-oncall] --> T1
-    T1 --> P1["Policy: operator on<br/>team=payments, env in (dev, staging)"]
-    T1 --> P2["Policy: viewer on<br/>team=payments, env=prod"]
+    T1 --> A1["Access grant: owner on<br/>products where project=shop"]
+    T1 --> A2["Access grant: viewer on<br/>products where project=billing"]
 ```
 
-1. A **team** lists one or more **IdP groups** (and, optionally, individual members by email).
-2. Each team has **policies**: *role R on sources matching selector S*.
-3. A user's access is the union of all their teams' policies. On each source, they get the **highest** role any matching policy gives.
+1. A **team** lists one or more **IdP groups** (and, optionally, direct members).
+2. **Access grants** under **Admin → Access** give teams and people a level, **owner** or **viewer**, on the products they match: by product labels, picked products, or all products. The labels in the diagram are examples; Avalok gives label keys and values no meaning.
+3. A user's access is the union of every grant that reaches them, directly or through their teams. On each product, the **highest** level wins.
 
-All of this is set up under **Admin → Teams**. The full guide, with many selector examples, is [Teams and policies]({{< relref "/docs/access-control/teams-and-policies" >}}).
+Teams are set up under **Admin → Teams**, grants under **Admin → Access**. The full guide, with selector examples, is [Teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
 
 ## Users with no access
 
-An Observer whose groups match no team, and who isn't a viewer of any product:
+A Member that no access grant reaches, directly or through a team:
 
 - **can** sign in, and their account is created (with auto-create on);
-- sees a page saying they don't have access to any logs yet, with a hint to ask their admin;
-- shows up in **Admin → Users** with **0 sources**, so you can spot them.
+- sees *"You don't have access to any products yet. Ask your administrator."*;
+- shows up in **Admin → Users** with a **No access** badge, so you can spot them.
 
-To give them access, add one of their groups to a team, add them as a member, or add them as a viewer of a product. They don't need to sign out: the change applies within about 30 seconds.
+To give them access, add one of their groups (or them) to a team that a grant names, or grant them access directly under **Admin → Access**. They don't need to sign out: the change applies within about 30 seconds.
 
 ## Checking what someone can see
 
-**Admin → Users → (user) → Access** shows:
+**Admin → Users → (user)** shows:
 
-- the groups Avalok received at their last sign-in;
-- the teams those groups matched;
-- the policies that apply, including products they're assigned to directly and their built-in role;
-- how many sources they can see, with a sample.
+- the groups Avalok received at their last sign-in, and the teams those groups matched;
+- the products they can access, their level on each (owner or viewer), and whether it comes **through team X** or was **granted directly**;
+- their **Account expires** date, if any.
 
-Use it when someone says "I can't see service X". Usually the group name differs slightly from the one in the team, or the source lacks the label the policy selects on.
+Use it when someone says "I can't see service X". Usually the group name differs slightly from the one in the team, no grant names their team, or the product lacks the label the grant selects on. A service is visible when one of its sources is in a product the user can access.
 
 ## Disabling and removing users
 
 | Action | Effect |
 |---|---|
+| **Account expires** (Admin → Users) | On that date the account is disabled, as with **Disable**. Required for Guests. |
 | **Disable** (Admin → Users) | Signs them out everywhere, closes their live tails, blocks sign-in. Their audit history stays. |
 | **Delete** | Removes the account. They are recreated on their next SSO sign-in if auto-create is on, so prefer removing them from the IdP group or app assignment. |
 | **Remove from the IdP** | They can't sign in. Existing sessions end at the idle or absolute timeout; sign them out in Avalok to end them now. |

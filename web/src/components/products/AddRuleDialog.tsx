@@ -187,7 +187,7 @@ function SingleRuleDialog({ kind, saving, error, onClose, onAdd }: {
           <Input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. shared OAuth gateway" maxLength={200} />
         </FormField>
 
-        {kind !== 'labels' && rule && <PreviewLine preview={preview} />}
+        {rule && <PreviewLine preview={preview} />}
         {error != null && <ErrorAlert error={error} title="Couldn't add this" />}
       </div>
     </Modal>

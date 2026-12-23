@@ -55,7 +55,7 @@ export default function CatalogPage() {
           eyebrow="Catalog"
           title="Services"
           description="Every service you have access to, with its log sources. Open one to tail it live or browse its files."
-          actions={caps.canCreateServices && caps.admin ? (
+          actions={caps.canManageCatalog && caps.admin ? (
             <ButtonLink to="/fleet?tab=connections" leftIcon={<Plus />}>Add connection</ButtonLink>
           ) : undefined}
         />
@@ -100,7 +100,7 @@ export default function CatalogPage() {
             <EmptyState
               icon={<Boxes />}
               title="Nothing to show yet"
-              description="Your teams don't match any services yet. Ask an Avalok admin to check your team's access policies."
+              description="No services in the catalog yet."
               action={<ButtonLink to="/profile">See your teams</ButtonLink>}
             />
           )

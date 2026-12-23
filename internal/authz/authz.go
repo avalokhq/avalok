@@ -1,15 +1,14 @@
 // Package authz decides what a user may do.
 //
-// Every user has one built-in global role (admin, auditor, product_owner, observer). The
-// global role decides the permissions outside of sources (the Admin area, products) and caps
-// what policies can grant on sources.
+// Every user has one account type (admin, auditor, member, guest). It decides platform-wide
+// rights only. What someone can do on a product comes from access grants: a grant gives teams
+// and users a level (owner or viewer) on the products it matches, by product labels, picked
+// products, or all products. A user's access is the union of every grant that reaches them,
+// directly or through a team, and per product the highest level wins.
 //
-// Access to sources comes from grants: a team matches a user by IdP group or direct
-// membership, and each team policy grants a role on every source whose effective labels match
-// the policy's label selector (or on a product's sources). Products also grant directly: their
-// viewer_users get viewer, and Product Owners get operator on the products they own. Auditors
-// get operator on everything. There is no other implicit access: deny by default. Admins can
-// do everything.
+// Access to sources follows products: a user can read every source of every product they can
+// access. Admins and auditors cover every product without grants. There is no other implicit
+// access: deny by default.
 package authz
 
 import (
@@ -18,60 +17,79 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/avalokhq/avalok/internal/model"
 )
 
-// Grant is one policy as applied to a user.
+// Grant is source access derived from one rule of a product the user can access.
 type Grant struct {
-	TeamID   string
-	TeamName string
 	Role     model.Role
 	Selector model.Selector
-	// ProductID is set when the grant comes from a product policy (one grant per product rule).
+	// ProductID is the product the grant comes from ("" for the auditor's grant on everything).
 	ProductID string
 }
 
-// Subject is an authenticated user with resolved grants.
+// Subject is an authenticated user with resolved access.
 type Subject struct {
 	UserID string
 	Email  string
 	Role   model.GlobalRole
 	Admin  bool
+	// Grants are the source grants derived from Products.
 	Grants []Grant
-	// Teams are the ids of the user's teams (product ownership).
+	// Teams are the ids of the user's teams.
 	Teams []string
+	// Products maps each product the user can access to their level on it. Admins and
+	// auditors cover every product and leave it empty.
+	Products map[string]model.AccessLevel
 }
 
-// Permission is something a global role allows outside of sources.
+// Permission is something an account type allows outside of products.
 type Permission string
 
 const (
 	PermUsersRead     Permission = "users.read"     // list users, their access and sessions
 	PermUsersManage   Permission = "users.manage"   // create, invite, change, disable, delete users
 	PermUsersLookup   Permission = "users.lookup"   // search people by name (pickers)
-	PermTeamsRead     Permission = "teams.read"     // see teams and policies
-	PermTeamsManage   Permission = "teams.manage"   // change teams and policies
+	PermTeamsRead     Permission = "teams.read"     // see teams
+	PermTeamsManage   Permission = "teams.manage"   // change teams
+	PermTeamsLookup   Permission = "teams.lookup"   // list team names (pickers)
+	PermAccessRead    Permission = "access.read"    // see every access grant
+	PermAccessManage  Permission = "access.manage"  // create any access grant
 	PermSSORead       Permission = "sso.read"       // see sign-in providers (no secrets)
 	PermSSOManage     Permission = "sso.manage"     // change sign-in providers
 	PermAuditRead     Permission = "audit.read"     // read and export the audit log
 	PermSettingsRead  Permission = "settings.read"  // see settings
 	PermSettingsWrite Permission = "settings.write" // change settings
 	PermDiagnostics   Permission = "diagnostics.read"
-	PermProductsAdmin Permission = "products.admin" // create and delete products, choose owners
-	PermProductsOwn   Permission = "products.own"   // edit owned products, assign their viewers
+	PermProductsAdmin Permission = "products.admin" // create, change and delete products
+	PermCatalogRead   Permission = "catalog.read"   // browse the Catalog (services and sources)
+	PermCatalogManage Permission = "catalog.manage" // change services and sources
+	PermFleetRead     Permission = "fleet.read"     // see connections and agents
 	PermFleetManage   Permission = "fleet.manage"   // connections, agents, enrollment tokens
 	PermSystem        Permission = "system"         // support bundle, export
 )
 
+// allPerms is every permission, in display order (admins have all of them).
+var allPerms = []Permission{PermUsersRead, PermUsersManage, PermUsersLookup, PermTeamsRead, PermTeamsManage,
+	PermTeamsLookup, PermAccessRead, PermAccessManage, PermSSORead, PermSSOManage, PermAuditRead,
+	PermSettingsRead, PermSettingsWrite, PermDiagnostics, PermProductsAdmin, PermCatalogRead,
+	PermCatalogManage, PermFleetRead, PermFleetManage, PermSystem}
+
+// rolePerms are the permissions of each account type (admins: all).
 var rolePerms = map[model.GlobalRole][]Permission{
-	model.GlobalAuditor: {PermUsersRead, PermUsersLookup, PermTeamsRead, PermSSORead, PermAuditRead,
-		PermSettingsRead, PermDiagnostics},
-	model.GlobalProductOwner: {PermUsersLookup, PermProductsOwn},
-	model.GlobalObserver:     {},
+	model.GlobalAuditor: {PermUsersRead, PermUsersLookup, PermTeamsRead, PermTeamsLookup, PermAccessRead,
+		PermSSORead, PermAuditRead, PermSettingsRead, PermDiagnostics, PermCatalogRead, PermFleetRead},
+	model.GlobalMember: {},
+	model.GlobalGuest:  {},
 }
 
-// RoleHas reports whether a global role includes a permission. Admins have every permission.
+// ownerPerms are added for anyone who owns at least one product: they pick people and teams
+// when granting viewer access.
+var ownerPerms = []Permission{PermUsersLookup, PermTeamsLookup}
+
+// RoleHas reports whether an account type includes a permission. Admins have every permission.
 func RoleHas(r model.GlobalRole, p Permission) bool {
 	if r == model.GlobalAdmin {
 		return true
@@ -84,85 +102,190 @@ func RoleHas(r model.GlobalRole, p Permission) bool {
 	return false
 }
 
-// RolePermissions lists the permissions of a role (for the roles reference in the UI).
+// RolePermissions lists the permissions of an account type (for the roles reference in the UI).
 func RolePermissions(r model.GlobalRole) []Permission {
 	if r == model.GlobalAdmin {
-		return []Permission{PermUsersRead, PermUsersManage, PermUsersLookup, PermTeamsRead, PermTeamsManage,
-			PermSSORead, PermSSOManage, PermAuditRead, PermSettingsRead, PermSettingsWrite, PermDiagnostics,
-			PermProductsAdmin, PermProductsOwn, PermFleetManage, PermSystem}
+		return append([]Permission{}, allPerms...)
 	}
 	return append([]Permission{}, rolePerms[r]...)
 }
 
-// Has reports whether the subject's global role includes p.
-func (s *Subject) Has(p Permission) bool {
-	if s == nil {
-		return false
-	}
+// Permissions lists what the subject may do: their account type's permissions, plus the
+// owner permissions when they own a product.
+func (s *Subject) Permissions() []Permission {
+	out := RolePermissions(s.Role)
 	if s.Admin {
-		return true
+		return append([]Permission{}, allPerms...)
 	}
-	return RoleHas(s.Role, p)
-}
-
-// RoleCap is the highest source role a global role can hold, whatever policies grant.
-func RoleCap(r model.GlobalRole) model.Role {
-	switch r {
-	case model.GlobalAdmin:
-		return model.RoleAdmin
-	case model.GlobalAuditor:
-		return model.RoleOperator
-	case model.GlobalProductOwner:
-		return model.RoleEditor
-	case model.GlobalObserver:
-		return model.RoleViewer
-	}
-	return "" // unknown roles get nothing (fail closed)
-}
-
-// CapGrants lowers every grant to at most max and drops grants when max is "".
-func CapGrants(gs []Grant, max model.Role) []Grant {
-	out := make([]Grant, 0, len(gs))
-	for _, g := range gs {
-		if max == "" {
-			continue
+	if s.OwnsAny() {
+		for _, p := range ownerPerms {
+			if !containsPerm(out, p) {
+				out = append(out, p)
+			}
 		}
-		if model.RoleRank(g.Role) > model.RoleRank(max) {
-			g.Role = max
-		}
-		out = append(out, g)
 	}
 	return out
 }
 
-// OwnsProduct reports whether the subject may edit the product: admins, and Product Owners
-// assigned to it directly or through an owner team.
-func (s *Subject) OwnsProduct(p *model.Product) bool {
+func containsPerm(list []Permission, p Permission) bool {
+	for _, x := range list {
+		if x == p {
+			return true
+		}
+	}
+	return false
+}
+
+// Has reports whether the subject may do p.
+func (s *Subject) Has(p Permission) bool {
+	if s == nil {
+		return false
+	}
+	if s.Admin || RoleHas(s.Role, p) {
+		return true
+	}
+	return containsPerm(ownerPerms, p) && s.OwnsAny()
+}
+
+// Auditor reports whether the subject is an auditor.
+func (s *Subject) Auditor() bool { return s != nil && !s.Admin && s.Role == model.GlobalAuditor }
+
+// AllProducts reports whether the subject covers every product without grants.
+func (s *Subject) AllProducts() bool { return s != nil && (s.Admin || s.Role == model.GlobalAuditor) }
+
+// ProductLevel is the subject's level on a product: owner for admins, viewer for auditors,
+// otherwise what their grants give ("" for no access).
+func (s *Subject) ProductLevel(id string) model.AccessLevel {
+	switch {
+	case s == nil:
+		return ""
+	case s.Admin:
+		return model.LevelOwner
+	case s.Role == model.GlobalAuditor:
+		return model.LevelViewer
+	}
+	return s.Products[id]
+}
+
+// CanAccessProduct reports whether the subject can see the product.
+func (s *Subject) CanAccessProduct(id string) bool { return s.ProductLevel(id) != "" }
+
+// OwnsProduct reports whether the subject may manage viewer access to the product.
+func (s *Subject) OwnsProduct(id string) bool { return s.ProductLevel(id) == model.LevelOwner }
+
+// OwnsAny reports whether the subject owns at least one product (admins own all).
+func (s *Subject) OwnsAny() bool {
 	if s == nil {
 		return false
 	}
 	if s.Admin {
 		return true
 	}
-	if s.Role != model.GlobalProductOwner {
-		return false
-	}
-	return contains(p.OwnerUsers, s.UserID) || s.InTeam(p.OwnerTeams)
-}
-
-// InTeam reports whether the subject belongs to any of the teams.
-func (s *Subject) InTeam(teams []string) bool {
-	if s == nil {
-		return false
-	}
-	for _, t := range s.Teams {
-		for _, x := range teams {
-			if t == x {
-				return true
-			}
+	for _, l := range s.Products {
+		if l == model.LevelOwner {
+			return true
 		}
 	}
 	return false
+}
+
+// OwnedProducts lists the ids of the products the subject owns through grants, sorted.
+func (s *Subject) OwnedProducts() []string {
+	out := []string{}
+	if s == nil {
+		return out
+	}
+	for id, l := range s.Products {
+		if l == model.LevelOwner {
+			out = append(out, id)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// HasAccess reports whether the subject can see anything at all.
+func (s *Subject) HasAccess() bool { return s.AllProducts() || len(s.Products) > 0 }
+
+// CanDownload reports whether the subject may download files (everyone but guests).
+func (s *Subject) CanDownload() bool { return s != nil && s.Role != model.GlobalGuest }
+
+// SourceRole is the role a user of this account type gets on the sources of the products they
+// can access: guests read and search, everyone else may also download.
+func SourceRole(r model.GlobalRole) model.Role {
+	switch r {
+	case model.GlobalAdmin:
+		return model.RoleAdmin
+	case model.GlobalAuditor, model.GlobalMember:
+		return model.RoleFull
+	case model.GlobalGuest:
+		return model.RoleRead
+	}
+	return "" // unknown types get nothing (fail closed)
+}
+
+// ProductInfo is what grant resolution needs to know about a product.
+type ProductInfo struct {
+	ID     string
+	Labels model.Labels
+}
+
+// GrantMatches reports whether a grant covers the product, ignoring BoundedBy and expiry.
+func GrantMatches(g *model.AccessGrant, p ProductInfo) bool {
+	switch g.Scope {
+	case model.ScopeAll:
+		return true
+	case model.ScopeProducts:
+		return contains(g.ProductIDs, p.ID)
+	case model.ScopeSelector:
+		// An empty selector would match every product; such a grant matches nothing.
+		if g.Selector == nil || (len(g.Selector.MatchLabels) == 0 && len(g.Selector.MatchExpressions) == 0) {
+			return false
+		}
+		return Match(*g.Selector, p.Labels)
+	}
+	return false // unknown scopes match nothing (fail closed)
+}
+
+// ResolveProducts computes the level a user of account type role gets on each product from the
+// grants that reach them. owned returns the products a grant's BoundedBy user owns right now;
+// a bounded grant only covers those, and only ever as viewer. Expired grants are ignored.
+// Guests are capped at viewer. Per product the highest level wins.
+func ResolveProducts(role model.GlobalRole, grants []model.AccessGrant, products []ProductInfo,
+	owned func(userID string) map[string]bool, now time.Time) map[string]model.AccessLevel {
+	out := map[string]model.AccessLevel{}
+	for i := range grants {
+		g := &grants[i]
+		if g.Expired(now) || model.AccessLevelRank(g.Level) == 0 {
+			continue
+		}
+		level := g.Level
+		var bound map[string]bool
+		if g.BoundedBy != "" {
+			level = model.LevelViewer // owners can only hand out viewer access
+			if owned != nil {
+				bound = owned(g.BoundedBy)
+			}
+			if len(bound) == 0 {
+				continue
+			}
+		}
+		if role == model.GlobalGuest {
+			level = model.LevelViewer
+		}
+		for _, p := range products {
+			if bound != nil && !bound[p.ID] {
+				continue
+			}
+			if !GrantMatches(g, p) {
+				continue
+			}
+			if model.AccessLevelRank(level) > model.AccessLevelRank(out[p.ID]) {
+				out[p.ID] = level
+			}
+		}
+	}
+	return out
 }
 
 // RoleFor returns the highest role the subject has on a source with these effective labels,
@@ -189,7 +312,7 @@ func (s *Subject) Can(labels model.Labels, need model.Role) bool {
 }
 
 // SelectorsAtLeast returns the selectors of grants with at least role min; used to filter
-// queries in SQL. Admins should be handled by the caller (no filter).
+// queries in SQL.
 func (s *Subject) SelectorsAtLeast(min model.Role) []model.Selector {
 	var out []model.Selector
 	for _, g := range s.Grants {
@@ -288,11 +411,6 @@ func ValidateSelector(sel model.Selector) error {
 	return nil
 }
 
-// ValidRole reports whether r can be granted by a policy.
-func ValidRole(r model.Role) bool {
-	return r == model.RoleViewer || r == model.RoleOperator || r == model.RoleEditor
-}
-
 // GlobMatch matches * (any run of characters) and ? (one character), case-sensitively.
 func GlobMatch(pattern, s string) bool {
 	return globRegexp(pattern).MatchString(s)
@@ -348,31 +466,4 @@ func contains(list []string, v string) bool {
 		}
 	}
 	return false
-}
-
-// TeamsSummary lists distinct teams with the subject's best role in each.
-func (s *Subject) TeamsSummary() []TeamRole {
-	best := map[string]TeamRole{}
-	for _, g := range s.Grants {
-		if g.TeamID == "" {
-			continue // granted by a product assignment or the global role, not a team
-		}
-		cur, ok := best[g.TeamID]
-		if !ok || model.RoleRank(g.Role) > model.RoleRank(cur.Role) {
-			best[g.TeamID] = TeamRole{ID: g.TeamID, Name: g.TeamName, Role: g.Role}
-		}
-	}
-	out := make([]TeamRole, 0, len(best))
-	for _, t := range best {
-		out = append(out, t)
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
-}
-
-// TeamRole is used by /api/v1/me.
-type TeamRole struct {
-	ID   string     `json:"id"`
-	Name string     `json:"name"`
-	Role model.Role `json:"role"`
 }

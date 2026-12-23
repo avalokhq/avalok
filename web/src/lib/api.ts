@@ -2,9 +2,9 @@
 // Every call goes through `request`, which adds the CSRF header on mutations, sends the
 // session cookie, and turns RFC 9457 problem+json bodies into an ApiError.
 import type {
-  AccessPreview, Agent, APIToken, AuditEvent, AuthOptions, AuthProvider, Connection, Diagnostics,
+  AccessGrantInput, AccessGrantView, AccessPreview, ProductAccessEntry, TeamRef, Agent, APIToken, AuditEvent, AuthOptions, AuthProvider, Connection, Diagnostics,
   EnrollmentToken, EnrollmentTokenCreated, ExploreItem, FileList, FilePage, KindSchema,
-  Me, Page, Product, ProductInput, ProductRule, SearchRequest, SearchResult, Selector, Service, ServiceGroup, Session, Settings, Source, Status, Team,
+  Me, Page, Product, ProductInput, ProductRule, SearchRequest, SearchResult, Service, ServiceGroup, Session, Settings, Source, Status, Team,
   TestStep, User, UserAccess, VersionInfo,
   BulkResult, GlobalRole, LoginResult, MFASetup, MySecurity, NewUserInput, OneTimeCredential, PasswordLinkInfo,
   RoleInfo, SecuritySettings, UserDetail, UserRef,
@@ -335,7 +335,7 @@ export const api = {
   createUser: (body: NewUserInput) => post<OneTimeCredential>(`${V1}/users`, body),
   bulkCreateUsers: (users: NewUserInput[], mode: NewUserInput['mode']) => post<BulkResult>(`${V1}/users/bulk`, { users, mode }),
   lookupUsers: (q: string) => get<{ items: UserRef[] }>(`${V1}/users/lookup`, { q }),
-  updateUser: (id: string, body: { disabled?: boolean; role?: GlobalRole; name?: string; email?: string; team_ids?: string[] }) =>
+  updateUser: (id: string, body: { disabled?: boolean; role?: GlobalRole; name?: string; email?: string; team_ids?: string[]; expires_at?: string | null }) =>
     patch<UserDetail>(`${V1}/users/${enc(id)}`, body),
   reinviteUser: (id: string) => post<OneTimeCredential>(`${V1}/users/${enc(id)}/invite`, {}),
   revokeInvite: (id: string) => del(`${V1}/users/${enc(id)}/invite`),
@@ -365,8 +365,16 @@ export const api = {
   createTeam: (body: Partial<Team>) => post<Team>(`${V1}/teams`, body),
   updateTeam: (id: string, body: Partial<Team>) => put<Team>(`${V1}/teams/${enc(id)}`, body),
   deleteTeam: (id: string) => del(`${V1}/teams/${enc(id)}`),
-  previewAccess: (target: Selector | { product_id: string }, signal?: AbortSignal) =>
-    request<AccessPreview>('POST', `${V1}/access/preview`, { body: 'product_id' in target ? target : { selector: target }, signal }),
+  teamNames: () => get<{ items: TeamRef[] }>(`${V1}/team-names`),
+
+  listAccessGrants: (product?: string) => get<Page<AccessGrantView>>(`${V1}/access-grants`, { product }),
+  createAccessGrant: (body: AccessGrantInput) => post<AccessGrantView>(`${V1}/access-grants`, body),
+  updateAccessGrant: (id: string, body: AccessGrantInput) => put<AccessGrantView>(`${V1}/access-grants/${enc(id)}`, body),
+  deleteAccessGrant: (id: string) => del(`${V1}/access-grants/${enc(id)}`),
+  /** The products a draft grant covers (bounded to the caller's owned products for owners). */
+  previewAccessGrant: (body: Pick<AccessGrantInput, 'scope' | 'selector' | 'product_ids'>, signal?: AbortSignal) =>
+    request<{ products: { id: string; name: string }[]; count: number }>('POST', `${V1}/access-grants/preview`, { body, signal }),
+  productAccess: (id: string) => get<{ items: ProductAccessEntry[] }>(`${V1}/products/${enc(id)}/access`),
 
   listAuthProviders: () => get<AuthProvider[] | Page<AuthProvider>>(`${V1}/auth-providers`),
   createAuthProvider: (body: AuthProviderInput) => post<AuthProvider>(`${V1}/auth-providers`, body),

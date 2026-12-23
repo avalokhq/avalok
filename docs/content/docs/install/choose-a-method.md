@@ -44,6 +44,6 @@ Not sure? Start with the [Quick start]({{< relref "/docs/getting-started/quickst
 
 1. Set the [public URL]({{< relref "/docs/configuration/reference" >}}#server) if you haven't. SSO and agent install commands need it.
 2. [Set up SSO]({{< relref "/docs/authentication/overview" >}}) and [admin groups]({{< relref "/docs/authentication/groups-and-admins" >}}).
-3. [Create teams and policies]({{< relref "/docs/access-control/teams-and-policies" >}}).
-4. [Add sources]({{< relref "/docs/sources/overview" >}}).
+3. [Add sources]({{< relref "/docs/sources/overview" >}}) and group them into [products]({{< relref "/docs/using/products" >}}).
+4. [Create teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
 5. Set up [backups]({{< relref "/docs/operations/backup-and-restore" >}}) of the database **and** the encryption key.

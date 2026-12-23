@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import SessionGate from './components/Layout/SessionGate'
 import AppShell from './components/Layout/AppShell'
-import RequireAccess from './components/Layout/RequireAccess'
+import RequireAccess, { HomeRoute } from './components/Layout/RequireAccess'
 import Spinner from './components/ui/Spinner'
 import LoginPage from './pages/LoginPage'
 import PasswordLinkPage from './pages/PasswordLinkPage'
@@ -38,12 +38,14 @@ export default function App() {
       >
         <Route path="/profile" element={<ProfilePage />} />
         <Route element={<RequireAccess />}>
-          <Route index element={<CatalogPage />} />
-          <Route path="/services/:id" element={<ServicePage />} />
+          <Route index element={<HomeRoute catalog={<CatalogPage />} />} />
           <Route path="/products" element={<Lazy><ProductsPage /></Lazy>} />
           <Route path="/products/:id" element={<Lazy><ProductPage /></Lazy>} />
           <Route path="/tail" element={<Lazy><TailPage /></Lazy>} />
           <Route path="/files" element={<Lazy><FilesPage /></Lazy>} />
+        </Route>
+        <Route element={<RequireAccess need="catalog" />}>
+          <Route path="/services/:id" element={<ServicePage />} />
         </Route>
         <Route element={<RequireAccess need="fleet" />}>
           <Route path="/fleet" element={<Lazy><FleetPage /></Lazy>} />

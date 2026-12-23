@@ -1,29 +1,9 @@
 // Small pure helpers shared by the Admin tabs.
-import type { IdentityProviderKind, Policy, Role } from '../../lib/types'
+import type { IdentityProviderKind } from '../../lib/types'
 
-export type AdminTab = 'users' | 'teams' | 'sso' | 'audit' | 'settings' | 'diagnostics'
+export type AdminTab = 'users' | 'teams' | 'access' | 'sso' | 'audit' | 'settings' | 'diagnostics'
 
-export const ADMIN_TABS: readonly AdminTab[] = ['users', 'teams', 'sso', 'audit', 'settings', 'diagnostics']
-
-const RANK: Record<Role, number> = { viewer: 1, operator: 2, editor: 3, admin: 4 }
-
-/** Highest role granted by a list of policies, or undefined when there are none. */
-export function highestRole(policies: Pick<Policy, 'role'>[] | undefined): Role | undefined {
-  let best: Role | undefined
-  for (const p of policies ?? []) if (!best || RANK[p.role] > RANK[best]) best = p.role
-  return best
-}
-
-export function compareRoles(a: Role | undefined, b: Role | undefined): number {
-  return (a ? RANK[a] : 0) - (b ? RANK[b] : 0)
-}
-
-export const ROLE_LABEL: Record<Role, string> = {
-  viewer: 'Viewer',
-  operator: 'Operator',
-  editor: 'Editor',
-  admin: 'Admin',
-}
+export const ADMIN_TABS: readonly AdminTab[] = ['users', 'teams', 'access', 'sso', 'audit', 'settings', 'diagnostics']
 
 /** "Jane Doe" → "JD", "ops@acme.io" → "OP". */
 export function initials(name: string | undefined, email?: string): string {

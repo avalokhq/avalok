@@ -145,8 +145,10 @@ Everything lives in [`src/components/ui/`](src/components/ui/). **If a pattern a
 | Labels (`key=value`) | `LabelList` (`labels`, `max` with "+N", `hide`, `onSelect` to filter by a label) to show; `LabelEditor` (`value`, `onChange`, `known` keys) to edit | comma strings, hand-built chips |
 | Free-form list of values (groups, highlight terms) | `ChipInput` (`values`, `onChange`, `suggestions`) | comma-separated text fields |
 | Copyable value (ids, URLs, tokens, commands) | `CopyButton` (`value`, `label`, `size`) / `CopyField` (`label`, `block` for multi-line, `secret` for one-time secrets) | `navigator.clipboard` per page |
-| Pick people (product owners, viewers) | `UserPicker` (`value: UserRef[]`, `onChange`, `roles` to limit who can be added, `addLabel`, `empty`, `disabled`): chosen list plus a searching "Add" popover over `/users/lookup` | free-text email fields |
+| Pick people (access grants) | `UserPicker` (`value: UserRef[]`, `onChange`, `roles` to limit who can be added, `addLabel`, `empty`, `disabled`): chosen list plus a searching "Add" popover over `/users/lookup` | free-text email fields |
 | Choose a built-in role | `RolePicker` (admin: radio cards with help text; `unavailable` maps a role to the reason it can't be picked) | plain selects without explanation |
+| Pick a date for account or grant expiry | `admin/ExpiryField` (ISO value at the end of the picked local day, `required` for guests; helpers in `lib/expiry.ts`) | raw `type="date"` inputs with ad-hoc conversion |
+| Show an access grant | `admin/GrantBits` (`GrantWho`, `GrantWhat`, `LevelBadge`, `ExpiryNote`) and edit with `admin/GrantEditor` | re-describing selectors or levels inline |
 | One-time secret after creating or resetting a user | `OneTimeCredential` (admin: invite/reset link or temporary password, with expiry) | toasts with secrets |
 | Authenticator code, two-factor setup, recovery codes, re-auth | `MfaCodeForm`, `MfaSetupForm`, `RecoveryCodes`, `ReauthForm`, `SecondFactorStep` from `components/auth/` (shared by sign-in, invite links and the profile) | per-page code inputs |
 | Details of one record from a list | `Drawer` (`title`, `description`, `actions`, `footer`, `size`): a centered, fixed-height dialog (tabs inside don't make it jump); portal, Esc, focus trap. Nothing slides in from the side | full-page routes for small records |
@@ -189,7 +191,7 @@ Every page follows the same skeleton:
 
 - **All view state lives in the URL** (`?tab=`, filters, selected file, tail sources) so every view can be shared and deep-linked. Use `useTabParam` for tabs; write filters with `replace`.
 - **Long lists** page with cursors (`useInfiniteList`) and either a "Load more" button or auto-load near the end; never fetch everything.
-- **Access is explained, not hidden:** a 403 renders `ForbiddenPage` with a reason; actions the user's role can't do are shown disabled with a tooltip naming the role needed (`roleAtLeast(source.access, 'operator')`).
+- **Access is explained, not hidden:** a 403 renders `ForbiddenPage` with a reason; actions the user's role can't do are shown disabled with a tooltip naming the role needed (`roleAtLeast(source.access, 'full')` for downloads). Guests never see download actions (`caps.canDownload`). Catalog and Fleet are hidden from the nav unless `caps.canViewCatalog` / `caps.canViewFleet`.
 
 **Products** (`/products`, `/products/:id`) follow the service page: a card grid (`ProductCard`: name, description, `N sources · M services`, kind icons with counts, `HealthSummary` dots worst-first) and a detail page with tabs **Sources** · **What's in it** (rules, each with its match count, added through one dialog per rule kind with a live `useProductPreview` count) · **About**. Products use the `Package` icon everywhere (services use `Boxes`). Helpers live in `lib/products.ts` (`describeRule`, `ruleInput`, `GROUP_BY_PRODUCT`, `groupKeyLabel`). Product membership is many-to-many: never present it as a tree.
 

@@ -173,7 +173,7 @@ Annotations can be on the workload itself or on its pod template; the workload's
 |---|---|---|
 | `avalok.io/enabled` | Turns discovery on for this workload. Must be `"true"` (quoted in YAML). | `"true"` |
 | `avalok.io/service` | The catalog service this workload belongs to. Several workloads (in several clusters) with the same service name are grouped together. Default: the `app.kubernetes.io/name` label, else the workload name. | `payments-api` |
-| `avalok.io/labels` | Extra labels for the source, as `key=value` pairs separated by commas. Used by [policies]({{< relref "/docs/access-control/teams-and-policies" >}}). | `"team=payments,tier=api"` |
+| `avalok.io/labels` | Extra labels for the source, as `key=value` pairs separated by commas. Product label rules can select on them to put the source in [products]({{< relref "/docs/using/products" >}}). | `"team=payments,tier=api"` |
 | `avalok.io/container` | Which container to tail. `*` = all containers. Default: the pod's default container. | `app` |
 
 Example:
@@ -244,7 +244,7 @@ Reading a cluster over its API server needs network access to it. When that isn'
 | `server` | Yes | Avalok's public URL, exactly as users open it. |
 | `name` | Yes | Name of this cluster in Avalok, unique per server (for example `prod-eks`). |
 | `token` | First install | The one-time enrollment token. Or put it in a Secret and set `existingSecret` (key `existingSecretKey`, default `token`), which is better for GitOps. |
-| `labels` | No | Labels added to this cluster's sources, for example `env: prod`. Team policies select on these. |
+| `labels` | No | Labels added to this cluster's sources, for example `env: prod`. Product label rules can select on these. |
 | `rbac.clusterWide` | No | `true` (default): read every namespace. `false`: only the namespaces in `rbac.namespaces` (default: the release namespace). |
 | `proxy` | No | `""` uses `HTTPS_PROXY`/`NO_PROXY` from `extraEnv`, `none` connects directly, or a proxy URL. |
 | `tls.caSecret` | No | A Secret with your CA certificate (key `ca.crt`) when Avalok uses a private CA. |

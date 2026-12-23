@@ -15,7 +15,7 @@ import (
 // ---- users ----
 
 // userCols/userJoins select a user with its local sign-in state; alias users as u.
-const userCols = `u.id, u.email, u.name, u.provider, u.provider_kind, u.subject, u.groups, u.role, u.role_from_idp, u.disabled,
+const userCols = `u.id, u.email, u.name, u.provider, u.provider_kind, u.subject, u.groups, u.role, u.role_from_idp, u.disabled, u.expires_at,
 	u.created_by, u.created_at, u.last_login_at,
 	coalesce(lc.username, ''), coalesce(lc.password_hash <> '', false), coalesce(lc.password_hash = '', false),
 	CASE WHEN lc.locked_until > now() THEN lc.locked_until END, coalesce(m.enabled_at IS NOT NULL, false),
@@ -28,7 +28,7 @@ const userFrom = ` FROM users u` + userJoins
 func scanUser(row pgx.Row, extra ...any) (*model.User, error) {
 	var u model.User
 	dst := append([]any{&u.ID, &u.Email, &u.Name, &u.Provider, &u.ProviderKind, &u.Subject, &u.Groups, &u.Role, &u.RoleFromIdP,
-		&u.Disabled, &u.CreatedBy, &u.CreatedAt, &u.LastLoginAt,
+		&u.Disabled, &u.ExpiresAt, &u.CreatedBy, &u.CreatedAt, &u.LastLoginAt,
 		&u.Username, &u.HasPassword, &u.Pending, &u.LockedUntil, &u.MFAEnabled, &u.SSOProviders}, extra...)
 	if err := row.Scan(dst...); err != nil {
 		return nil, mapErr(err)
@@ -105,7 +105,7 @@ type LoginResult struct {
 //  2. otherwise, when linkByEmail is on, an existing user with the same email gets the identity
 //     linked (never an admin account: that would let whoever controls the email at the IdP take
 //     it over);
-//  3. otherwise a new user is created as an observer (when create is on), or ErrNotFound.
+//  3. otherwise a new user is created as a member (when create is on), or ErrNotFound.
 //
 // Groups (and name/email for users created by this provider) are refreshed on every login.
 func (s *Store) ResolveLogin(ctx context.Context, in UserLogin, linkByEmail, create bool) (*LoginResult, error) {
@@ -184,7 +184,7 @@ func (s *Store) ResolveLogin(ctx context.Context, in UserLogin, linkByEmail, cre
 		}
 		userID = NewID("usr")
 		if _, err := tx.Exec(ctx, `INSERT INTO users (id, email, name, provider, provider_kind, subject, groups, role, last_login_at)
-			VALUES ($1,$2,$3,$4,$5,$6,$7,'observer',now())`, userID, in.Email, in.Name, in.Provider, in.ProviderKind, in.Subject, in.Groups); err != nil {
+			VALUES ($1,$2,$3,$4,$5,$6,$7,'member',now())`, userID, in.Email, in.Name, in.Provider, in.ProviderKind, in.Subject, in.Groups); err != nil {
 			return mapErr(err)
 		}
 		if _, err := tx.Exec(ctx, `INSERT INTO user_identities (provider, subject, user_id, provider_kind, email, last_login_at)
@@ -367,6 +367,9 @@ type UserUpdate struct {
 	Disabled *bool
 	Name     *string
 	Email    *string
+	// SetExpiry changes the account expiry to ExpiresAt (nil clears it).
+	SetExpiry bool
+	ExpiresAt *time.Time
 }
 
 // UpdateUser applies changes. A role set here is the admin's choice and stops following the
@@ -378,8 +381,9 @@ func (s *Store) UpdateUser(ctx context.Context, id string, up UserUpdate) (*mode
 				role_from_idp = CASE WHEN $2::text IS NOT NULL AND $2 <> role THEN false ELSE role_from_idp END,
 				disabled = coalesce($3, disabled),
 				name = coalesce($4, name),
-				email = coalesce($5, email)
-			WHERE id=$1`, id, up.Role, up.Disabled, up.Name, up.Email)
+				email = coalesce($5, email),
+				expires_at = CASE WHEN $6 THEN $7 ELSE expires_at END
+			WHERE id=$1`, id, up.Role, up.Disabled, up.Name, up.Email, up.SetExpiry, up.ExpiresAt)
 		if err != nil {
 			return mapErr(err)
 		}
@@ -409,8 +413,7 @@ func (s *Store) DeleteUser(ctx context.Context, id string) error {
 		if _, err := tx.Exec(ctx, "UPDATE teams SET members = array_remove(members, $1) WHERE $1 = ANY(members)", id); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE products SET owner_users = array_remove(owner_users, $1), viewer_users = array_remove(viewer_users, $1)
-			WHERE $1 = ANY(owner_users) OR $1 = ANY(viewer_users)`, id); err != nil {
+		if err := dropFromGrants(ctx, tx, "user_ids", id); err != nil {
 			return err
 		}
 		tag, err := tx.Exec(ctx, "DELETE FROM users WHERE id=$1", id)
@@ -462,24 +465,36 @@ func (s *Store) DirectTeams(ctx context.Context, userID string) ([]string, error
 	return out, rows.Err()
 }
 
-// SetProductViewer adds (or removes) userID as a viewer of the products.
-func (s *Store) SetProductViewer(ctx context.Context, userID string, productIDs []string) error {
-	if len(productIDs) == 0 {
+// ExpireUsers disables accounts whose expiry date has passed, revokes their sessions, API
+// tokens and pending links, and returns them (for the audit log).
+func (s *Store) ExpireUsers(ctx context.Context) ([]model.UserRef, error) {
+	var out []model.UserRef
+	err := s.tx(ctx, func(tx pgx.Tx) error {
+		rows, err := tx.Query(ctx, `UPDATE users SET disabled = true
+			WHERE expires_at IS NOT NULL AND expires_at <= now() AND NOT disabled
+			RETURNING id, email, name, role, disabled`)
+		if err != nil {
+			return err
+		}
+		if out, err = scanUserRefs(rows); err != nil {
+			return err
+		}
+		ids := make([]string, len(out))
+		for i, u := range out {
+			ids[i] = u.ID
+		}
+		if len(ids) == 0 {
+			return nil
+		}
+		for _, q := range []string{"DELETE FROM sessions WHERE user_id = ANY($1)", "DELETE FROM api_tokens WHERE user_id = ANY($1)",
+			"DELETE FROM user_tokens WHERE user_id = ANY($1)"} {
+			if _, err := tx.Exec(ctx, q, ids); err != nil {
+				return err
+			}
+		}
 		return nil
-	}
-	_, err := s.pool.Exec(ctx, `UPDATE products SET viewer_users = array_append(viewer_users, $1), updated_at=now()
-		WHERE id = ANY($2) AND NOT ($1 = ANY(viewer_users))`, userID, productIDs)
-	return err
-}
-
-// SetProductOwner adds userID as an owner of the products.
-func (s *Store) SetProductOwner(ctx context.Context, userID string, productIDs []string) error {
-	if len(productIDs) == 0 {
-		return nil
-	}
-	_, err := s.pool.Exec(ctx, `UPDATE products SET owner_users = array_append(owner_users, $1), updated_at=now()
-		WHERE id = ANY($2) AND NOT ($1 = ANY(owner_users))`, userID, productIDs)
-	return err
+	})
+	return out, err
 }
 
 // ---- local credentials ----
@@ -553,6 +568,8 @@ type NewLocalUser struct {
 	PasswordHash string // "" = invited, password chosen when the invite is accepted
 	MustChange   bool
 	CreatedBy    string
+	// ExpiresAt disables the account once it passes (required for guests).
+	ExpiresAt *time.Time
 }
 
 // CreateLocalUser creates a local user and its credential. ErrConflict when the username or
@@ -568,8 +585,8 @@ func (s *Store) CreateLocalUser(ctx context.Context, in NewLocalUser) (*model.Us
 		if taken {
 			return fmt.Errorf("%w: email", ErrConflict)
 		}
-		if _, err := tx.Exec(ctx, `INSERT INTO users (id, email, name, provider, provider_kind, subject, role, created_by)
-			VALUES ($1,$2,$3,'local','local',$4,$5,$6)`, id, in.Email, in.Name, in.Username, in.Role, in.CreatedBy); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO users (id, email, name, provider, provider_kind, subject, role, created_by, expires_at)
+			VALUES ($1,$2,$3,'local','local',$4,$5,$6,$7)`, id, in.Email, in.Name, in.Username, in.Role, in.CreatedBy, in.ExpiresAt); err != nil {
 			return mapErr(err)
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO local_credentials (user_id, username, password_hash, must_change) VALUES ($1,$2,$3,$4)`,

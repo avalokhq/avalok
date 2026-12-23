@@ -26,7 +26,7 @@ Avalok reads logs **where they already are**. It never copies them into its own 
 2. **Test it.** Each connection has a **Test** button that runs step-by-step checks ("resolved credentials", "listed buckets", ...) and shows a hint for any step that fails.
 3. **Add sources**: click **Add sources** on the connection to browse it (namespaces and workloads, buckets and prefixes, files on an agent) and tick what you want. Avalok suggests a name, a service and labels.
 4. **Or let Avalok discover them**: Kubernetes workloads annotated `avalok.io/enabled: "true"` appear on their own, and agents can declare sources in their config file.
-5. **Label** connections and sources (`env`, `team`, ...) so [policies]({{< relref "/docs/access-control/teams-and-policies" >}}) can grant access.
+5. **Group them into [products]({{< relref "/docs/using/products" >}})** with product rules (by namespace, connection, agent, service, single sources, or source labels you choose), then give people access to those products with [access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
 
 ## Prefer identities over keys
 

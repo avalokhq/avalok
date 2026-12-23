@@ -14,7 +14,7 @@ When an SSO sign-in fails, Avalok sends you back to the login page with an error
 | `no_access` | Sign-in worked, but this person may not use Avalok yet. |
 | `sso_failed` | The identity provider (IdP) or the configuration failed. |
 | `state_mismatch` | The sign-in attempt expired or was started in another browser. |
-| `disabled` | An admin disabled this account in Avalok. |
+| `disabled` | An admin disabled this account in Avalok, or its **Account expires** date has passed. |
 
 {{% alert context="info" %}}
 **First check:** **Admin → SSO**, open the provider, and click **Test**. It checks the discovery document (OIDC) or the metadata (SAML), and the certificates. Every sign-in attempt, failed or not, is in the [audit log]({{< relref "/docs/using/audit" >}}) as `auth.login` or `auth.login_failed`.
@@ -26,15 +26,15 @@ When an SSO sign-in fails, Avalok sends you back to the login page with an error
 
 Automatic user creation is turned off (`auth.autoCreateUsers: false`), and this user doesn't exist in Avalok. Either an admin adds the user, or you turn automatic creation back on.
 
-**"you signed in, but no team gives you access yet; ask an administrator to map one of your groups"**
+**"You don't have access to any products yet"** (after signing in)
 
-The user exists, but none of their IdP groups is mapped to a team that has a policy. Access is denied by default. To fix it:
+The user signed in, but no access grant reaches them, directly or through a team. Access is denied by default, and **Admin → Users** shows them with a **No access** badge. To fix it:
 
 1. **Admin → Users**, open the user, and look at the **groups** Avalok received at their last sign-in.
 2. If the list is empty, see [Groups missing](#groups-missing).
-3. If the groups are there, map one of them to a team under **Admin → Teams**, and give that team a policy. See [Teams and policies]({{< relref "/docs/access-control/teams-and-policies" >}}).
+3. If the groups are there, map one of them to a team under **Admin → Teams**, and make sure a grant under **Admin → Access** names that team. Or grant the user access directly. See [Teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}}).
 
-Admins (from `auth.adminGroups` or `auth.adminEmails`) always get in, even without teams.
+Admins and Auditors (from `auth.adminGroups`, `auth.adminEmails` or `auth.auditorGroups`) see everything, even without teams or grants.
 
 ## Redirect URI mismatch
 
@@ -72,7 +72,7 @@ Avalok ties each sign-in to a short-lived cookie in the browser that started it.
 
 ## Groups missing
 
-Teams are mapped from IdP groups. If Avalok receives no groups, nobody gets access except admins.
+Teams are mapped from IdP groups. If Avalok receives no groups, nobody gets access through teams; only admins, people listed in `auth.adminEmails`, and people named directly in access grants or added to teams by hand see anything.
 
 | IdP | What to check |
 |---|---|

@@ -25,12 +25,12 @@ export default function AppSidebar() {
 
   const observe: NavItem[] = [
     { to: '/products', label: 'Products', icon: Package },
-    { to: '/', label: 'Catalog', icon: LayoutGrid, match: ['/services'] },
+    ...(caps.canViewCatalog ? [{ to: '/', label: 'Catalog', icon: LayoutGrid, match: ['/services'] }] : []),
     { to: '/tail', label: 'Live Tail', icon: Radio },
     { to: '/files', label: 'Files', icon: FolderOpen },
   ]
   const manage: NavItem[] = []
-  if (caps.canManageFleet) manage.push({ to: '/fleet', label: 'Fleet', icon: Server })
+  if (caps.canViewFleet) manage.push({ to: '/fleet', label: 'Fleet', icon: Server })
   if (caps.adminArea) manage.push({ to: '/admin', label: 'Admin', icon: Shield })
 
   function toggleCollapse() {

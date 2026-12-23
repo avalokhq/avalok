@@ -15,25 +15,33 @@ import (
 
 // permissions is the /me Permissions object driving UI affordances.
 type permissions struct {
-	Admin              bool               `json:"admin"`
-	Role               model.GlobalRole   `json:"role"`
-	Perms              []authz.Permission `json:"perms"`
-	CanCreateServices  bool               `json:"can_create_services"`
-	CanCreateSources   bool               `json:"can_create_sources"`
-	CanManageFleet     bool               `json:"can_manage_fleet"`
-	CanViewConnections bool               `json:"can_view_connections"`
-	MaxRole            model.Role         `json:"max_role"`
+	Admin bool             `json:"admin"`
+	Role  model.GlobalRole `json:"role"`
+	// Perms are the account type's permissions, plus the owner ones for product owners.
+	Perms []authz.Permission `json:"perms"`
+	// HasAccess is false for someone with nothing granted yet (they see an empty page).
+	HasAccess bool `json:"has_access"`
+	// OwnsProducts: the caller owns at least one product (manages viewer access to it).
+	OwnsProducts bool `json:"owns_products"`
+	CanDownload  bool `json:"can_download"`
+	// Fleet and Catalog: admins change them, auditors read them, nobody else sees them.
+	CanViewFleet     bool       `json:"can_view_fleet"`
+	CanManageFleet   bool       `json:"can_manage_fleet"`
+	CanViewCatalog   bool       `json:"can_view_catalog"`
+	CanManageCatalog bool       `json:"can_manage_catalog"`
+	MaxRole          model.Role `json:"max_role"`
 }
 
 func permissionsFor(sub *authz.Subject) permissions {
-	max := sub.MaxRole()
-	editor := model.RoleRank(max) >= model.RoleRank(model.RoleEditor)
 	role := sub.Role
 	if sub.Admin {
 		role = model.GlobalAdmin
 	}
-	return permissions{Admin: sub.Admin, Role: role, Perms: authz.RolePermissions(role), CanCreateServices: editor, CanCreateSources: editor,
-		CanManageFleet: sub.Admin, CanViewConnections: editor, MaxRole: max}
+	return permissions{Admin: sub.Admin, Role: role, Perms: sub.Permissions(), HasAccess: sub.HasAccess(),
+		OwnsProducts: sub.OwnsAny(), CanDownload: sub.CanDownload(),
+		CanViewFleet: sub.Has(authz.PermFleetRead), CanManageFleet: sub.Has(authz.PermFleetManage),
+		CanViewCatalog: sub.Has(authz.PermCatalogRead), CanManageCatalog: sub.Has(authz.PermCatalogManage),
+		MaxRole: sub.MaxRole()}
 }
 
 func (s *Server) authOptions(w http.ResponseWriter, r *http.Request) error {
@@ -148,7 +156,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request, rc *reqCtx) error {
 	st := s.loadSettings(r.Context())
 	return ok(w, map[string]any{
 		"user":                 rc.P.User,
-		"teams":                rc.Sub.TeamsSummary(),
+		"teams":                s.teamRefs(r.Context(), rc.Sub.Teams),
 		"permissions":          permissionsFor(rc.Sub),
 		"must_change_password": mustChange,
 		"org_name":             st.OrgName,

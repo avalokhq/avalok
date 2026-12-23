@@ -25,7 +25,7 @@ interface Props {
 
 const MAX_HITS = 500
 
-/** Server-side grep over one file or a whole folder. Needs the operator role. */
+/** Server-side grep over one file or a whole folder. */
 export default function FileSearch({ sourceId, folder, file, onOpenHit, onPattern }: Props) {
   const [pattern, setPattern] = useState('')
   const [regex, setRegex] = useState(false)

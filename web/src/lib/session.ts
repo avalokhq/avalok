@@ -17,9 +17,9 @@ export function useSession(): SessionValue {
   return s
 }
 
-const RANK: Record<Role, number> = { viewer: 1, operator: 2, editor: 3, admin: 4 }
+const RANK: Record<Role, number> = { read: 1, full: 2, admin: 3 }
 
-/** True when `have` is at least `need` (viewer < operator < editor < admin). */
+/** True when `have` is at least `need` (read < full < admin). */
 export function roleAtLeast(have: Role | '' | undefined, need: Role): boolean {
   if (!have) return false
   return RANK[have] >= RANK[need]
@@ -32,11 +32,17 @@ export interface Capabilities {
   can: (p: Permission) => boolean
   /** Can open the Admin area (read at least one part of it). */
   adminArea: boolean
-  /** Signed in but not in any team and not an admin: nothing to see yet. */
+  /** Signed in, but no access grant covers them yet: nothing to see. */
   noAccess: boolean
+  /** Owns at least one product: manages viewer access to it. */
+  ownsProducts: boolean
+  canDownload: boolean
+  canViewFleet: boolean
   canManageFleet: boolean
-  canCreateServices: boolean
-  canCreateSources: boolean
+  canViewCatalog: boolean
+  canManageCatalog: boolean
+  /** May see every access grant (admins and auditors). */
+  canReadAccess: boolean
 }
 
 export function capabilities(me: Me): Capabilities {
@@ -45,13 +51,17 @@ export function capabilities(me: Me): Capabilities {
   const can = (x: Permission) => p.admin || perms.has(x)
   return {
     admin: p.admin,
-    role: p.role ?? (p.admin ? 'admin' : 'observer'),
+    role: p.role ?? (p.admin ? 'admin' : 'member'),
     can,
     adminArea: p.admin || can('users.read') || can('teams.read') || can('audit.read'),
-    noAccess: !p.admin && !p.max_role,
-    canManageFleet: p.admin || p.can_create_sources,
-    canCreateServices: p.admin || p.can_create_services,
-    canCreateSources: p.admin || p.can_create_sources,
+    noAccess: !p.admin && !p.has_access,
+    ownsProducts: p.admin || p.owns_products,
+    canDownload: p.admin || p.can_download,
+    canViewFleet: p.admin || p.can_view_fleet,
+    canManageFleet: p.admin || p.can_manage_fleet,
+    canViewCatalog: p.admin || p.can_view_catalog,
+    canManageCatalog: p.admin || p.can_manage_catalog,
+    canReadAccess: p.admin || can('access.read'),
   }
 }
 

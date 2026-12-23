@@ -26,7 +26,7 @@ interface UserPickerProps {
 
 /**
  * Pick people by name or email: selected people as removable rows plus an "Add" popover that
- * searches /users/lookup. Used for product owners and viewers.
+ * searches /users/lookup. Used for access grants.
  */
 export default function UserPicker({ value, onChange, roles, addLabel = 'Add person', empty = 'Nobody yet.', disabled }: UserPickerProps) {
   const [q, setQ] = useState('')

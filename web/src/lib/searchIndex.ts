@@ -2,7 +2,7 @@
 // deep-linking to the exact tab or setting (never just the page).
 import type { Capabilities } from './session'
 
-export type Need = 'admin' | 'adminArea' | 'fleet' | 'local'
+export type Need = 'admin' | 'adminArea' | 'access' | 'catalog' | 'fleet' | 'local'
 
 export interface StaticEntry {
   id: string
@@ -29,12 +29,12 @@ const setting = (key: string, title: string, keywords: string): StaticEntry => (
 
 export const STATIC_ENTRIES: StaticEntry[] = [
   { id: 'products', title: 'Products', section: 'Pages', to: '/products', keywords: 'product project application namespace group container', kind: 'page' },
-  { id: 'catalog', title: 'Catalog', section: 'Pages', to: '/', keywords: 'home services', kind: 'page' },
+  { id: 'catalog', title: 'Catalog', section: 'Pages', to: '/', keywords: 'home services', need: 'catalog', kind: 'page' },
   { id: 'tail', title: 'Live tail', section: 'Pages', to: '/tail', keywords: 'stream follow logs', kind: 'page' },
   { id: 'files', title: 'Browse files', section: 'Pages', to: '/files', keywords: 'archive object storage s3 read download search grep', kind: 'page' },
 
   { id: 'fleet-connections', title: 'Connections', section: 'Fleet', to: '/fleet?tab=connections', keywords: 'kubernetes cluster s3 azure gcs ssh winrm', need: 'fleet', kind: 'page' },
-  { id: 'fleet-add-connection', title: 'Add a connection', section: 'Fleet › Connections', to: '/fleet?tab=connections', keywords: 'new connect cluster bucket server', need: 'fleet', kind: 'action' },
+  { id: 'fleet-add-connection', title: 'Add a connection', section: 'Fleet › Connections', to: '/fleet?tab=connections', keywords: 'new connect cluster bucket server', need: 'admin', kind: 'action' },
   { id: 'fleet-agents', title: 'Agents', section: 'Fleet', to: '/fleet?tab=agents', keywords: 'vm host machine', need: 'fleet', kind: 'page' },
   { id: 'fleet-enroll', title: 'Enroll agent', section: 'Fleet › Agents', to: '/fleet?tab=agents&enroll=1', keywords: 'install add vm host token', need: 'admin', kind: 'action' },
   { id: 'fleet-sources', title: 'Sources', section: 'Fleet', to: '/fleet?tab=sources', keywords: 'log source manage', need: 'fleet', kind: 'page' },
@@ -44,8 +44,10 @@ export const STATIC_ENTRIES: StaticEntry[] = [
   { id: 'admin-import-users', title: 'Import users', section: 'Admin › Users', to: '/admin?tab=users&add=bulk', keywords: 'bulk csv invite many onboard', need: 'admin', kind: 'action' },
   { id: 'admin-users-password-only', title: 'Users with only a password', section: 'Admin › Users', to: '/admin?tab=users&kind=password_only', keywords: 'local sign-in no sso migrate lockout', need: 'adminArea', kind: 'page' },
   { id: 'admin-users-sso-only', title: 'Users with only single sign-on', section: 'Admin › Users', to: '/admin?tab=users&kind=sso_only', keywords: 'sso oidc saml no password migrate lockout', need: 'adminArea', kind: 'page' },
-  { id: 'admin-teams', title: 'Teams', section: 'Admin', to: '/admin?tab=teams', keywords: 'rbac roles groups policies access', need: 'adminArea', kind: 'page' },
-  { id: 'admin-roles', title: 'Built-in roles', section: 'Admin › Teams & access', to: '/admin?tab=teams&roles=1', keywords: 'admin auditor product owner observer permissions rbac', need: 'adminArea', kind: 'page' },
+  { id: 'admin-teams', title: 'Teams', section: 'Admin', to: '/admin?tab=teams', keywords: 'groups members idp', need: 'adminArea', kind: 'page' },
+  { id: 'admin-access', title: 'Access grants', section: 'Admin', to: '/admin?tab=access', keywords: 'rbac permissions owner viewer grant product labels share', need: 'access', kind: 'page' },
+  { id: 'admin-give-access', title: 'Give access', section: 'Admin › Access', to: '/admin?tab=access&new=1', keywords: 'grant owner viewer share product team', need: 'admin', kind: 'action' },
+  { id: 'admin-roles', title: 'Built-in roles', section: 'Admin › Teams', to: '/admin?tab=teams&roles=1', keywords: 'admin auditor member guest permissions rbac account type', need: 'adminArea', kind: 'page' },
   { id: 'admin-sso', title: 'SSO settings', section: 'Admin', to: '/admin?tab=sso', keywords: 'single sign-on oidc saml okta entra azure ad google identity provider login', need: 'admin', kind: 'page' },
   { id: 'admin-audit', title: 'Audit log', section: 'Admin', to: '/admin?tab=audit', keywords: 'history events who did', need: 'adminArea', kind: 'page' },
   { id: 'admin-settings', title: 'Settings', section: 'Admin', to: '/admin?tab=settings', keywords: 'configuration preferences', need: 'admin', kind: 'page' },
@@ -73,7 +75,9 @@ export const STATIC_ENTRIES: StaticEntry[] = [
 export function allowed(e: StaticEntry, caps: Capabilities, isLocal: boolean): boolean {
   if (e.need === 'admin') return caps.admin
   if (e.need === 'adminArea') return caps.adminArea
-  if (e.need === 'fleet') return caps.canManageFleet
+  if (e.need === 'access') return caps.canReadAccess
+  if (e.need === 'catalog') return caps.canViewCatalog
+  if (e.need === 'fleet') return caps.canViewFleet
   if (e.need === 'local') return isLocal
   return true
 }

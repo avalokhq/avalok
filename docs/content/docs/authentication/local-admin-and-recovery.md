@@ -11,7 +11,7 @@ Most people sign in with single sign-on. **Local users** sign in with a username
 
 ## Add local users
 
-**Admin → Users → Add user.** Enter the email and name, pick a [built-in role]({{< relref "/docs/access-control/roles" >}}), tick the teams and products they should see, then choose how they get in:
+**Admin → Users → Add user.** Enter the email and name, pick an [account type]({{< relref "/docs/access-control/roles" >}}) (**Member** by default, or **Guest** for people outside your organisation), tick the teams and products they should see, set **Account expires** if the account should end on a date (required for Guests), then choose how they get in:
 
 | Option | What happens |
 |---|---|
@@ -22,21 +22,23 @@ Avalok doesn't send email: copy the link or password and send it over a channel 
 
 Until they use the invite, the user shows as **Invited** in the list. From their page you can copy a fresh link (the old one stops working) or revoke the invite.
 
-Ticked teams add them as a direct member. Product Owners get the products you tick as **owned** products; everyone else gets them as a **viewer**.
+Ticked teams add them as a direct member. Ticked products give them **viewer** access through an access grant that names them. To make someone an owner, use **Admin → Access** (see [Teams and access grants]({{< relref "/docs/access-control/teams-and-access" >}})).
 
 ### Import many at once
 
 **Admin → Users → Import** takes CSV (paste it or upload a file), up to 500 rows:
 
 ```text
-email,name,role,teams,products
-jo@example.com,Jo Smith,observer,payments,
-sam@example.com,Sam Lee,product owner,,checkout;billing
-ana@example.com,Ana Ruiz,auditor,,
+email,name,role,teams,products,expires
+jo@example.com,Jo Smith,member,payments,,
+sam@example.com,Sam Lee,,,checkout;billing,
+ana@example.com,Ana Ruiz,auditor,,,
+vendor@example.com,Val Endor,guest,,checkout,2027-03-31
 ```
 
-- `role` is `admin`, `auditor`, `product owner` (or `product_owner`) or `observer` (the default when empty).
-- `teams` and `products` are names or IDs, separated by `;`.
+- `role` is `admin`, `auditor`, `member` (the default when empty) or `guest`.
+- `teams` and `products` are names or IDs, separated by `;`. Products are granted as **viewer**.
+- `expires` is the account expiry date, `YYYY-MM-DD`. Optional, but required for guests.
 - Avalok checks every row before anything is created and shows a preview. After the import, download the results as CSV: it holds each person's invite link or temporary password.
 
 ### Admin registration
@@ -45,7 +47,7 @@ ana@example.com,Ana Ruiz,auditor,,
 
 - nobody can be added, invited or imported as an Admin;
 - single sign-on can't make a new person an admin through `admin_groups` or `admin_emails` (unless Avalok has no admin at all yet);
-- to get a new admin, add the person with another role and **promote** them under **Admin → Users** once they've signed in. If admins must use two-factor, they need it turned on first.
+- to get a new admin, add the person with another account type and **promote** them under **Admin → Users** once they've signed in. If admins must use two-factor, they need it turned on first.
 
 Set it to **Allowed** to drop these checks.
 
@@ -54,7 +56,7 @@ Set it to **Allowed** to drop these checks.
 Local users can protect their password with an authenticator app (Google Authenticator, Microsoft Authenticator, 1Password, Authy… any app that supports TOTP). SSO users rely on their identity provider's two-factor instead.
 
 - **Turn it on:** **Profile → Security → Two-factor authentication → Set up.** Scan the QR code, enter a code, and save the 10 **recovery codes**. Each recovery code signs you in once if you lose your phone.
-- **Required by role:** **Admin → Settings → Security → Require two-factor authentication** lists the roles that must use it. None are required by default; requiring it at least for Admin and Auditor is a good idea. People with those roles set it up during their next sign-in, before they get a session, and can't turn it off.
+- **Required by account type:** **Admin → Settings → Security → Require two-factor authentication** lists the account types that must use it. None are required by default; requiring it at least for Admin and Auditor is a good idea. People with those types set it up during their next sign-in, before they get a session, and can't turn it off.
 - **Lost device:** an admin opens **Admin → Users → (user) → Reset 2FA**. The user signs in with their password and sets up a new authenticator. When no admin can sign in, use `avalok admin reset-mfa <username-or-email>` (below).
 
 Wrong codes count toward the same lockout as wrong passwords.
@@ -90,7 +92,7 @@ An account can have a password, one or more SSO sign-ins, or both. **Admin → U
 ### Moving from SSO to passwords
 
 1. For each person, choose **Set a password** and send them the link (or use [Import users](#import-many-at-once) for new people).
-2. If teams rely on IdP groups, open each team and choose **Add current group members as direct members**, so people keep their teams once no groups arrive. See [Teams]({{< relref "/docs/access-control/teams-and-policies" >}}).
+2. If teams rely on IdP groups, open each team and choose **Add current group members as direct members**, so people keep their teams once no groups arrive. See [Teams]({{< relref "/docs/access-control/teams-and-access" >}}).
 3. Disable or delete the provider. Avalok warns, with a count and a link, if anyone has no other way to sign in.
 
 ## Manage local users
@@ -104,6 +106,7 @@ From **Admin → Users → (user)**:
 | **Unlock** | Clears the lockout after too many failed sign-ins. |
 | **Reset 2FA** | Turns off two-factor and signs them out, so they can set it up again. |
 | **Edit details** | Change their name or email. |
+| **Account expires** | Set or clear the date the account is disabled. Required for Guests. |
 | **Disable** | Signs them out everywhere and blocks sign-in. |
 
 Auditors see all of this read-only.

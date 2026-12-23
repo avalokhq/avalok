@@ -7,7 +7,6 @@ import EmptyState from '../ui/EmptyState'
 import Tooltip from '../ui/Tooltip'
 import { useToast } from '../ui/feedbackContext'
 import { errorMessage } from '../../lib/api'
-import { useCapabilities } from '../../lib/session'
 import { describeRule } from '../../lib/products'
 import { formatCount } from '../../lib/format'
 import type { Product, ProductRule, ProductRuleKind } from '../../lib/types'
@@ -40,14 +39,13 @@ interface Props {
 
 /** What's in a product: its rules, how many sources each adds, and adding or removing them. */
 export default function RulesPanel({ product, saveRules }: Props) {
-  const caps = useCapabilities()
   const toast = useToast()
   const [adding, setAdding] = useState<ProductRuleKind | null>(null)
   const [removing, setRemoving] = useState<string | null>(null)
   const rules = product.rules
   const editable = product.can_edit
 
-  const kinds: ProductRuleKind[] = ['namespace', 'connection', 'agent', 'service', 'source', ...(caps.admin ? ['labels' as const] : [])]
+  const kinds: ProductRuleKind[] = ['namespace', 'connection', 'agent', 'service', 'source', 'labels']
   const addMenu = (
     <Dropdown
       width={300}
@@ -97,7 +95,7 @@ export default function RulesPanel({ product, saveRules }: Props) {
           title="This product is empty"
           description={editable
             ? 'Add what it runs on: a namespace, a whole cluster or server connection, an agent, a service, or single sources.'
-            : 'Nothing has been added yet. Its owners or an administrator can fill it in.'}
+            : 'Nothing has been added yet. An administrator can fill it in.'}
           action={editable ? addMenu : undefined}
         />
       ) : (

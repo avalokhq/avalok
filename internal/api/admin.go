@@ -11,13 +11,13 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/avalokhq/avalok/internal/authz"
 	"github.com/avalokhq/avalok/internal/broker"
 	"github.com/avalokhq/avalok/internal/model"
 	"github.com/avalokhq/avalok/internal/secrets"
@@ -78,53 +78,90 @@ func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request, rc *reqCtx) 
 	return noContent(w)
 }
 
+// userAccess: GET /users/{id}/access, the user's products, their level on each and the grants
+// behind it.
 func (s *Server) userAccess(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
-	u, err := s.userByID(r.Context(), r.PathValue("id"))
+	ctx := r.Context()
+	u, err := s.userByID(ctx, r.PathValue("id"))
 	if err != nil {
 		return err
 	}
-	sub, err := s.Store.SubjectFor(r.Context(), u)
+	sub, err := s.Store.SubjectFor(ctx, u)
 	if err != nil {
 		return err
 	}
-	type policyView struct {
-		TeamID      string         `json:"team_id"`
-		TeamName    string         `json:"team_name"`
-		Role        model.Role     `json:"role"`
-		Selector    model.Selector `json:"selector"`
-		ProductID   string         `json:"product_id,omitempty"`
-		ProductName string         `json:"product_name,omitempty"`
+	names, err := s.productNames(ctx)
+	if err != nil {
+		return err
 	}
-	policies := []policyView{}
-	seen := map[string]bool{} // a product policy is one grant per rule: show it once
-	names := map[string]string{}
-	for _, g := range sub.Grants {
-		if g.ProductID == "" {
-			policies = append(policies, policyView{TeamID: g.TeamID, TeamName: g.TeamName, Role: g.Role, Selector: g.Selector})
-			continue
+	type via struct {
+		GrantID string            `json:"grant_id"`
+		Level   model.AccessLevel `json:"level"`
+		Teams   []teamRef         `json:"teams"`
+		Direct  bool              `json:"direct"`
+	}
+	type productAccess struct {
+		ID    string            `json:"id"`
+		Name  string            `json:"name"`
+		Level model.AccessLevel `json:"level"`
+		Via   []via             `json:"via"`
+	}
+	products := []productAccess{}
+	if !sub.AllProducts() && len(sub.Products) > 0 {
+		grants, err := s.Store.GrantsReaching(ctx, u.ID, sub.Teams)
+		if err != nil {
+			return err
 		}
-		k := g.TeamID + "|" + string(g.Role) + "|" + g.ProductID
-		if seen[k] {
-			continue
+		mine := map[string]bool{}
+		for _, id := range sub.Teams {
+			mine[id] = true
 		}
-		seen[k] = true
-		if _, ok := names[g.ProductID]; !ok {
-			if p, err := s.Store.GetProduct(r.Context(), g.ProductID); err == nil {
-				names[g.ProductID] = productTitleOf(p)
+		matches := map[string][]via{}
+		for i := range grants {
+			g := &grants[i]
+			ids, err := s.Store.MatchingProducts(ctx, g)
+			if err != nil {
+				return err
+			}
+			v := via{GrantID: g.ID, Level: g.Level, Direct: contains(g.UserIDs, u.ID)}
+			if g.BoundedBy != "" || u.Role == model.GlobalGuest {
+				v.Level = model.LevelViewer
+			}
+			var teams []string
+			for _, t := range g.TeamIDs {
+				if mine[t] {
+					teams = append(teams, t)
+				}
+			}
+			v.Teams = s.teamRefs(ctx, teams)
+			for _, id := range ids {
+				matches[id] = append(matches[id], v)
 			}
 		}
-		policies = append(policies, policyView{TeamID: g.TeamID, TeamName: g.TeamName, Role: g.Role, Selector: model.Selector{},
-			ProductID: g.ProductID, ProductName: names[g.ProductID]})
+		for id, level := range sub.Products {
+			products = append(products, productAccess{ID: id, Name: names[id], Level: level, Via: matches[id]})
+		}
+		sort.Slice(products, func(i, j int) bool { return products[i].Name < products[j].Name })
 	}
-	count, sample, err := s.Store.CountVisible(r.Context(), store.VisibleTo(sub, model.RoleViewer), 10)
+	count, sample, err := s.Store.CountVisible(ctx, store.VisibleTo(sub, model.RoleRead), 10)
 	if err != nil {
 		return err
 	}
 	if sample == nil {
 		sample = []model.Source{}
 	}
-	return ok(w, map[string]any{"admin": sub.Admin, "role": u.Role, "teams": sub.TeamsSummary(), "policies": policies,
+	return ok(w, map[string]any{"admin": sub.Admin, "role": u.Role, "all_products": sub.AllProducts(),
+		"has_access": sub.HasAccess(), "teams": s.teamRefs(ctx, sub.Teams), "products": products,
 		"source_count": count, "sample": sample})
+}
+
+func contains(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *Server) userSessions(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
@@ -186,38 +223,6 @@ func validateTeam(t *model.Team) error {
 		}
 	}
 	t.IdPGroups = clean
-	if len(t.Policies) > 100 {
-		return errInvalid("policies", "Use at most 100 policies per team.")
-	}
-	for i, p := range t.Policies {
-		field := fmt.Sprintf("policies.%d", i)
-		if p.Role == model.RoleAdmin || !authz.ValidRole(p.Role) {
-			return errInvalid(field+".role", "Role must be viewer, operator or editor. Administrators are set on the user instead.")
-		}
-		if p.ProductID != "" {
-			t.Policies[i].Selector = model.Selector{}
-			continue
-		}
-		if err := authz.ValidateSelector(p.Selector); err != nil {
-			return errInvalid(field+".selector", err.Error())
-		}
-	}
-	return nil
-}
-
-// checkPolicyProducts verifies the products referenced by product policies exist.
-func (s *Server) checkPolicyProducts(ctx context.Context, t *model.Team) error {
-	for i, p := range t.Policies {
-		if p.ProductID == "" {
-			continue
-		}
-		if _, err := s.Store.GetProduct(ctx, p.ProductID); err != nil {
-			if errors.Is(err, store.ErrNotFound) {
-				return errInvalid(fmt.Sprintf("policies.%d.product_id", i), "That product no longer exists.")
-			}
-			return err
-		}
-	}
 	return nil
 }
 
@@ -231,9 +236,6 @@ func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request, rc *reqCtx, id
 	}
 	t.ID = id
 	if err := validateTeam(&t); err != nil {
-		return err
-	}
-	if err := s.checkPolicyProducts(r.Context(), &t); err != nil {
 		return err
 	}
 	if err := s.checkTeamMembers(r.Context(), &t); err != nil {
@@ -261,7 +263,7 @@ func (s *Server) saveTeam(w http.ResponseWriter, r *http.Request, rc *reqCtx, id
 	if id == "" {
 		action, status = model.AuditCreate, http.StatusCreated
 	}
-	s.audit(r, rc, action, "team", t.ID, t.Name, "success", map[string]any{"policies": len(t.Policies), "idp_groups": t.IdPGroups})
+	s.audit(r, rc, action, "team", t.ID, t.Name, "success", map[string]any{"idp_groups": t.IdPGroups, "members": len(t.Members)})
 	s.policyChanged()
 	w.Header().Set("ETag", etag(t.UpdatedAt))
 	return writeJSON(w, status, t)
@@ -291,32 +293,17 @@ func (s *Server) deleteTeam(w http.ResponseWriter, r *http.Request, rc *reqCtx) 
 	return noContent(w)
 }
 
-func (s *Server) accessPreview(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
-	var body struct {
-		Selector  model.Selector `json:"selector"`
-		ProductID string         `json:"product_id"`
-	}
-	if err := decode(r, &body); err != nil {
-		return err
-	}
-	vis := store.Visibility{Selectors: []model.Selector{body.Selector}}
-	if body.ProductID != "" {
-		sels, err := s.Store.ProductSelectors(r.Context(), []string{body.ProductID})
-		if err != nil {
-			return err
-		}
-		vis = store.Visibility{Selectors: sels[body.ProductID]}
-	} else if err := authz.ValidateSelector(body.Selector); err != nil {
-		return errInvalid("selector", err.Error())
-	}
-	count, sample, err := s.Store.CountVisible(r.Context(), vis, 20)
+// teamNames: GET /team-names, every team's id and name (pickers for owners granting access).
+func (s *Server) teamNames(w http.ResponseWriter, r *http.Request, _ *reqCtx) error {
+	teams, err := s.Store.ListTeams(r.Context())
 	if err != nil {
 		return err
 	}
-	if sample == nil {
-		sample = []model.Source{}
+	out := make([]teamRef, 0, len(teams))
+	for _, t := range teams {
+		out = append(out, teamRef{ID: t.ID, Name: t.Name})
 	}
-	return ok(w, map[string]any{"count": count, "sample": sample})
+	return ok(w, map[string]any{"items": out})
 }
 
 // ---- auth providers ----

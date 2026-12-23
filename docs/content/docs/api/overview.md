@@ -33,7 +33,7 @@ Everything the web UI does goes through a public, versioned API. You can use the
    ```
 
 {{% alert context="info" %}}
-A token acts **as you**. It can do exactly what your teams and policies allow, nothing more. For automation, create a dedicated user, give it a team with the smallest role it needs, and create the token as that user.
+A token acts **as you**. It can do exactly what your account type and access grants allow, nothing more. For automation, create a dedicated user, give it viewer access to only the products it needs, and create the token as that user.
 {{% /alert %}}
 
 ## Basics

@@ -5,14 +5,12 @@ import { api, errorMessage, itemsOf } from '../../lib/api'
 import { invalidate, useQuery } from '../../lib/query'
 import type { Team } from '../../lib/types'
 import { ErrorAlert } from '../forms/QueryState'
-import Badge from '../ui/Badge'
 import Button from '../ui/Button'
 import DataTable, { type Column } from '../ui/DataTable'
 import { ActionMenu } from '../ui/Dropdown'
 import EmptyState from '../ui/EmptyState'
 import { useConfirm, useToast } from '../ui/feedbackContext'
 import { SearchInput } from '../ui/Input'
-import { compareRoles, highestRole, ROLE_LABEL } from './adminHelpers'
 import { useCapabilities } from '../../lib/session'
 import BuiltInRolesModal from './BuiltInRoles'
 import { RoleHelpButton } from './RoleTable'
@@ -47,7 +45,7 @@ export default function TeamsTab() {
   async function remove(t: Team) {
     if (!(await confirm({
       title: `Delete team "${t.name}"?`,
-      description: `${(t.policies ?? []).length === 1 ? 'Its policy stops' : `Its ${(t.policies ?? []).length} policies stop`} applying right away. Members lose the access it granted, and their open live tails on those sources close within seconds.`,
+      description: 'Access grants stop applying to the team right away; grants that only named this team are removed. Members lose the access it gave them, and their open live tails close within seconds.',
       confirmLabel: 'Delete team',
       danger: true,
     }))) return
@@ -74,16 +72,6 @@ export default function TeamsTab() {
     },
     { key: 'groups', header: 'IdP groups', render: t => <Chips values={t.idp_groups} max={3} empty="None" /> },
     { key: 'members', header: 'Direct members', numeric: true, sortValue: t => t.members?.length ?? 0, render: t => t.members?.length ?? 0 },
-    { key: 'policies', header: 'Policies', numeric: true, sortValue: t => t.policies?.length ?? 0, render: t => t.policies?.length ?? 0 },
-    {
-      key: 'role',
-      header: 'Highest role',
-      sortValue: t => compareRoles(highestRole(t.policies), undefined),
-      render: t => {
-        const r = highestRole(t.policies)
-        return r ? <Badge tone="accent">{ROLE_LABEL[r]}</Badge> : <Badge tone="warning">No access</Badge>
-      },
-    },
     ...(!canManage ? [] : [{
       key: 'actions',
       header: <span className="sr-only">Actions</span>,
@@ -136,7 +124,7 @@ export default function TeamsTab() {
               compact
               icon={<UsersRound />}
               title="No teams yet"
-              description="Teams decide who sees which logs. Map an IdP group to a team, then add a policy such as “Viewer on env = prod”."
+              description="Teams group people by IdP group or by hand. Give a team access to products with an access grant (Admin → Access)."
               action={canManage ? <Button size="sm" leftIcon={<Plus className="size-4" />} onClick={() => setEditing('new')}>Create the first team</Button> : undefined}
             />
           )}

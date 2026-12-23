@@ -7,7 +7,7 @@ icon: "apps"
 
 # Catalog
 
-The catalog is the home page. It lists the **services** you have access to. A service (`checkout-api`) groups every log source that belongs to it, wherever it runs: its pods in three clusters, its access logs in S3, its old VM's files.
+The catalog is the home page for **admins and auditors**. It lists every **service**. Members and Guests don't see the catalog: they find their logs under [Products]({{< relref "/docs/using/products" >}}), Live Tail and Files. A service (`checkout-api`) groups every log source that belongs to it, wherever it runs: its pods in three clusters, its access logs in S3, its old VM's files.
 
 ## Find a service
 
@@ -51,8 +51,8 @@ Click a service to open it:
 
 | Tab | What's there |
 |---|---|
-| **Sources** | Every source of the service: kind, where it runs (cluster and namespace, bucket and prefix, agent and path), health with the last error, and labels. Buttons to **Tail** or **Browse files**, depending on the kind and your role. |
-| **About** | Description, owner, links (runbook, dashboard, repository), labels. Editors can change them. |
+| **Sources** | Every source of the service: kind, where it runs (cluster and namespace, bucket and prefix, agent and path), health with the last error, and labels. Buttons to **Tail** or **Browse files**, depending on the kind. A source that is in several products shows **in N products**: anyone with access to any of them can read it. |
+| **About** | Description, owner, links (runbook, dashboard, repository), labels. Admins can change them. |
 
 Select several sources and click **Tail** to follow them together in one view, each line tagged with its source.
 
@@ -63,7 +63,7 @@ Select several sources and click **Tail** to follow them together in one view, e
 | Kubernetes annotations | `avalok.io/service` on the workload, else `app.kubernetes.io/name`, else the workload name. |
 | Agent config | `service:` on a declared source. |
 | Add sources | You pick or type a service when importing. |
-| Editors and admins | Create services by hand and move sources between them. |
+| Admins | Create services by hand and move sources between them. |
 
 Sources without a service are listed under **Fleet → Sources** and can still be tailed from there.
 
